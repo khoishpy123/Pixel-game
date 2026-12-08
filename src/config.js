@@ -1141,6 +1141,26 @@ export const ZONE_ATMOSPHERE = {
   wind: { angle: 0.6, base: 0.4, gust: 1.6, gustSeconds: 14 },
 };
 
+// Chuyển động môi trường (M6, đợt 6C — sprites.js / world.js). Mọi độ lệch tính bằng pixel của sprite, làm tròn tới
+// bước 1 pixel trong shader (không vỡ nét). Gió lấy từ wind() (ZONE_ATMOSPHERE.wind) — cây, cỏ, sương, hạt cùng nhịp.
+export const ENV_MOTION = {
+  // Đung đưa (sprite khai báo sway: { fromRow, px }): độ lệch ngọn = px × (calm + (1 − calm) × gust) × (sideMin + (1 −
+  // sideMin) × |gió ngang màn hình|), dao động wobble quanh mức đó với tốc độ speed (rad/giây), lệch pha theo vị trí.
+  sway: { calm: 0.45, sideMin: 0.5, wobble: 0.45, speed: 1.7 },
+  // Bụi cỏ / hoa: rải count bụi (flowerShare là hoa) trong bán kính radius quanh Đài, tránh đá / điểm khai thác / công
+  // trình. Đơn vị trong pressRange quanh Trưởng làng (tối đa maxPressers) giẫm bụi trong pressRadius → rạp xuống còn
+  // (1 − squash) chiều cao, dựng lại sau recoverSeconds (3 bậc). tints[i]: màu nhân của vùng i.
+  grass: {
+    count: 900, radius: 72, flowerShare: 0.18, cellMeters: 2,
+    clearRocks: 1.2, clearNodes: 1.2, clearSpots: 1.5,
+    pressRadius: 0.45, pressRange: 14, maxPressers: 24, recoverSeconds: 1.8, squash: 0.55,
+    tints: [0xffffff, 0xb4d4a0, 0xd8c49a, 0xc4b0e0],
+  },
+  // Cờ bay (motion.wave px): sóng chạy dọc cờ với tốc độ waveSpeed, mỗi cột lệch pha waveRipple; tinh thể lơ lửng
+  // (motion.bob px) nhích lên / xuống mỗi nửa chu kỳ bobSeconds.
+  waveSpeed: 6, waveRipple: 0.9, bobSeconds: 2.6,
+};
+
 export const WORLD = {
   seed: 1337,
   treeCount: 440, // cùng mật độ cây như bản đồ 80 m cũ

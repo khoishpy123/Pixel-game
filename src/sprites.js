@@ -1,6 +1,6 @@
 // Bộ tạo Procedural Pixel Canvas + mesh billboard (tuân thủ CLAUDE.md mục 3).
 import * as THREE from 'three';
-import { PIXELS_PER_METER } from './config.js';
+import { PIXELS_PER_METER, ENV_MOTION } from './config.js';
 
 const OUTLINE = [22, 26, 34, 255];
 
@@ -236,6 +236,20 @@ function crystal(p, cx, y0, y1, halfAt, [dark, base, light, white]) {
   const mid = Math.round((y0 + y1) * 0.45);
   p.rect(cx, y0 + 2, 1, mid - y0, white);
   p.px(cx - 1, y0 + 3, light);
+}
+
+// Lá cỏ cho bụi cỏ: blades = [[x gốc, cao, nghiêng (−1 trái / 0 / 1 phải)]], gốc ở hàng 9; nắng từ phải → mép phải sáng.
+function grassBlades(p, blades) {
+  const c = ['#2c4420', '#3a5a26', '#7aa552', '#b5dd7a'];
+  p.rect(2, 9, 8, 1, c[0]);
+  for (const [x0, hgt, lean] of blades) {
+    for (let k = 0; k < hgt; k++) {
+      const y = 9 - k;
+      const x = x0 + (k >= hgt - 2 ? lean : 0);
+      p.px(x, y, k < hgt / 2 ? c[1] : c[2]);
+      if (k === hgt - 1) p.px(x, y, c[3]);
+    }
+  }
 }
 
 const SPRITES = {
@@ -805,6 +819,7 @@ const SPRITES = {
   tree: {
     w: 48,
     h: 64,
+    sway: { fromRow: 38, px: 2 }, // tán lắc, ngọn lệch tối đa 2 px; từ hàng 38 (đầu thân) trở xuống đứng yên
     draw(p) {
       const leaf = ['#14321a', '#2f5d2a', '#3f7a35', '#5a9a46'];
       // thân + rễ
@@ -969,6 +984,7 @@ const SPRITES = {
   towerCore: {
     w: 32,
     h: 64,
+    motion: { rect: [10, 5, 22, 19], bob: 1 },
     draw(p) {
       p.rect(14, 9, 4, 6, '#cbd5c0');
       p.rect(15, 8, 2, 8, '#cbd5c0');
@@ -1072,6 +1088,29 @@ const SPRITES = {
   },
   // Đèn lồng treo trên công trình (M6): khung sắt không phát sáng + lớp kính phát sáng riêng (lanternGlow, cùng khung 11×12,
   // đèn nằm giữa, chừa chỗ cho quầng sáng lốm đốm quanh kính)
+  // ----- Bụi cỏ / hoa (M6 đợt 6C): rải bằng InstancedMesh, nhân màu theo vùng, lắc theo gió, rạp khi bị giẫm -----
+  grassTuft: {
+    w: 12,
+    h: 10,
+    noOutline: true, // lá cỏ 1 px: viền 2 bên sẽ nuốt hết màu lá
+    sway: { fromRow: 9, px: 1 },
+    draw(p) {
+      grassBlades(p, [[2, 5, -1], [4, 8, 0], [5, 6, 1], [7, 9, 0], [8, 5, 1], [10, 6, 1]]);
+    },
+  },
+  flowerTuft: {
+    w: 12,
+    h: 10,
+    noOutline: true,
+    sway: { fromRow: 9, px: 1 },
+    draw(p) {
+      grassBlades(p, [[2, 4, -1], [4, 6, 0], [6, 5, 1], [8, 7, 0], [10, 4, 1]]);
+      for (const [x, y, c, l] of [[4, 2, '#fde047', '#fef9c3'], [8, 1, '#f9a8d4', '#fdf2f8'], [6, 4, '#e0f2fe', '#ffffff']]) {
+        p.pts([[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]], c);
+        p.px(x, y, l);
+      }
+    },
+  },
   lantern: {
     w: 11,
     h: 12,
@@ -1156,6 +1195,7 @@ const SPRITES = {
   trainingCamp: {
     w: 64,
     h: 56,
+    motion: { rect: [31, 2, 41, 11], wave: 1 }, // cờ rêu bay (vùng [x0, y0, x1, y1) pixel)
     draw(p) {
       const canvas = ['#713f12', '#a16207', '#ca8a04', '#eab308'];
       // cột cờ + cờ rêu
@@ -1233,6 +1273,7 @@ const SPRITES = {
   tower: {
     w: 48,
     h: 64,
+    motion: { rect: [12, 0, 37, 16], bob: 1 }, // tinh thể lơ lửng: cách đầu cột 1 px, nhích xuống 1 px nửa chu kỳ
     draw(p) {
       drawPedestal(p, 16);
       // cột đá có rune phát sáng
@@ -1245,7 +1286,7 @@ const SPRITES = {
         p.pts([[22, y], [25, y + 1]], '#67e8f9');
       }
       // tinh thể lớn
-      crystal(p, 24, 0, 16, (y) => (y <= 6 ? y * 1.1 + 1.5 : (17 - y) * 0.7 + 0.5), ['#0891b2', '#67e8f9', '#a5f3fc', '#ecfeff']);
+      crystal(p, 24, 0, 13, (y) => (y <= 5 ? y * 1.1 + 1.5 : (14 - y) * 0.75 + 0.5), ['#0891b2', '#67e8f9', '#a5f3fc', '#ecfeff']);
     },
   },
 };
@@ -1369,8 +1410,104 @@ function getGeometry(name) {
   return geometry;
 }
 
-function makeMaterial(name) {
-  return new THREE.MeshStandardMaterial({
+// ---------- Chuyển động pixel trong shader (M6 đợt 6C) ----------
+// Mọi material sprite (MeshStandardMaterial) dùng chung 1 đoạn shader: lấy mẫu texture theo ô pixel rồi dời nguyên ô
+// (bước 1 pixel, không kéo méo): cây / cỏ lắc theo hàng (sway), cờ bay theo cột (motion.wave), tinh thể lơ lửng
+// (motion.bob), bụi cỏ rạp khi bị giẫm (press). Sprite không khai báo gì thì ra đúng như cũ. Cùng 1 chương trình shader
+// cho mọi sprite thường → công trình xây lúc chơi không phải biên dịch shader mới. Thời gian và gió là uniform dùng chung,
+// world.js đặt 1 lần mỗi frame qua setSpriteMotion().
+const motionShared = {
+  uMotionTime: { value: 0 },
+  uSwayAmp: { value: 0 },
+  uSwayWobble: { value: ENV_MOTION.sway.wobble },
+  uSwaySpeed: { value: ENV_MOTION.sway.speed },
+  uWaveSpeed: { value: ENV_MOTION.waveSpeed },
+  uWaveRipple: { value: ENV_MOTION.waveRipple },
+  uBobSeconds: { value: ENV_MOTION.bobSeconds },
+  uPressRecover: { value: ENV_MOTION.grass.recoverSeconds },
+  uPressSquash: { value: ENV_MOTION.grass.squash },
+};
+
+// time: thời gian chạy (state.time); swayAmp: −1…1, hướng & độ mạnh gió theo chiều ngang màn hình.
+export function setSpriteMotion(time, swayAmp) {
+  motionShared.uMotionTime.value = time;
+  motionShared.uSwayAmp.value = swayAmp;
+}
+
+const MOTION_VERTEX_HEAD = /* glsl */ `
+uniform float uMotionTime;
+uniform float uSwayAmp;
+uniform float uSwayPx;
+uniform float uSwayWobble;
+uniform float uSwaySpeed;
+varying float vSway;
+varying float vPhase;
+#ifdef PIXEL_PRESS
+attribute float aPressTime;
+uniform float uPressRecover;
+varying float vPress;
+#endif
+`;
+const MOTION_VERTEX_BODY = /* glsl */ `
+#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vec4 motionOrigin = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+#else
+  vec4 motionOrigin = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+#endif
+  vPhase = dot(motionOrigin.xz, vec2(0.37, 0.61));
+  vSway = uSwayAmp * uSwayPx * (1.0 - uSwayWobble + uSwayWobble * sin(uMotionTime * uSwaySpeed + vPhase));
+#ifdef PIXEL_PRESS
+  float pressedFor = uMotionTime - aPressTime;
+  vPress = pressedFor >= 0.0 ? clamp(1.0 - pressedFor / uPressRecover, 0.0, 1.0) : 0.0;
+#endif
+`;
+const MOTION_FRAGMENT_HEAD = /* glsl */ `
+uniform float uMotionTime;
+uniform vec2 uTexSize;
+uniform float uSwayRow;
+uniform vec4 uMotionRect;
+uniform float uWave;
+uniform float uBob;
+uniform float uWaveSpeed;
+uniform float uWaveRipple;
+uniform float uBobSeconds;
+varying float vSway;
+varying float vPhase;
+#ifdef PIXEL_PRESS
+uniform float uPressSquash;
+varying float vPress;
+#endif
+`;
+const MOTION_MAP_FRAGMENT = /* glsl */ `
+#ifdef USE_MAP
+  // ô pixel đang tô (tx, ty), ty đếm từ hàng trên cùng của ảnh như lúc vẽ
+  float tx = floor(vMapUv.x * uTexSize.x);
+  float ty = floor((1.0 - vMapUv.y) * uTexSize.y);
+  float sx = tx;
+  float sy = ty;
+  if (uSwayRow > 0.0 && ty < uSwayRow) sx -= floor(vSway * (uSwayRow - ty) / uSwayRow + 0.5);
+#ifdef PIXEL_PRESS
+  float keep = 1.0 - uPressSquash * ceil(vPress * 3.0) / 3.0; // rạp xuống theo 3 bậc
+  sy = uTexSize.y - 1.0 - floor((uTexSize.y - 1.0 - ty) / keep);
+#endif
+  bool motionOut = false;
+  if (tx >= uMotionRect.x && tx < uMotionRect.z && ty >= uMotionRect.y && ty < uMotionRect.w) {
+    float col = tx - uMotionRect.x;
+    float dy = uBob * step(0.0, sin(uMotionTime * 6.2831853 / uBobSeconds + vPhase));
+    dy += floor(uWave * sin(uMotionTime * uWaveSpeed - col * uWaveRipple + vPhase) * (col + 1.0) / (uMotionRect.z - uMotionRect.x) + 0.5);
+    sy = ty - dy;
+    motionOut = sy < uMotionRect.y || sy >= uMotionRect.w; // không lấy pixel ngoài vùng (vd. thân lều dưới cờ)
+  }
+  motionOut = motionOut || sx < 0.0 || sx >= uTexSize.x || sy < 0.0 || sy >= uTexSize.y;
+  vec4 sampledDiffuseColor = motionOut ? vec4(0.0) : texture2D(map, vec2((sx + 0.5) / uTexSize.x, 1.0 - (sy + 0.5) / uTexSize.y));
+  diffuseColor *= sampledDiffuseColor;
+#endif
+`;
+
+function makeMaterial(name, { press = false } = {}) {
+  const def = SPRITES[name];
+  const material = new THREE.MeshStandardMaterial({
     map: getTexture(name),
     alphaTest: 0.5,
     transparent: false,
@@ -1378,6 +1515,23 @@ function makeMaterial(name) {
     metalness: 0,
     shadowSide: THREE.DoubleSide, // nắng có thể chiếu vào mặt sau của plane
   });
+  const rect = def.motion?.rect ?? [0, 0, 0, 0];
+  const own = {
+    uTexSize: { value: new THREE.Vector2(def.w, def.h) },
+    uSwayRow: { value: def.sway?.fromRow ?? 0 },
+    uSwayPx: { value: def.sway?.px ?? 0 },
+    uMotionRect: { value: new THREE.Vector4(...rect) },
+    uWave: { value: def.motion?.wave ?? 0 },
+    uBob: { value: def.motion?.bob ?? 0 },
+  };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, motionShared, own);
+    if (press) shader.defines = { ...shader.defines, PIXEL_PRESS: '' };
+    shader.vertexShader = MOTION_VERTEX_HEAD + shader.vertexShader.replace('#include <begin_vertex>', MOTION_VERTEX_BODY);
+    shader.fragmentShader = MOTION_FRAGMENT_HEAD + shader.fragmentShader.replace('#include <map_fragment>', MOTION_MAP_FRAGMENT);
+  };
+  material.customProgramCacheKey = () => (press ? 'pixel-motion-press' : 'pixel-motion');
+  return material;
 }
 
 // unique = true: material riêng cho thực thể cần chớp sáng/đổi màu (texture vẫn dùng chung).
@@ -1413,16 +1567,26 @@ export function releaseSpriteMesh(mesh) {
 // Nhiều sprite giống hệt nhau (cây) vẽ gộp 1 draw call. Vị trí/cỡ/góc xoay đặt qua setSpriteInstances.
 // glow = true (M6, lớp phát sáng đèn lồng / lửa lò): MeshBasicMaterial + alphaTest, không chịu ánh sáng; độ sáng từng
 // thể hiện đặt qua setColorAt (instanceColor khởi tạo sẵn để shader biên dịch ngay lúc tạo).
-export function createSpriteInstances(name, count, { glow = false } = {}) {
+// press = true (M6 đợt 6C, bụi cỏ): geometry riêng có thuộc tính aPressTime (lúc bị giẫm, mesh.userData.pressTime) để
+// rạp xuống; màu nhân từng bụi qua setColorAt.
+export function createSpriteInstances(name, count, { glow = false, press = false } = {}) {
   let material;
+  let geometry = getGeometry(name);
   if (glow) {
     material = new THREE.MeshBasicMaterial({ map: getTexture(name), alphaTest: 0.5, transparent: false });
+  } else if (press) {
+    material = makeMaterial(name, { press: true });
+    geometry = geometry.clone();
+    const attr = new THREE.InstancedBufferAttribute(new Float32Array(count).fill(-1e6), 1);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('aPressTime', attr);
   } else {
     if (!sharedMaterials.has(name)) sharedMaterials.set(name, makeMaterial(name));
     material = sharedMaterials.get(name);
   }
-  const mesh = new THREE.InstancedMesh(getGeometry(name), material, count);
-  if (glow) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  if (glow || press) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+  if (press) mesh.userData.pressTime = geometry.getAttribute('aPressTime');
   mesh.castShadow = false;
   mesh.receiveShadow = false;
   mesh.frustumCulled = false; // bao phủ cả bản đồ
