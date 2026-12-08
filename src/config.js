@@ -341,7 +341,7 @@ export const PIXEL_FX = {
       options: { palette: ['#083344', '#0e7490', '#22d3ee', '#67e8f9', '#cffafe', '#ffffff'] },
     },
     // Đom đóm ban đêm (hiệu ứng tự viết theo chuẩn pixelfx: src/effects/night-fireflies.js)
-    fireflies: { module: 'fireflies', pool: 4, pixelsPerMeter: 16, options: {} },
+    fireflies: { module: 'fireflies', pool: 4, pixelsPerMeter: 16, options: {}, bloom: 1.8 }, // bloom: nhân màu khi hậu kỳ bật
   },
   fireflies: {
     minNight: 0.6, // bật khi nightFactor ≥ chừng này (0 ngày → 1 đêm hẳn)
@@ -356,9 +356,9 @@ export const PROJECTILES = {
   hitRadius: 0.35,
   launchHeight: 1.1, // m — đạn bay ở độ cao này
   styles: {
-    bolt: { color: 0x5eead4 }, // gậy tinh thể Trưởng làng
+    bolt: { color: 0x5eead4, bloom: 1.8 }, // gậy tinh thể Trưởng làng (bloom: nhân màu khi hậu kỳ bật)
     arrow: { color: 0xd9f99d }, // Cung thủ
-    orb: { color: 0xc4b5fd }, // Pháp sư
+    orb: { color: 0xc4b5fd, bloom: 1.8 }, // Pháp sư
     beam: { color: 0xa7f3d0 }, // Chòi Canh (lõi Gỗ); lõi bậc 2–4 lấy màu WEAPON_TIERS
   },
 };
@@ -372,6 +372,29 @@ export const GRAPHICS = {
   storageKey: 'lrtt-graphics',
   fullPixelRatio: 2, // trần devicePixelRatio ở mức Đầy đủ
   lightPixelRatio: 1,
+  // Hậu kỳ (sau 1.2, postfx.js): EffectComposer → bloom → tilt-shift → OutputPass. Chọn trong Cài đặt, ghi nhớ như mức
+  // đồ họa; mức Nhẹ luôn tắt. Số chỉnh bằng mắt (ảnh so sánh 2026-12-08).
+  postProcessing: {
+    modes: ['off', 'smooth', 'pixel'], // tắt | bloom mượt (UnrealBloomPass) | bloom pixel (bậc màu + lốm đốm Bayer)
+    defaultMode: 'smooth', // người dùng chốt 2026-12-08: giữ cả hai kiểu, mặc định mượt
+    storageKey: 'lrtt-postfx',
+    tiltStorageKey: 'lrtt-tiltshift', // tilt-shift bật / tắt riêng, mặc định tắt
+    bloom: {
+      threshold: 1.0, // kênh màu mạnh nhất (tuyến tính); sprite thường bị kẹp dưới trắng → chỉ vật được đẩy sáng mới tỏa quầng
+      strength: 0.45,
+      radius: 0.55,
+      resolutionScale: 0.5, // bloom tính từ 1/4 điểm ảnh màn hình (UnrealBloomPass tự chia đôi thêm) cho máy yếu
+    },
+    // Bloom pixel: ô quầng = cellPx điểm ảnh CSS; quầng (kênh mạnh nhất) chia bands bậc, đạt bậc cao nhất ở full, bậc
+    // cao nhất cộng thêm peak; mép mỗi bậc lốm đốm rộng edge (như vũng sáng); dưới cut phần bậc đầu thì bỏ hẳn.
+    pixelBloom: { strength: 0.6, cellPx: 3, bands: 3, full: 0.6, peak: 0.55, edge: 0.5, cut: 0.35 },
+    tiltShift: { top: 0.18, bottom: 0.15, maxRadiusPx: 2.5 }, // mờ dần tới mép trên / dưới, giữa sắc nét
+    // Đẩy sáng chọn lọc (chỉ khi hậu kỳ bật — tắt thì nhìn y như cũ): điểm ảnh tinh thể của sprite (crystal() / p.glow()
+    // trong sprites.js) cộng thêm chính màu của nó × sprite × spriteGain[tên]; đạn / hiệu ứng pixelfx nhân màu theo
+    // PROJECTILES.styles[].bloom / PIXEL_FX.kinds[].bloom.
+    glow: { sprite: 1.0, spriteGain: { copperMine: 0 } },
+    poolGround: 0.15, // độ sáng (sRGB 0–1) mặt đất đêm điển hình: vũng sáng qua hậu kỳ khớp đúng ở mức này
+  },
 };
 
 // Âm thanh (audio.js): hiệu ứng tổng hợp + nhạc nền theo trạng thái. Số âm lượng, nhịp, vùng nghe là số TẠM (chỉnh bằng tai).

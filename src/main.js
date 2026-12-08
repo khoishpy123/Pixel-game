@@ -33,7 +33,8 @@ import { initAudio, updateMusic, cycleAudioMode } from './audio.js';
 import { updateRaid } from './raid.js';
 import { secondsToNextPhase, dayNightEvent } from './daynight.js';
 import { stressSceneFromUrl, setupStress, updateStress } from './stress.js';
-import { getQuality, isLightQuality, pixelRatioFor } from './quality.js';
+import { getQuality, isLightQuality, pixelRatioFor, activePostFx, getTiltShiftChoice } from './quality.js';
+import { initPostFx, setPostFx, resizePostFx, compilePostFx, renderFrame, resetRenderInfo } from './postfx.js';
 import {
   loadGame, autoSave, saveGame, exportCode, importCode, deleteSave, restoreBackup, getBackupInfo, rotateBackup,
   acquireTabLock, setSaveGate, resumeSlot, setActiveSlot, forgetActiveSlot, saveAndClose,
@@ -52,6 +53,9 @@ const scene = new THREE.Scene();
 
 // ---------- Camera rig: node yaw (trục Y) → camera con nghiêng cố định ----------
 const camera = new THREE.PerspectiveCamera(CAMERA.fov, window.innerWidth / window.innerHeight, 0.1, 200);
+// Hậu kỳ (sau 1.2, postfx.js): composer dựng sẵn, chỉ dùng khi kiểu hậu kỳ khác 'off'
+initPostFx(renderer, scene, camera);
+let appliedPost = null; // 'kiểu|tilt' đang áp
 const rig = new THREE.Object3D();
 rig.add(camera);
 scene.add(rig);
@@ -116,10 +120,13 @@ try {
   renderer.setPixelRatio(pixelRatioFor(appliedQuality, window.devicePixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   applyGraphicsQuality(isLightQuality(appliedQuality));
+  resizePostFx();
+  syncPostFx();
   // Biên dịch sẵn mọi shader, kể cả mesh đang ẩn (đom đóm, hiệu ứng pixelfx, sương / cỏ khi ở mức Nhẹ) → không giật
   // khung hình lần đầu chúng hiện ra (vd. lúc đêm xuống)
   rig.updateMatrixWorld(true);
   renderer.compile(scene, camera);
+  compilePostFx();
 } catch (err) {
   enterRecovery('crashed', err);
 }
@@ -327,7 +334,18 @@ function syncQuality() {
   appliedQuality = q;
   renderer.setPixelRatio(pixelRatioFor(q, window.devicePixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  resizePostFx();
   applyGraphicsQuality(isLightQuality(q));
+}
+
+// Kiểu hậu kỳ / tilt-shift đổi (nút trong Cài đặt, hoặc mức Nhẹ tắt hậu kỳ)
+function syncPostFx() {
+  const mode = activePostFx(appliedQuality);
+  const tilt = getTiltShiftChoice();
+  const key = `${mode}|${tilt}`;
+  if (key === appliedPost) return;
+  appliedPost = key;
+  setPostFx(mode, tilt);
 }
 
 // Tạm dừng: không mô phỏng, không nhận lệnh gameplay (Space, chuột lên canvas); vẫn render, UI, nhạc và lệnh lưu.
@@ -338,7 +356,8 @@ function pausedFrame(rawDt) {
   consumeWheel(); // không dồn lăn chuột / kéo xoay tới lúc chơi tiếp
   consumeDragX();
   updateMusic(state, rawDt);
-  renderer.render(scene, camera);
+  resetRenderInfo();
+  renderFrame(rawDt);
   updateUI(state, rawDt, renderer.info);
   autoSave(state, 0);
   state.events.length = 0;
@@ -350,6 +369,7 @@ function runFrame(rawDt) {
   if (wasPressed('debug')) toggleDebug();
   if (wasPressed('audio')) state.events.push({ type: 'audioMode', mode: cycleAudioMode() }); // ui.js báo chế độ mới
   syncQuality();
+  syncPostFx();
   if (isPaused()) {
     pausedFrame(rawDt);
     return;
@@ -377,7 +397,8 @@ function runFrame(rawDt) {
   updateCameraRig(dt);
   camera.position.add(getShakeOffset());
   updateBillboards(state.camera.yaw);
-  renderer.render(scene, camera);
+  resetRenderInfo();
+  renderFrame(dt);
 
   updateUI(state, rawDt, renderer.info);
   autoSave(state, rawDt); // cột mốc trong state.events → lưu ngay; không thì mỗi 60 giây (giờ thật, không kẹp)
@@ -396,6 +417,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  resizePostFx();
 });
 
 // Chỉ để kiểm thử/debug trong console.

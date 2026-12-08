@@ -7,6 +7,7 @@ import { isFogged } from './state.js';
 import { nightFactor, clockTime } from './daynight.js';
 import { createFrame, clearFrame, createFx } from './vendor/pixelfx/core/index.js';
 import { compositeDithered } from './effects/dither.js';
+import { isBloomActive } from './quality.js';
 import { MODULES } from './effects/index.js';
 
 const pools = {}; // kind → slot[]
@@ -57,6 +58,7 @@ export function spawnPixelFx(kind, x, z, { flip = false, slot = null } = {}) {
   const s = slot ?? pool.find((p) => !p.fx) ?? pool.reduce((a, b) => (b.age > a.age ? b : a));
   const [ox, oy] = s.origin;
   s.glow = def.glow ?? 1;
+  s.bloom = def.bloom ?? 1; // hậu kỳ bật: nhân màu vượt trắng để tỏa quầng (updatePixelFx)
   s.fx = createFx(MODULES[def.module], { ...def.options, x: ox, y: oy, flip, seed: (def.options.seed ?? 0) + seedCounter++ });
   s.age = 0;
   s.x = x;
@@ -98,6 +100,7 @@ export function updatePixelFx(gameDt, realDt, yaw) {
   const n = allSlots.length;
   const deadline = performance.now() + PIXEL_FX.paintBudgetMs;
   let painted = 0;
+  const bloomOn = isBloomActive();
   for (let k = 0; k < n; k++) {
     const s = allSlots[(paintStart + k) % n];
     if (!s.fx) continue;
@@ -118,6 +121,7 @@ export function updatePixelFx(gameDt, realDt, yaw) {
       if (s.redrawTimer <= 0) s.redrawTimer = 1 / PIXEL_FX.redrawFps;
     }
     s.mesh.visible = !s.fresh;
+    s.mesh.material.color.setScalar(bloomOn ? s.bloom : 1);
     s.mesh.position.set(s.x + cx, 0, s.z + cz);
     s.mesh.rotation.y = yaw;
   }

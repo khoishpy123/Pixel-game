@@ -21,7 +21,7 @@ Game 2.5D HD-Pixel chạy thẳng trên trình duyệt PC: dẫn một đội l�
 | `B` | Bảng xây dựng |
 | `Q` / `E`, giữ chuột giữa | Xoay camera · Con lăn: zoom |
 | `M` | Bật / tắt nhạc và hiệu ứng âm thanh |
-| `Esc` | Menu tạm dừng (âm lượng, đồ họa Đầy đủ / Nhẹ, hướng dẫn, Save Code) |
+| `Esc` | Menu tạm dừng (âm lượng, đồ họa Đầy đủ / Nhẹ, hậu kỳ bloom / tilt-shift, hướng dẫn, Save Code) |
 | `F3` | Bảng thông số (FPS, draw call) |
 
 Vòng lặp chính: dọn trại quái → thắp Trụ Ánh Sáng để sương tan → giải cứu dân, khai thác mỏ mới → rèn trang bị, huấn luyện lính → giữ làng qua các đợt Fog Raid → hạ Boss vùng → mở chế độ vô tận **Thách Thức Sương Đêm**. Luật chi tiết: [`docs/gameplay.md`](docs/gameplay.md).

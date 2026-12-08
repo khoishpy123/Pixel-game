@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD, DAY_NIGHT,
   PIXELS_PER_METER, NIGHT_LIGHTS, ZONE_ATMOSPHERE, ENV_MOTION, PATHS, ZONE_FLORA, DECOR,
+  GRAPHICS,
 } from './config.js';
 import { dayLight, clockTime } from './daynight.js';
 import { lightSources, staticLightSources, nearestSources, updateSharedSlots, flicker, breathe } from './lighting.js';
@@ -535,8 +536,10 @@ function styleStructure(mesh, e) {
     mesh.material.color.setHex(e.tower === 'OFF' ? 0x8a8a8a : 0xffffff);
     mesh.material.emissive.setHex(lit ? TOWER.litGlowColor : 0x000000);
     mesh.material.emissiveIntensity = lit ? TOWER.litGlowIntensity * glowMul * breathe(e.id, worldTime, lampLevel) : 0;
+    setGlowGain(mesh.material, lit);
   } else if (kind === 'node') {
     mesh.material.color.setHex(e.stock > 0 ? 0xffffff : 0x7a7a7a);
+    setGlowGain(mesh.material, e.stock > 0);
   } else if (e.type === 'fence') {
     styleFence(mesh, e);
   } else if (e.type === 'watchtower') {
@@ -545,6 +548,12 @@ function styleStructure(mesh, e) {
     core.material.emissive.setHex(tier.emissive ?? 0x000000);
     core.material.emissiveIntensity = tier.emissive ? glowMul * breathe(e.id, worldTime, lampLevel) : 0;
   }
+}
+
+// Hậu kỳ bloom: tinh thể của trụ tắt / mỏ cạn không phát sáng (glowGain của sprites.js)
+function setGlowGain(material, on) {
+  const g = material.userData.glowGain;
+  if (g) g.value = on ? material.userData.glowGainBase : 0;
 }
 
 // Hàng Rào: sạm dần theo HP mất; trúng đòn (HP giảm) chớp trắng FX.flashSeconds — đọc thẳng từ HP, không cần sự kiện.
@@ -707,7 +716,10 @@ const FOG_FRAGMENT = /* glsl */ `
       float gl = (1.0 - clear) * (1.0 - smoothstep(uGlowRadius * 0.3, uGlowRadius, dp)) * pulse;
       if (gl > th) col = mix(col, uGlowColor, uGlowMix * (gl > 0.66 ? 1.0 : 0.5));
     }
-    gl_FragColor = vec4(col, 1.0);
+    // Màu sương chỉnh theo kiểu "ghi thẳng ra màn hình": đổi về tuyến tính rồi để colorspace_fragment / OutputPass mã hóa lại
+    // → nhìn y hệt dù vẽ thẳng hay qua hậu kỳ (postfx.js)
+    gl_FragColor = sRGBTransferEOTF(vec4(col, 1.0));
+    #include <colorspace_fragment>
   }
 `;
 
@@ -1002,6 +1014,7 @@ const POOL_FRAGMENT = /* glsl */ `
   uniform float uBands;
   uniform float uEdge;
   uniform float uCells;
+  uniform float uPoolGround;
   varying vec2 vWorld;
   varying vec3 vCenterRadius;
   varying vec3 vColor;
@@ -1017,7 +1030,14 @@ const POOL_FRAGMENT = /* glsl */ `
     float f = clamp((uEdge - fract(x)) / uEdge, 0.0, 1.0);
     float level = (floor(x) + 1.0 - step(b, f)) / uBands;
     if (level <= 0.0) discard;
-    gl_FragColor = vec4(vColor * level, 1.0);
+    vec3 s = vColor * level;
+    // Hòa "screen" vốn chỉnh khi vẽ thẳng ra màn hình (màu đã mã hóa sRGB). Qua hậu kỳ (render target tuyến tính) thì đổi
+    // màu nguồn để kết quả khớp đúng ở mặt đất sáng uPoolGround (gần đúng quanh đó) — không thì vũng sáng nhạt hẳn đi.
+    if (linearToOutputTexel(vec4(0.5)).r < 0.6) {
+      float d = sRGBTransferEOTF(vec4(uPoolGround)).r;
+      s = (sRGBTransferEOTF(vec4(uPoolGround + s * (1.0 - uPoolGround), 1.0)).rgb - d) / (1.0 - d);
+    }
+    gl_FragColor = vec4(s, 1.0);
   }
 `;
 function createLightPools(scene) {
@@ -1030,6 +1050,7 @@ function createLightPools(scene) {
       uBands: { value: NIGHT_LIGHTS.poolBands },
       uEdge: { value: NIGHT_LIGHTS.poolEdge },
       uCells: { value: NIGHT_LIGHTS.poolCellsPerMeter },
+      uPoolGround: { value: GRAPHICS.postProcessing.poolGround },
     },
     transparent: true, // vẽ sau vật đặc (mặt cỏ đã có trong bộ đệm màu để hòa); không ghi chiều sâu
     depthWrite: false,

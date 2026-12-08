@@ -7,10 +7,12 @@ import { SAVE, GAME_VERSION } from './config.js';
 import { listSlots, startFreshSlot, deleteSlot, restoreSlotBackup } from './storage.js';
 import { getVolumes, setVolume, getAudioMode, cycleAudioMode } from './audio.js';
 import { openSaveAction, closeSavePanel } from './ui.js';
-import { getQuality, cycleQuality } from './quality.js';
+import { getQuality, cycleQuality, getPostFxChoice, cyclePostFx, getTiltShiftChoice, toggleTiltShift } from './quality.js';
 
 const AUDIO_MODE_LABEL = { all: 'Bật nhạc nền và hiệu ứng', sfx: 'Tắt nhạc nền', off: 'Tắt hết' };
 const QUALITY_LABEL = { full: 'Đầy đủ', light: 'Nhẹ (máy yếu)' };
+const POSTFX_LABEL = { off: 'Tắt', smooth: 'Bloom mượt', pixel: 'Bloom pixel' };
+const onOff = (on) => (on ? 'Bật' : 'Tắt');
 const VOLUME_ROWS = [['master', 'Âm lượng tổng'], ['music', 'Nhạc nền'], ['sfx', 'Hiệu ứng']];
 
 const GUIDE_HTML = `
@@ -56,7 +58,9 @@ function settingsHtml() {
     ${rows}
     <div class="vol-row"><span>Chế độ (phím M)</span><button data-menu="audioMode">${AUDIO_MODE_LABEL[getAudioMode()]}</button></div>
     <div class="vol-row"><span>Đồ họa</span><button data-menu="graphics">${QUALITY_LABEL[getQuality()]}</button></div>
-    <p class="muted">Nhẹ: tắt bụi cỏ, sương sát đất, hạt bay, bớt đèn đêm, giảm độ phân giải, hợp với máy yếu.</p>`;
+    <div class="vol-row"><span>Hậu kỳ</span><button data-menu="postfx">${POSTFX_LABEL[getPostFxChoice()]}</button></div>
+    <div class="vol-row"><span>Tilt-shift</span><button data-menu="tiltshift">${onOff(getTiltShiftChoice())}</button></div>
+    <p class="muted">Nhẹ: tắt bụi cỏ, sương sát đất, hạt bay, bớt đèn đêm, hậu kỳ, giảm độ phân giải, hợp với máy yếu.</p>`;
 }
 
 // Thanh trượt: kéo thì nghe ngay, thả mới ghi nhớ cho lần sau
@@ -223,6 +227,10 @@ export function runMainMenu({ readOnly = false } = {}) {
         b.textContent = AUDIO_MODE_LABEL[cycleAudioMode()];
       } else if (what === 'graphics') {
         b.textContent = QUALITY_LABEL[cycleQuality()];
+      } else if (what === 'postfx') {
+        b.textContent = POSTFX_LABEL[cyclePostFx()];
+      } else if (what === 'tiltshift') {
+        b.textContent = onOff(toggleTiltShift());
       }
     };
 
@@ -251,6 +259,8 @@ export function initPauseMenu(state) {
     else if (what === 'back') showPause('main');
     else if (what === 'audioMode') b.textContent = AUDIO_MODE_LABEL[cycleAudioMode()];
     else if (what === 'graphics') b.textContent = QUALITY_LABEL[cycleQuality()];
+    else if (what === 'postfx') b.textContent = POSTFX_LABEL[cyclePostFx()];
+    else if (what === 'tiltshift') b.textContent = onOff(toggleTiltShift());
     else if (what === 'export' || what === 'import' || what === 'backup') openSaveAction(pauseState, what);
     else if (what === 'quit') {
       pauseState.commands.push({ type: 'QUIT_TO_MENU' });
