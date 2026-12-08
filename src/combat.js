@@ -6,7 +6,7 @@ import {
 } from './config.js';
 import { stepToward, slideMove, pushOutOfRock, GATES, gatePoint, outsideGateDistance } from './terrain.js';
 import { createSpriteMesh, releaseSpriteMesh } from './sprites.js';
-import { nightMonsterDamageMul } from './daynight.js';
+import { nightMonsterDamageMul, clockTime } from './daynight.js';
 import {
   findEntity, maxHpOf, isFogged, damageOf, weaponTierInfo, rollLoot, armorOf, breakthrough, rangeOf, critChanceOf,
   removeEntity, freshBossFields, bossWindingUp, addEntity, newId,
@@ -150,7 +150,7 @@ function canCrit(e) {
 // armorIgnore: tỉ lệ Giáp mục tiêu được bỏ qua (Song Tiễn 3★)
 // Hệ số sát thương của quái: cấp vùng × ban đêm (DAY_NIGHT.nightMonsterDamageMul)
 function monsterDmgMul(state, m) {
-  return (m.dmgMul ?? 1) * nightMonsterDamageMul(state.time);
+  return (m.dmgMul ?? 1) * nightMonsterDamageMul(clockTime(state));
 }
 
 function attack(state, attacker, target, baseDamage, armorIgnore = 0) {

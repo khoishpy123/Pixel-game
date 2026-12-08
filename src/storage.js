@@ -9,7 +9,7 @@
 //   closing  — vừa ghi save mới / xóa slot, đang chờ tải lại trang: không ghi đè nữa
 // Bản dự phòng (`<slot>-backup`) chỉ được chép từ phiên đang chạy ổn định, không bao giờ từ phiên lỗi.
 import { SAVE, SAVE_VERSION, ENTITIES, ZONE_MONSTERS, WORLD } from './config.js';
-import { createRaidState, bossSpawns, createEntity, createNewGame } from './state.js';
+import { createRaidState, createChallengeState, bossSpawns, createEntity, createNewGame } from './state.js';
 
 // Trường tạm thời: không lưu, đặt lại khi tải
 const TRANSIENT = {
@@ -24,7 +24,7 @@ const TRANSIENT = {
 
 // Trường không chứa tiến trình: thiếu thì lấy giá trị của ván mới. Trường tiến trình mà thiếu thì coi save là hỏng.
 const DEFAULTABLE = ['time', 'hornRecallTimer', 'nextId', 'camps', 'raidActive', 'camera'];
-const REQUIRED = ['chief', 'entities', 'storage', 'items', 'classWeaponTier', 'cloakTier', 'cloakCore', 'raid'];
+const REQUIRED = ['chief', 'entities', 'storage', 'items', 'classWeaponTier', 'cloakTier', 'cloakCore', 'raid', 'challenge'];
 
 // migrate[v]: chuyển dữ liệu save phiên bản v lên v + 1 (tăng SAVE_VERSION mỗi lần đổi cấu trúc state)
 const migrate = {
@@ -37,6 +37,8 @@ const migrate = {
   // v4 → v5 (chốt số TẠM 2026-12-08): tính lại máu/sát thương quái đã lưu theo bảng mới (giữ tỉ lệ máu còn lại),
   // dời nhà Bọ lang thang Vùng 0 ra xa điểm khai thác
   4: (d) => ({ ...d, entities: Array.isArray(d.entities) ? d.entities.map(rebalanceMonster) : d.entities }),
+  // v5 → v6 (M4): thêm Thách Thức Sương Đêm (chưa chơi, kỷ lục 0)
+  5: (d) => ({ ...d, challenge: createChallengeState() }),
 };
 
 function rebalanceMonster(e) {
@@ -179,6 +181,10 @@ function validate(d) {
   for (const bag of [d.storage, d.items, c.carried ?? {}]) {
     for (const [k, v] of Object.entries(bag)) if (!isNum(v)) throw saveError('invalid', `số lượng ${k} không hợp lệ`);
   }
+  const ch = d.challenge;
+  if (!isObject(ch) || !isNum(ch.wave ?? 0) || !isNum(ch.best ?? 0) || !isNum(ch.savedPressure ?? 0)) {
+    throw saveError('invalid', 'Thách Thức Sương Đêm không hợp lệ');
+  }
   if (!isNum(d.time) || !isNum(d.nextId) || !isNum(d.raid.pressure) || !isNum(d.raid.wave)) {
     throw saveError('invalid', 'bộ đếm thời gian / Fog Raid không hợp lệ');
   }
@@ -213,6 +219,7 @@ export function hydrate(data) {
   fillMissing(d.chief, fresh.chief);
   if (isObject(d.chief.carried)) for (const k of Object.keys(fresh.chief.carried)) d.chief.carried[k] ??= 0;
   fillMissing(d.raid, fresh.raid);
+  fillMissing(d.challenge, fresh.challenge);
   for (const e of d.entities) fillMissing(e, createEntity(e)); // thực thể mặc định dựng từ chính bản lưu
   for (const [k, make] of Object.entries(TRANSIENT)) d[k] = make();
   delete d.savedAt;

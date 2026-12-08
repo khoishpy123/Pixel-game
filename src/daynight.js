@@ -6,6 +6,13 @@ import { DAY_NIGHT } from './config.js';
 const COLOR_KEYS = ['sunColor', 'hemiSky', 'hemiGround', 'sky', 'fogTint'];
 const NUMBER_KEYS = ['night', 'sunIntensity', 'hemiIntensity', 'glow', 'altarLight'];
 
+// Thời điểm dùng cho ánh sáng và hiệu ứng ban đêm: bình thường là state.time; trong Thách Thức Sương Đêm
+// (state.challenge.active) luôn là nửa đêm. Đồng hồ thật (state.time, số ngày) vẫn chạy bình thường.
+export function clockTime(state) {
+  if (!state.challenge?.active) return state.time;
+  return (1 - DAY_NIGHT.startAt) * DAY_NIGHT.cycleSeconds; // dayTime = 0 (nửa đêm)
+}
+
 // 0 = nửa đêm, 0.5 = giữa trưa
 export function dayTime(time) {
   const t = time / DAY_NIGHT.cycleSeconds + DAY_NIGHT.startAt;
