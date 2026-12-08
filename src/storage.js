@@ -8,7 +8,7 @@
 //   readOnly — game đang mở ở tab khác: tab này chỉ xem, không ghi gì (kể cả nhập save / ván mới / khôi phục)
 //   closing  — vừa ghi save mới / xóa slot, đang chờ tải lại trang: không ghi đè nữa
 // Bản dự phòng (`<slot>-backup`) chỉ được chép từ phiên đang chạy ổn định, không bao giờ từ phiên lỗi.
-import { SAVE, SAVE_VERSION, ENTITIES } from './config.js';
+import { SAVE, SAVE_VERSION, ENTITIES, ZONE_MONSTERS, WORLD } from './config.js';
 import { createRaidState, bossSpawns, createEntity, createNewGame } from './state.js';
 
 // Trường tạm thời: không lưu, đặt lại khi tải
@@ -34,7 +34,22 @@ const migrate = {
   2: (d) => ({ ...d, entities: withBosses(d.entities) }),
   // v3 → v4 (M4): thêm Boss Cổ Thụ Hắc Ám + cờ khảm Lõi Cổ Thụ vào Áo Choàng
   3: (d) => ({ ...d, entities: withBosses(d.entities), cloakCore: false }),
+  // v4 → v5 (chốt số TẠM 2026-12-08): tính lại máu/sát thương quái đã lưu theo bảng mới (giữ tỉ lệ máu còn lại),
+  // dời nhà Bọ lang thang Vùng 0 ra xa điểm khai thác
+  4: (d) => ({ ...d, entities: Array.isArray(d.entities) ? d.entities.map(rebalanceMonster) : d.entities }),
 };
+
+function rebalanceMonster(e) {
+  const def = ENTITIES[e?.type];
+  if (def?.kind !== 'monster' || !(e.maxHp > 0)) return e;
+  const scale = ZONE_MONSTERS[e.level] ?? { hpMul: 1, dmgMul: 1 };
+  const maxHp = Math.round(def.maxHp * scale.hpMul);
+  const out = { ...e, maxHp, dmgMul: scale.dmgMul, hp: Math.min(maxHp, Math.round((e.hp / e.maxHp) * maxHp)) };
+  if (e.hp > 0 && out.hp < 1) out.hp = 1;
+  const home = WORLD.spawns.find((s) => s.id === e.id && s.type === e.type);
+  if (home && e.level === 0) Object.assign(out, { homeX: home.x, homeZ: home.z, wanderX: home.x, wanderZ: home.z, wander: home.wander ?? e.wander });
+  return out;
+}
 
 // Thêm Boss còn thiếu vào save cũ (bỏ qua Boss đã có)
 function withBosses(entities) {

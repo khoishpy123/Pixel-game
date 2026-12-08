@@ -55,7 +55,7 @@ function startRaid(state) {
   r.queue = [];
   r.counts = {};
   const types = [];
-  for (const [type, n] of Object.entries(RAID.waveMonsters(r.wave))) for (let i = 0; i < n; i++) types.push(type);
+  for (const [type, n] of Object.entries(RAID.waveMonsters(r.wave, raidLevel(state)))) for (let i = 0; i < n; i++) types.push(type);
   types.forEach((type, i) => {
     const gate = r.gates[i % r.gates.length];
     r.queue.push({ type, gate });

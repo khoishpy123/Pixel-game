@@ -1,6 +1,6 @@
 # Luật Gameplay — Làng Rêu Tinh Thạch
 
-Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / thêm tính năng gameplay.** Mọi con số dưới đây chỉ là giá trị mặc định của `src/config.js`. Số đo thử và ghi chú "cân bằng để sau" ở `docs/balance.md`; số `TẠM` chờ chốt ở `docs/decisions.md`.
+Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / thêm tính năng gameplay.** Mọi con số dưới đây chỉ là giá trị mặc định của `src/config.js`. Số đo thử và ghi chú "cân bằng để sau" ở `docs/balance.md`; điểm thiết kế còn mở (nếu có) ở `docs/decisions.md`. Toàn bộ số TẠM cũ đã chốt ngày 2026-12-08 (bảng ở cuối file).
 
 ## Lính, Trưởng làng & đồ mang theo
 
@@ -45,7 +45,7 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - Không liên quan tới Fog Raid: không tính vào điều kiện thắng; quái raid không nhắm Golem, Golem chỉ đánh phe ta.
   - *Số đo & cân bằng để sau: `docs/balance.md` › Tiểu Boss Golem Đá.*
 - **Boss Vùng Cổ Thụ Hắc Ám (M4):** **1 hang riêng** ở Vùng 3 phía Nam, tại `(3, 86)` — lệch `3 m` về Đông vì trục Nam là ranh giới 2 khu → sương che Boss theo khu **Lõi Rừng Sương Tím · Đông Nam**. Không thuộc trại nào, không chặn thắp trụ, không liên quan Fog Raid (như Golem). Chung luật Boss với Golem: kháng choáng `50%`, Chòi Canh không bắn, ngủ đông riêng, dây xích `16 m` (đổi sang đồng minh gần nhất trong dây xích khi mục tiêu chết / ngất, về hang thì hồi đầy máu).
-  - Chỉ số (ở `ENTITIES.ancientTree` + `ANCIENT_TREE`, số TẠM ở `docs/decisions.md`): `2600 HP`, Giáp `5`, quất rễ `22` mỗi `2.2 s` (tầm `2.4 m`), tốc độ `1.8 m/s`, phát hiện `9 m`.
+  - Chỉ số (ở `ENTITIES.ancientTree` + `ANCIENT_TREE`): `2600 HP`, Giáp `5`, quất rễ `22` mỗi `2.2 s` (tầm `2.4 m`), tốc độ `1.8 m/s`, phát hiện `9 m`.
   - **Tia quét hình quạt:** cú đầu sau `6 s` giao chiến, sau đó mỗi `10 s`. Chỉ bắt đầu gồng khi mục tiêu ở trong tầm quạt `9 m`; **hướng quạt khóa ngay lúc bắt đầu gồng** (về phía mục tiêu). Gồng `1.5 s`: **quạt tím** rộng `70°`, dài `9 m` hiện trên đất, Boss đứng yên. Hết giờ thì mọi đồng minh trong quạt nhận `30` sát thương (qua Giáp và khiên Tù Và), không đẩy lùi. Né bằng cách ra khỏi quạt hoặc dùng Tù Và. **Bị choáng thì hủy tia đang gồng**, hồi chiêu đếm lại.
   - **Gọi bọ theo mốc máu:** máu tụt qua `75%`, `50%`, `25%` thì gọi `3` bọ (chỉ số trại Vùng 3) quanh Boss trong `2.5 m`, nhắm luôn mục tiêu của Boss. Mỗi mốc gọi đúng 1 lần; một đòn tụt qua nhiều mốc thì gọi đủ các lượt (vd. 2 mốc → `6` bọ).
   - **Bọ triệu hồi không rơi đồ và không hồi lại.** Boss chết hoặc về hang thì mọi bọ của nó biến mất; về hang thì các mốc máu đếm lại từ đầu.
@@ -56,7 +56,7 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
 
 - **Áp Lực Sương (M4):** giữ `0%` cho tới khi thắp Trụ Ánh Sáng đầu tiên. Từ đó tăng đều, đầy `100%` sau `480 giây` ở mức gốc; mỗi trụ đang sáng tăng tốc độ đầy thêm `12%`, kể cả trụ đầu tiên (1 trụ → đầy sau khoảng `429 s`; Soft-Fail tắt trụ thì chậm lại). Áp lực đứng yên trong lúc báo động / raid.
   - **Đầy 100% → báo động `60 giây`:** tiếng tù và trầm + **Mũi Tên Đỏ** nhấp nhô ở `1–3` cửa quái sắp tràn vào (đợt 1: 1 cửa, đợt 2–3: 2, đợt 4+: 3). Hết giờ thì quái xuất hiện ngoài các cửa đó và tràn vào. Mũi Tên Đỏ vẫn hiện suốt lúc raid.
-  - **Quái mỗi đợt:** `4 + 2×(đợt−1)` bọ (tối đa `16`) + `⌊đợt/2⌋` Bọ Chúa (tối đa `4`). **Cấp quái theo tiến trình:** quái raid dùng chỉ số trại của **vùng cao nhất có ít nhất `2` Trụ Ánh Sáng đang sáng** (`RAID.levelMinLitTowers`, chốt ở D6: thắp trụ đầu tiên của vùng mới chưa làm raid lên cấp; trụ Tắt sau Soft-Fail không tính; không vùng nào đủ thì Vùng 1, `RAID.minLevel`). Số quái vẫn tăng theo đợt. Quái xuất hiện cách Đài `34 m` ngoài cửa, mỗi cửa ra 1 con mỗi `1.2 s`; Bọ Chúa ra sau cùng. Quái chia đều các cửa, cửa đầu nhận phần dư.
+  - **Quái mỗi đợt:** `4 + 2×(đợt−1)` bọ (tối đa `16`) + `⌊đợt/2⌋` Bọ Chúa (tối đa `4`; raid cấp Vùng 3 tối đa `3`, `RAID.lordCapByLevel`, số tạm). **Cấp quái theo tiến trình:** quái raid dùng chỉ số trại của **vùng cao nhất có ít nhất `2` Trụ Ánh Sáng đang sáng** (`RAID.levelMinLitTowers`, chốt ở D6: thắp trụ đầu tiên của vùng mới chưa làm raid lên cấp; trụ Tắt sau Soft-Fail không tính; không vùng nào đủ thì Vùng 1, `RAID.minLevel`). Số quái vẫn tăng theo đợt. Quái xuất hiện cách Đài `34 m` ngoài cửa, mỗi cửa ra 1 con mỗi `1.2 s`; Bọ Chúa ra sau cùng. Quái chia đều các cửa, cửa đầu nhận phần dư.
   - *Số đo & cân bằng để sau: `docs/balance.md` › Áp Lực Sương & Fog Raid.*
   - Kết thúc raid (thắng hoặc Soft-Fail): áp lực về `0%`, sang đợt kế tiếp với nhiều quái hơn (cấp quái theo vùng đã thắp, không theo số đợt). **Thua Soft-Fail vẫn tăng số đợt** (đã chốt ở audit vòng 2).
 - **Mục tiêu của quái Fog Raid:** tiến về Đài Tinh Thạch Gốc; gặp Trưởng làng hoặc lính (trong đội lẫn tuần tra) trong tầm phát hiện thì quay sang đánh, Vệ Binh vẫn khiêu khích được; đuổi quá `10 m` thì quay lại đánh Đài, đứng cách tâm Đài `2.4 m` để đánh.
@@ -84,7 +84,7 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
 
 - **Trụ Ánh Sáng:** dọn sạch trại của khu → bấm vào Bệ Đá Cổ (đứng trong `3.5 m`) → trả **`40 Gỗ Sồi + 30 Đá Rêu` từ kho** → kênh `3 giây` (cùng luật ngắt như thắp lại) → trụ sáng, sương cả khu tan (chỉ phủ lại khi Soft-Fail tắt trụ). Tài nguyên chỉ trừ khi kênh xong 100%.
 - **Khai thác điểm tài nguyên Vùng 0:** Trưởng làng bấm chuột trái vào điểm Gỗ Sồi / Đá Rêu khi đứng trong `3 m` → kênh `2 giây` → `+5` vào **đồ mang theo** (cất kho khi về Đài). Mỗi điểm giữ tối đa `20`, hồi `1` mỗi `15 giây`. Kênh bị ngắt khi di chuyển hoặc mất HP thật.
-- **Vùng 0 có quái yếu lang thang** (Bọ Cánh Cứng Rêu) để tập đánh, hồi lại sau `30 s`; trại quái thật nằm trong vùng sương (Vùng 1–3) và **quái trại không hồi lại** — dọn xong là sạch.
+- **Vùng 0 có quái yếu lang thang** (Bọ Cánh Cứng Rêu) để tập đánh, hồi lại sau `30 s`; nhà của 3 con đặt ở các khoảng trống cách mọi điểm khai thác và đường dân đi ≥ `9 m`, đi loanh quanh `3 m`, để không quấy dân khuân vác; trại quái thật nằm trong vùng sương (Vùng 1–3) và **quái trại không hồi lại** — dọn xong là sạch.
 - **Hồi máu ngoài giao tranh** (không áp dụng trong Fog Raid): sau `4 giây` không đánh và không bị đánh (khiên đỡ hết vẫn tính là bị đánh):
   - Trưởng Làng hồi miễn phí `5% MaxHP/giây`.
   - Lính hồi `8% MaxHP/giây` và trừ `2 Lương thực` trong **kho** mỗi khi một lính hồi đầy `100% HP`. Kho còn dưới `2` Lương thực thì lính hồi `4% MaxHP/giây` và không bị trừ.
@@ -95,6 +95,8 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
 - **Dân số:** sức chứa sẵn có ở Đài `2`; mỗi **Nhà Gỗ Dân Làng** `+4`, xây tối đa `7 nhà` → **trần `30` dân** cho cả lính lẫn dân hậu phương.
 - **Khai thác bằng khuân vác thật:** dân làng được phân công đi lại thật giữa điểm tài nguyên và **điểm tập kết gần nhất** (Đài Tinh Thạch Gốc hoặc **Trại Khai Thác & Kho**); khi quay về hiện icon nguyên liệu trên đầu, mỗi chuyến nộp **một mẻ cố định** vào kho.
   - **Giao việc:** chọn điểm khai thác → nút **`+ Giao`** / **`− Rút`** trên thẻ thông tin; `+` lấy dân nhàn rỗi gần nhất. Mỗi điểm có giới hạn số dân (`HAUL.maxWorkersPerNode`). Điểm cạn thì dân đứng chờ tái sinh, không nộp mẻ rỗng.
+  - **Rút dân:** `−` ưu tiên rút người tay không. Rút người đang mang hàng thì người đó **nộp nốt mẻ đang mang** vào kho rồi mới nhàn rỗi (không mất mẻ; chốt 2026-12-08).
+  - Dân đang chạy về / nghỉ ở Đài thì quái thôi nhắm và quay về nhà.
 - **Mỏ quặng:** mỗi khu sương có **1 mỏ** đặt sẵn cạnh Bệ Đá Cổ — Vùng 1 **Đồng Đỏ**, Vùng 2 **Lam Thạch**, Vùng 3 **Hổ Phách**. Chỉ khai thác được (cả dân làng lẫn Trưởng làng) khi **khu đã thắp Trụ Ánh Sáng**; khu bị sương phủ lại thì dân ở mỏ đó tự thôi việc. Trưởng làng đào mỏ giống điểm Gỗ/Đá (kênh, vào đồ mang theo).
 - **Lồng Giam Dân Làng:** mỗi khu sương có **1 lồng** cạnh Bệ Đá Cổ. **Dọn sạch trại quái của khu** → Trưởng làng đứng trong `3.5 m` bấm **Phá lồng** → kênh `2 giây` (cùng luật ngắt như thắp trụ) → cứu **`2` dân**, tự đi về Đài.
 - **Rương Chiến Lợi Phẩm:** mỗi khu sương có **1 rương** lệch vào phía trong (hướng về làng) so với Bệ Đá Cổ. **Dọn sạch trại quái của khu** → Trưởng làng đứng trong `3.5 m` bấm **Mở rương** → kênh `1.5 giây` (cùng luật ngắt như thắp trụ) → nhận Mảnh Bản Vẽ (xem *Nguồn Mảnh Bản Vẽ*) + quặng của vùng, có cơ hội rơi Tinh Thạch Hồi Sinh. Rương mở xong thì biến mất.
@@ -161,3 +163,17 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - `Chuột trái` vào công trình / mỏ tài nguyên: Tương tác xây dựng, thu hoạch hoặc mở bảng nâng cấp.
   - Phím tắt khai báo tập trung trong `config.js` (bảng `KEYBINDS`), không rải rác trong code.
   - Phím debug: `F3` bảng thông số (FPS, draw call, giờ trong ngày), `F4` tua giờ tới buổi kế tiếp.
+
+## Chỉ số & luật đã chốt (2026-12-08)
+
+Người dùng chốt toàn bộ điểm mở cũ trong `docs/decisions.md`: giữ nguyên số đang có trong `config.js`, trừ các thay đổi dưới đây.
+
+- **Đổi số:** Bọ Chúa Rêu `180 → 150 HP` (trại Vùng 1 đầu tiên với 2 lính 1★ bớt kẹt); quái trại / raid Vùng 3 `×2.6 máu, ×2.1 sát thương → ×2.3, ×1.8`; Vườn Nấm mọc `1` mỗi `20 s → 15 s` (bù Lương thực lính tuần tra tiêu); cấp sẵn Tinh Thạch Hồi Sinh `3 → 2`; nhà Bọ lang thang Vùng 0 dời ra xa đường dân đi, `wander 5 → 3`.
+- **Hiệu ứng lúc hạ Cổ Thụ** (`ANCIENT_TREE.deathFx`): hạt màu gỗ nâu, rêu xanh, tím hắc ám; rung `0.45` trong `0.5 s` (Golem `0.3` / `0.3 s`).
+- **Luật nhỏ giữ nguyên:**
+  - Lính tuần tra chỉ đánh quái trong Thung Lũng (`22 m` quanh Đài), đồ rơi vào thẳng kho, vẫn hồi máu và trừ Lương thực.
+  - Nâng Áo Choàng thì lính tuần tra tuyển sớm nhất tự vào đội; chỉ nâng Sao cho lính còn sống.
+  - `DEBUG_TEST_SQUAD` chỉ để thử, phải tắt khi phát hành.
+  - Mở rương: dọn trại + đứng `3.5 m` + kênh `1.5 s`, rương mở xong biến mất; rèn từ xa được.
+  - Công thức Tinh Thạch Hồi Sinh cần Đồng Đỏ.
+- **Tên & nhãn giữ nguyên:** Kiếm Sĩ, Cung Thủ, Pháp Sư, Bọ Chúa Rêu; nhãn thẻ "Công trình lõi", "Binh lính · Tuyến trước/sau", "Quái vật", "Chỉ huy".

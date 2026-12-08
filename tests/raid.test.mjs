@@ -22,6 +22,20 @@ test('số quái mỗi đợt có trần 16 bọ + 4 Bọ Chúa', () => {
   assert.deepEqual(RAID.waveMonsters(50), { mossBeetle: 16, beetleLord: 4 });
 });
 
+test('raid cấp Vùng 3: tối đa RAID.lordCapByLevel[3] Bọ Chúa, cấp thấp hơn giữ nguyên', () => {
+  assert.equal(RAID.waveMonsters(8, 2).beetleLord, 4);
+  assert.equal(RAID.waveMonsters(8, 3).beetleLord, RAID.lordCapByLevel[3]);
+  assert.equal(RAID.waveMonsters(4, 3).beetleLord, 2); // dưới trần thì không đổi
+  const s = newGame();
+  lit(s, 3);
+  lit(s, 3);
+  assert.equal(S.raidLevel(s), 3);
+  startRaidNow(s, 8);
+  const lords = s.raid.queue.filter((q) => q.type === 'beetleLord').length
+    + entitiesOf(s, 'beetleLord').filter((e) => e.raid).length;
+  assert.equal(lords, RAID.lordCapByLevel[3]);
+});
+
 test('áp lực đứng yên khi chưa thắp trụ, tăng thêm 12% mỗi trụ', () => {
   const s = newGame();
   assert.equal(pressureRate(s), 0);
