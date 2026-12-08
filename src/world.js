@@ -2,14 +2,14 @@
 import * as THREE from 'three';
 import {
   MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD, DAY_NIGHT,
-  PIXELS_PER_METER, NIGHT_LIGHTS, ZONE_ATMOSPHERE,
+  PIXELS_PER_METER, NIGHT_LIGHTS, ZONE_ATMOSPHERE, ENV_MOTION,
 } from './config.js';
 import { dayLight, clockTime } from './daynight.js';
 import { lightSources, nearestSources, updateSharedSlots, flicker, breathe } from './lighting.js';
 import { zoneGrade, wind, groundMistLevel } from './atmosphere.js';
 import { createAmbient, updateAmbient } from './ambient.js';
 import {
-  createSpriteMesh, releaseSpriteMesh, createSpriteInstances, setSpriteInstances,
+  createSpriteMesh, releaseSpriteMesh, createSpriteInstances, setSpriteInstances, setSpriteMotion,
   createGroundAtlas, createGroundRing, createFootprintDecal, createGroundFan,
 } from './sprites.js';
 import { findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS } from './state.js';
@@ -62,6 +62,10 @@ let treeYaw = null;
 let treeBuildingsKey = '';
 let rockMeshes = []; // [{ mesh, items }] — tảng đá lớn/nhỏ của vành đá, vẽ gộp
 let rockYaw = null;
+const grassMeshes = []; // [{ mesh, items }] — bụi cỏ / bụi hoa (M6 đợt 6C), mỗi loại 1 InstancedMesh
+const grassGrid = new Map(); // ô lưới ENV_MOTION.grass.cellMeters → [{ g, i }] để tìm bụi bị giẫm nhanh
+let grassYaw = null;
+let grassBuildingsKey = '';
 const raidArrows = []; // 4 Mũi Tên Đỏ ở 4 cửa (bật khi báo động / Fog Raid)
 let ghostDecal;
 let ghostSprite = null;
@@ -121,6 +125,7 @@ export function createWorld(scene, state) {
   createAmbient(scene);
   placeTrees(rand);
   placeRocks();
+  placeGrass(scene);
   createRaidArrows();
   createFog(scene);
   // Tải save: khu đã thắp trụ quang sương ngay, không tan lại từ đầu
@@ -207,6 +212,122 @@ function updateRocks(yaw) {
   if (yaw === rockYaw) return;
   rockYaw = yaw;
   for (const { mesh, items } of rockMeshes) setSpriteInstances(mesh, items, yaw);
+}
+
+// ---------- Bụi cỏ / hoa đung đưa, rạp khi bị giẫm (M6 đợt 6C) ----------
+
+// Rải 1 lần từ seed riêng (không làm lệch cây / đá). Mỗi bụi giữ chỉ số cố định trong InstancedMesh: bụi nằm dưới công
+// trình chỉ thu nhỏ về 0, để mảng thời gian bị giẫm (aPressTime) không phải xếp lại.
+function placeGrass(scene) {
+  const G = ENV_MOTION.grass;
+  const rand = mulberry32(WORLD.seed ^ 0x6a55);
+  const avoid = [{ x: 0, z: 0, r: G.clearSpots * 2 }]; // Đài
+  for (const e of initialSpawns()) {
+    const kind = ENTITIES[e.type].kind;
+    if (kind === 'pedestal') avoid.push({ x: e.x, z: e.z, r: G.clearSpots });
+    else if (['node', 'cage', 'chest'].includes(kind)) avoid.push({ x: e.x, z: e.z, r: G.clearNodes });
+  }
+  for (const c of rockCells()) avoid.push({ x: c.x, z: c.z, r: G.clearRocks });
+  const lists = [[], []];
+  const color = new THREE.Color();
+  for (let n = 0; n < G.count; n++) {
+    const r = Math.sqrt(rand()) * G.radius;
+    const a = rand() * Math.PI * 2;
+    const flower = rand() < G.flowerShare;
+    const scale = 0.8 + rand() * 0.45;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    if (Math.abs(x) > MAP.halfSize - 1 || Math.abs(z) > MAP.halfSize - 1) continue;
+    if (avoid.some((o) => Math.hypot(x - o.x, z - o.z) < o.r)) continue;
+    const zone = Math.max(0, ZONES.findIndex((zn) => r >= zn.inner && r < zn.outer));
+    lists[flower ? 1 : 0].push({ x, z, scale, base: scale, tint: G.tints[zone] });
+  }
+  ['grassTuft', 'flowerTuft'].forEach((name, g) => {
+    const items = lists[g];
+    const mesh = createSpriteInstances(name, Math.max(1, items.length), { press: true });
+    items.forEach((it, i) => {
+      mesh.setColorAt(i, color.setHex(it.tint));
+      const key = grassCell(it.x, it.z);
+      if (!grassGrid.has(key)) grassGrid.set(key, []);
+      grassGrid.get(key).push({ g, i });
+    });
+    mesh.count = items.length;
+    scene.add(mesh);
+    grassMeshes.push({ mesh, items });
+  });
+}
+
+function grassCell(x, z) {
+  const c = ENV_MOTION.grass.cellMeters;
+  return Math.floor(x / c) * 4096 + Math.floor(z / c);
+}
+
+function updateGrass(state, yaw) {
+  const buildings = state.entities.filter((e) => ENTITIES[e.type].kind === 'building');
+  const key = buildings.map((b) => b.id).join(',');
+  if (key !== grassBuildingsKey) {
+    grassBuildingsKey = key;
+    for (const { items } of grassMeshes) {
+      for (const it of items) {
+        const under = buildings.some((b) => {
+          const f = footprintOf(b.type, b.x, b.z);
+          return Math.abs(it.x - b.x) < f.w / 2 && Math.abs(it.z - b.z) < f.h / 2;
+        });
+        it.scale = under ? 0 : it.base;
+      }
+    }
+    grassYaw = null;
+  }
+  if (yaw !== grassYaw) {
+    grassYaw = yaw;
+    for (const { mesh, items } of grassMeshes) setSpriteInstances(mesh, items, yaw);
+  }
+  pressGrass(state);
+}
+
+// Đơn vị đi qua làm bụi cỏ rạp xuống: ghi thời điểm bị giẫm, shader tự dựng lại sau recoverSeconds.
+function pressGrass(state) {
+  const G = ENV_MOTION.grass;
+  const { x: cx, z: cz } = state.chief;
+  const c = G.cellMeters;
+  const dirty = new Set();
+  let pressers = 0;
+  const press = (e) => {
+    const gx = Math.floor(e.x / c);
+    const gz = Math.floor(e.z / c);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (const { g, i } of grassGrid.get((gx + dx) * 4096 + gz + dz) ?? []) {
+          const it = grassMeshes[g].items[i];
+          if (Math.hypot(it.x - e.x, it.z - e.z) > G.pressRadius * it.base) continue;
+          grassMeshes[g].mesh.userData.pressTime.array[i] = worldTime;
+          dirty.add(g);
+        }
+      }
+    }
+  };
+  press(state.chief);
+  for (const e of state.entities) {
+    if (pressers >= G.maxPressers) break;
+    const kind = ENTITIES[e.type].kind;
+    if (kind !== 'soldier' && kind !== 'villager' && kind !== 'monster') continue;
+    if (e.status === 'DEAD' || Math.abs(e.x - cx) > G.pressRange || Math.abs(e.z - cz) > G.pressRange) continue;
+    pressers++;
+    press(e);
+  }
+  for (const g of dirty) grassMeshes[g].mesh.userData.pressTime.needsUpdate = true;
+}
+
+// Gió chung → độ lệch đung đưa của mọi sprite khai báo sway (cây, cỏ): hướng theo chiều ngang màn hình (đổi dấu khi
+// xoay camera), mạnh theo cơn gió.
+function updateMotion(state) {
+  const w = wind(worldTime);
+  const speed = Math.hypot(w.x, w.z) || 1;
+  const yaw = state.camera.yaw;
+  const side = (w.x * Math.cos(yaw) - w.z * Math.sin(yaw)) / speed;
+  const m = ENV_MOTION.sway;
+  const amp = (m.calm + (1 - m.calm) * w.gust) * (m.sideMin + (1 - m.sideMin) * Math.abs(side));
+  setSpriteMotion(worldTime, side < 0 ? -amp : amp);
 }
 
 // ---------- Mũi Tên Đỏ báo cửa quái sắp tràn vào ----------
@@ -553,6 +674,8 @@ export function updateWorld(state, dt) {
   updateGlows(state, state.camera.yaw);
   updateTrees(state, state.camera.yaw);
   updateRocks(state.camera.yaw);
+  updateMotion(state);
+  updateGrass(state, state.camera.yaw);
   updateRaidArrows(state);
   updateGhost(state);
   updateFog(state, dt);

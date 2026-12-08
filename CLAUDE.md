@@ -77,7 +77,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 - `main.js` là nơi duy nhất nối các module và gọi `update(dt)` theo thứ tự cố định: `combat` → `economy` → `raid` → `world`.
   - `step()` trong `tests/helpers.mjs` chép lại thứ tự này (và cách xử lý `state.commands`): đổi vòng lặp ở `main.js` thì sửa cả `step()`, không test nào tự báo lệch.
 - **Boss:** khai báo chiêu (`slam`, `beam`, `summon`) và hiệu ứng lúc bị hạ (`deathFx`) bằng trường trong `ENTITIES`, **không rẽ nhánh theo tên loại** (`tests/config.test.mjs` canh luật này).
-- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, `daynight.js`, ánh sáng ban đêm (`lighting.js`), không khí theo vùng (`atmosphere.js` / `ambient.js`), đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), kênh năng lượng.
+- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, `daynight.js`, ánh sáng ban đêm (`lighting.js`), không khí theo vùng (`atmosphere.js` / `ambient.js`), chuyển động môi trường (shader sprite, bụi cỏ), đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), kênh năng lượng.
 
 ---
 
@@ -107,6 +107,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
    - Camera dùng **rig 2 tầng** (node yaw xoay trục Y → camera con nghiêng 42°). Mỗi frame chỉ đọc **một giá trị `cameraYaw`** từ rig rồi gán `spriteMesh.rotation.y = cameraYaw` cho mọi sprite (chỉ xoay trục Y, không nghiêng trục X). **Không** dùng `camera.rotation.y` trực tiếp — với camera vừa nghiêng vừa xoay, giá trị Euler đó không phải góc yaw thật.
 4. **Diễn hoạt: khung hình vẽ bằng code + chuyển động bằng code:**
    - **Khung hình (M6, người dùng chốt 2026-12-08):** mỗi đơn vị có bộ khung vẽ bằng code (không PNG): đứng 2, đi 4 (đổi khung theo quãng đường đi, không theo thời gian), đánh 3 (gồng / ra đòn / thu), chết 3 (khuỵu / ngã / nằm) rồi tan theo lốm đốm Bayer; dân làng thêm khung làm việc. Đổi khung chỉ đổi `material.map` (cùng shader). `anim.js` chọn khung; các chuyển động dưới đây chồng lên khung.
+   - **Chuyển động pixel trong shader (M6):** đung đưa (`sway`), cờ bay (`motion.wave`), lơ lửng (`motion.bob`), cỏ rạp khi bị giẫm khai báo bằng trường của sprite trong `sprites.js`; shader dời **nguyên ô pixel** (bước 1 pixel), không kéo méo plane, không dời đỉnh. Mọi material sprite dùng chung đoạn shader này (`customProgramCacheKey` cố định) — không thêm biến thể shader cho từng sprite.
    - **Di chuyển:** Nhún nảy theo `Math.abs(Math.sin(time * speed))` kết hợp nghiêng nhẹ `rotation.z`.
    - **Tấn công:** Lao nhanh về phía mục tiêu `0.35m` + kéo giãn `scale.set(0.85, 1.25, 1)` rồi nảy về trạng thái gốc.
    - **Trúng đòn:** Chớp sáng trắng (`emissive.setHex(0xffffff)`, `emissiveIntensity = 1.0`) trong `80ms` + đẩy lùi nhẹ (knockback).

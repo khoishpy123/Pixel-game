@@ -56,6 +56,13 @@ Tách từ `CLAUDE.md` mục 2 (mục đó giữ cây thư mục và các luật
 - **Sương sát đất (`ambient.js`):** mặt phẳng `ShaderMaterial` bám Trưởng làng ở `groundMist.height`, vệt dài theo hướng gió, `discard` theo Bayer, `#include <colorspace_fragment>` (thiếu dòng này sương tối sẫm). Mức sương `groundMistLevel(time)` (rạng sáng + ban đêm). Hết sương thì thu nhỏ mesh, **không** `visible = false` (để shader biên dịch lúc dựng thế giới).
 - **Hạt:** 1 `InstancedBufferGeometry` (atlas `motes` 8 ô), mỗi hạt có `aSeed`; chuyển động (rơi, trôi theo gió, bay lên, vòng đời) tính trong vertex shader từ `uTime` nên JS chỉ đặt vài uniform. Phần đầu là hạt môi trường quanh Trưởng làng (loại / mật độ theo vùng, bào tử Vùng 3 sáng ban đêm); phần sau là hạt của nguồn phát (`aEmitter`): khói từ trường `smoke {x, y, always}` (toạ độ pixel trên sprite, xoay theo `cameraYaw`), tàn lửa từ `embers`. Thuộc tính nguồn phát chỉ đẩy lên GPU khi danh sách nguồn / góc camera đổi.
 
+## Chuyển động môi trường (M6 đợt 6C)
+
+- **Shader sprite chung (`sprites.js` › `makeMaterial`):** `onBeforeCompile` thay `#include <map_fragment>` bằng đoạn lấy mẫu theo ô pixel `(tx, ty)` (ty đếm từ hàng trên của ảnh như lúc vẽ), dời ô rồi lấy mẫu ở tâm ô → luôn sắc nét. Ba kiểu dời: `sway { fromRow, px }` dời ngang theo hàng (hàng trên cùng lệch `px`, từ `fromRow` trở xuống đứng yên); `motion.wave` dời dọc theo cột trong `motion.rect` (cờ); `motion.bob` dời cả `motion.rect` xuống 1 px nửa chu kỳ. Ô lấy mẫu rơi ra ngoài `rect` / ngoài ảnh thì trong suốt. Pha lệch theo vị trí thế giới của mesh / thể hiện (`vPhase`).
+- **Uniform dùng chung:** thời gian (`state.time`) và độ lệch gió là cùng một object uniform cho mọi material; `world.js` › `updateMotion()` gọi `setSpriteMotion()` 1 lần mỗi frame. Đang tạm dừng thì `state.time` đứng → mọi thứ đứng.
+- **Bụi cỏ (`world.js` › `placeGrass` / `updateGrass` / `pressGrass`):** 2 `InstancedMesh` (cỏ, hoa) tạo bằng `createSpriteInstances(name, n, { press: true })` → geometry riêng có `aPressTime`, material có define `PIXEL_PRESS`, màu vùng qua `instanceColor`. Chỉ số bụi cố định (bụi dưới công trình thu nhỏ về 0) để mảng `aPressTime` không phải xếp lại. Tìm bụi bị giẫm qua lưới ô `cellMeters`, chỉ xét đơn vị trong `pressRange` quanh Trưởng làng; mảng chỉ đẩy lên GPU khi có bụi bị giẫm.
+- **Không xét shadow:** bóng đổ dùng depth material mặc định nên không lắc theo — cây, cỏ vốn không đổ bóng; bóng cờ / tinh thể lệch 1 px không thấy được.
+
 ## Đạn bay, đầu vào & lệnh
 
 - **Đạn bay là dữ liệu gameplay:** đòn đánh xa (Trưởng làng, Cung thủ, Pháp sư) tạo phần tử trong `state.projectiles`; sát thương tính khi đạn chạm mục tiêu, mục tiêu chết giữa đường thì đạn tan. `fx.js` chỉ vẽ đạn theo `state.projectiles`.
