@@ -40,6 +40,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
     ├── sprites.js      # Bộ tạo Procedural Pixel Canvas (giai đoạn đầu) & loader PNG
     ├── terrain.js      # Vành đá quanh Vùng 0 + 4 cửa ngõ: va chạm lưới, chỉ đường đi vòng qua cửa (hàm thuần)
     ├── raid.js         # Áp Lực Sương, báo động, xuất quái Fog Raid, thắng (Rương Sương Mù) / Soft-Fail
+    ├── daynight.js     # Chu kỳ Ngày – Đêm: giờ trong ngày, mốc ánh sáng, hệ số ban đêm (hàm thuần từ state.time)
     ├── world.js        # Mặt đất 3D, vùng sương mù, chu kỳ ngày/đêm, đặt công trình
     ├── combat.js       # Điều khiển Trưởng làng, AI đội hình bám đuôi, AI quái, Fog Raid
     ├── economy.js      # Tài nguyên, phân công dân làng, công thức Lò Rèn, Trại Huấn Luyện
@@ -53,6 +54,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 - `config.js` không import bất kỳ module nào khác.
 - `terrain.js` chỉ import `config.js`, gồm hàm thuần (không mesh, không state): ô đá, va chạm (`slideMove`, `pushOutOfRock`) và chỉ đường qua cửa (`stepToward`). **Mọi bước đi của đơn vị** đi qua `stepToward()` (`moveToward` ở `combat.js`, `walkTo` ở `economy.js`); Trưởng làng đi WASD dùng `slideMove()`. `world.js` đọc `rockCells()` để vẽ đá.
   - Chi tiết mặt nạ cửa bịt (Hàng Rào): `docs/architecture.md` › Va chạm & chỉ đường (`terrain.js`).
+- `daynight.js` chỉ import `config.js`, gồm hàm thuần tính từ `state.time` (không lưu trạng thái riêng); `world.js` đọc để chỉnh ánh sáng, `raid.js` / `combat.js` đọc hệ số ban đêm.
 - `state.js` chỉ import `config.js`. **`state` chỉ chứa dữ liệu thuần (số, chuỗi, mảng, object phẳng) — không chứa mesh, material hay đối tượng Three.js**, để luôn serialize được khi lưu. Mesh được giữ trong `Map<entityId, mesh>`: `combat.js` giữ mesh đơn vị (Trưởng làng, lính, quái — vì combat còn diễn hoạt lao người/đẩy lùi); `world.js` giữ công trình, cây và decal mặt đất.
 - `combat.js`, `world.js`, `economy.js` cập nhật `state.js` (và điều khiển mesh với combat/world); **không import `ui.js` và không chạm DOM**. Khi cần báo UI (thông báo, mở bảng), đẩy sự kiện vào hàng đợi `state.events`. Người đọc hàng đợi: `combat.js` (diễn hoạt lao người/chớp trắng/đẩy lùi), `fx.js` (hiệu ứng, và gọi `audio.js` để phát âm — `audio.js` không tự đọc sự kiện), `ui.js` (thông báo), `storage.js` (sự kiện cột mốc → tự lưu, qua `autoSave()` do `main.js` gọi). **`main.js` xả hàng đợi một lần ở cuối frame** sau khi mọi module đã đọc.
 - **Thêm/bớt thực thể lúc đang chơi** chỉ qua `addEntity()` / `removeEntity()` trong `state.js`. `combat.js` (đơn vị) và `world.js` (công trình, điểm khai thác, Bệ Đá Cổ) tự tạo mesh cho thực thể mới và gỡ mesh (`releaseSpriteMesh`) của thực thể đã xóa ngay frame sau — không module nào tự `new` mesh cho thực thể ngoài luồng này. Id của thực thể sinh ra lúc chơi lấy qua `newId(state, type)` (bỏ qua id đã có, vd. dân khởi đầu `villager-1`), không tự ghép chuỗi từ `state.nextId`.
@@ -61,7 +63,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 - `main.js` là nơi duy nhất nối các module và gọi `update(dt)` theo thứ tự cố định: `combat` → `economy` → `raid` → `world`.
   - `step()` trong `tests/helpers.mjs` chép lại thứ tự này (và cách xử lý `state.commands`): đổi vòng lặp ở `main.js` thì sửa cả `step()`, không test nào tự báo lệch.
 - **Boss:** khai báo chiêu (`slam`, `beam`, `summon`) và hiệu ứng lúc bị hạ (`deathFx`) bằng trường trong `ENTITIES`, **không rẽ nhánh theo tên loại** (`tests/config.test.mjs` canh luật này).
-- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), kênh năng lượng.
+- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, `daynight.js`, đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), kênh năng lượng.
 
 ---
 
@@ -134,7 +136,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
 
 Claude **không tự quyết** các điểm trong `docs/decisions.md` (kèm chi tiết và số đo thử); hỏi người dùng khi bắt đầu làm tính năng liên quan, chốt xong thì cập nhật luật vào `docs/gameplay.md` và xóa điểm đó khỏi **cả** `docs/decisions.md` lẫn danh sách tên ở `CLAUDE.md` mục 6. Các điểm đang mở:
 
-- (Không còn điểm mở — mọi số TẠM đã chốt ngày 2026-12-08.)
+- Số tạm chu kỳ Ngày – Đêm (độ dài ngày, hiệu ứng gameplay ban đêm, độ phát sáng).
 
 ---
 

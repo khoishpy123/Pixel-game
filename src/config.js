@@ -22,6 +22,7 @@ export const KEYBINDS = {
   rotateRight: ['KeyE'],
   horn: ['Space'],
   debug: ['F3'],
+  skipTime: ['F4'], // debug: tua tới buổi kế tiếp của chu kỳ ngày đêm
   build: ['KeyB'], // mở/đóng bảng xây dựng
   cancel: ['Escape'], // hủy chế độ đặt công trình
 };
@@ -870,6 +871,41 @@ export const LIGHTING = {
   fogColor: 0x9bb89a,
   fogNear: 45,
   fogFar: 95,
+};
+
+// Chu kỳ Ngày – Đêm (M4). Giờ trong ngày tính thẳng từ state.time (không lưu riêng): dayTime = (time / cycleSeconds + startAt) mod 1,
+// 0 = nửa đêm, 0.25 ≈ bình minh, 0.5 = giữa trưa, 0.75 ≈ hoàng hôn. Mọi số ở đây là TẠM (docs/decisions.md).
+// keys: các mốc ánh sáng theo dayTime (tăng dần, mốc đầu 0 và mốc cuối 1 phải giống hệt nhau để qua nửa đêm không giật);
+// giữa 2 mốc thì nội suy tuyến tính. night: 0 = ban ngày, 1 = đêm hẳn — hiệu ứng gameplay ban đêm tỉ lệ theo số này.
+// glow: hệ số nhân độ phát sáng (emissive) của Trụ Ánh Sáng, lõi Chòi Canh, vũ khí; altarLight: cường độ PointLight ở Đài.
+// fogTint: nhân màu mây sương mù (shader). sky: màu nền + sương chân trời (scene.fog).
+export const DAY_NIGHT = {
+  cycleSeconds: 600, // TẠM — 1 ngày = 10 phút chơi (ngày hẳn ≈ 4,4 phút, đêm hẳn ≈ 2,8 phút)
+  startAt: 0.3, // TẠM — ván mới bắt đầu lúc sáng sớm
+  // Ranh giới các buổi (để hiện HUD, đếm ngày và báo sự kiện). Ngày mới tính từ lúc bình minh.
+  phases: [
+    { id: 'night', name: 'Đêm', icon: '🌙', from: 0 },
+    { id: 'dawn', name: 'Bình minh', icon: '🌅', from: 0.14 },
+    { id: 'day', name: 'Ban ngày', icon: '☀', from: 0.26 },
+    { id: 'dusk', name: 'Hoàng hôn', icon: '🌇', from: 0.74 },
+    { id: 'night', name: 'Đêm', icon: '🌙', from: 0.84 },
+  ],
+  newDayAt: 0.14, // bình minh
+  keys: [
+    { at: 0, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.7, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.55, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
+    { at: 0.14, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.7, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.55, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
+    { at: 0.22, night: 0.3, sunColor: 0xffb48a, sunIntensity: 1.5, hemiSky: 0xf0b8a8, hemiGround: 0x3a3a2c, hemiIntensity: 0.9, sky: 0xc79a8a, fogTint: 0xd8b8c8, glow: 1.4, altarLight: 0.3 },
+    { at: 0.28, night: 0, sunColor: 0xfff1d6, sunIntensity: 2.4, hemiSky: 0xcfe8ff, hemiGround: 0x3d5a2a, hemiIntensity: 1.3, sky: 0x9bb89a, fogTint: 0xffffff, glow: 1, altarLight: 0 },
+    { at: 0.72, night: 0, sunColor: 0xfff1d6, sunIntensity: 2.4, hemiSky: 0xcfe8ff, hemiGround: 0x3d5a2a, hemiIntensity: 1.3, sky: 0x9bb89a, fogTint: 0xffffff, glow: 1, altarLight: 0 },
+    { at: 0.78, night: 0.3, sunColor: 0xff9a5c, sunIntensity: 1.6, hemiSky: 0xe8a07a, hemiGround: 0x3a3022, hemiIntensity: 0.9, sky: 0xb8846a, fogTint: 0xe0a8a8, glow: 1.4, altarLight: 0.3 },
+    { at: 0.86, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.7, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.55, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
+    { at: 1, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.7, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.55, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
+  ],
+  // Đèn điểm duy nhất của chu kỳ ngày đêm: đặt cố định ở Đài, không đổ bóng, chỉ đổi intensity (CLAUDE.md mục 3.5)
+  altarLight: { color: 0x7dd3fc, intensity: 40, distance: 18, decay: 1.5, height: 3 },
+  // Hiệu ứng gameplay ban đêm (TẠM), nhân theo night (0 → 1)
+  nightPressureMul: 1.5, // Áp Lực Sương đầy nhanh hơn 50% khi đêm hẳn
+  nightMonsterDamageMul: 1.2, // quái gây thêm 20% sát thương khi đêm hẳn (đòn thường, đập đất, tia quét)
 };
 
 export const WORLD = {

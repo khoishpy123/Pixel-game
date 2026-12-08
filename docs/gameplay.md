@@ -142,6 +142,17 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - Đột phá Sao `3★ → 4★` và `4★ → 5★` tại Trại Huấn Luyện.
   - Nâng lõi Chòi Canh Tinh Thể (riêng từng chòi): Đồng Đỏ → **Lam Thạch** (bắn lan) → **Hổ Phách** (bắn lan + làm chậm); bậc Lam Thạch và Hổ Phách cần Mảnh Bản Vẽ.
 
+## Chu kỳ Ngày – Đêm
+
+- **Giờ trong ngày (M4):** 1 ngày dài `600 s` (10 phút chơi), tính thẳng từ thời gian ván chơi nên tải save là đúng giờ cũ. Ván mới bắt đầu ban ngày, Ngày 1. Bốn buổi: **Bình minh → Ban ngày → Hoàng hôn → Đêm**; ngày đếm tăng lúc bình minh. Ban ngày hẳn khoảng `4,4` phút, đêm hẳn khoảng `2,8` phút, hai buổi chuyển tiếp mỗi buổi khoảng `1,2` phút.
+  - HUD góc trái ghi `☀ Ngày 2 · Ban ngày` (về đêm thêm nhắc *"sương dâng nhanh, quái mạnh hơn"*); vào đêm và lúc bình minh có thông báo.
+  - **Ánh sáng** đổi màu mượt giữa các buổi: nắng, ánh trời, màu nền, màu mây sương. Đêm tối xanh nhưng vẫn nhìn rõ lính và quái.
+  - **Ban đêm phát sáng mạnh hơn:** Trụ Ánh Sáng đang thắp và lõi Chòi Canh phát sáng tới `×2.5`; Đài Tinh Thạch Gốc tỏa một quầng sáng xanh (đèn điểm cố định duy nhất, ban ngày tắt). Game chưa có đèn lồng nên phần đèn lồng để sau.
+- **Hiệu ứng gameplay ban đêm** (tăng dần theo độ tối, đêm hẳn mới đủ mức):
+  - **Áp Lực Sương** đầy nhanh hơn `×1.5` (nhân sau phần cộng theo số trụ).
+  - **Quái gây thêm `20%` sát thương** (đòn thường, đập đất của Golem, tia quét của Cổ Thụ, cả khi đánh Đài / Hàng Rào), trước khi trừ Giáp. Chòi Canh và phe ta không đổi.
+- *Số TẠM, chờ chốt: `docs/decisions.md` › Số tạm chu kỳ Ngày – Đêm.*
+
 ## Điều khiển
 
 - **Điều khiển PC chuẩn:**
@@ -151,6 +162,7 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - `Q` / `E` hoặc giữ `Chuột giữa` kéo: Xoay góc camera. `Con lăn chuột`: Zoom.
   - `Chuột trái` vào công trình / mỏ tài nguyên: Tương tác xây dựng, thu hoạch hoặc mở bảng nâng cấp.
   - Phím tắt khai báo tập trung trong `config.js` (bảng `KEYBINDS`), không rải rác trong code.
+  - Phím debug: `F3` bảng thông số (FPS, draw call, giờ trong ngày), `F4` tua giờ tới buổi kế tiếp.
 
 ## Chỉ số & luật đã chốt (2026-12-08)
 

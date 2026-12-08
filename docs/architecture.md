@@ -23,6 +23,13 @@ Tách từ `CLAUDE.md` mục 2 (mục đó giữ cây thư mục và các luật
   - **Cấp quái & máu rào (D6):** `raidLevel()` và `fenceMaxHp()` nằm ở `state.js` (hàm thuần, dùng chung cho `raid.js` lúc xuất quái và `economy.js` lúc dựng rào). Mỗi frame `raid.js` đồng bộ `maxHp` của mọi Hàng Rào theo `fenceMaxHp()` và cắt `hp` nếu vượt, nên save cũ thiếu `maxHp` trên rào cũng tự đúng ở frame đầu.
   - **Chống thả diều (D6):** quái raid mang `reaggroTimer` (mặc định `0` trong `createEntity`; save cũ được `fillMissing` điền, không cần tăng `SAVE_VERSION`). `updateRaidMonster` (`combat.js`) đặt `RAID.reaggroDelay` khi bỏ đuổi quá `RAID.chaseRadius`; còn giờ thì không tìm phe ta gần nhất, nhưng khiêu khích (`tauntTimer`) vẫn được xét trước. `ui.js` chỉ gọi hàm đọc của `raid.js`; `storage.js` import `createRaidState()` từ `state.js` cho migrate.
 
+## Chu kỳ Ngày – Đêm (`daynight.js`)
+
+- `daynight.js` chỉ import `config.js`, gồm hàm thuần tính từ `state.time`: `dayTime`, `dayNumber`, `phaseAt`, `dayLight` (nội suy các mốc `DAY_NIGHT.keys`), `nightFactor` và hệ số gameplay ban đêm. Không có trạng thái riêng → không cần lưu, không đổi `SAVE_VERSION`.
+  - `world.js` gọi `dayLight()` mỗi frame để đổi màu / intensity của nắng, HemisphereLight, nền, `scene.fog`, uniform `uTint` của shader sương, hệ số phát sáng Trụ / lõi Chòi Canh, và đèn điểm cố định ở Đài (tạo một lần trong `createWorld`, không thêm / xóa lúc chơi).
+  - `raid.js` nhân `nightPressureMul()` trong `pressureRate()` và đẩy sự kiện `nightfall` / `daybreak` (so buổi ở `time − dt` với `time`, nên không cần nhớ gì giữa các frame). `combat.js` nhân `nightMonsterDamageMul()` trong `monsterDmgMul()` (mọi đòn của quái).
+  - Phím debug `F4` (`KEYBINDS.skipTime`, xử lý ở `main.js`) cộng thẳng `state.time` tới buổi kế tiếp.
+
 ## Đạn bay, đầu vào & lệnh
 
 - **Đạn bay là dữ liệu gameplay:** đòn đánh xa (Trưởng làng, Cung thủ, Pháp sư) tạo phần tử trong `state.projectiles`; sát thương tính khi đạn chạm mục tiêu, mục tiêu chết giữa đường thì đạn tan. `fx.js` chỉ vẽ đạn theo `state.projectiles`.

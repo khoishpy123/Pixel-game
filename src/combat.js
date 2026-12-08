@@ -6,6 +6,7 @@ import {
 } from './config.js';
 import { stepToward, slideMove, pushOutOfRock, GATES, gatePoint, outsideGateDistance } from './terrain.js';
 import { createSpriteMesh, releaseSpriteMesh } from './sprites.js';
+import { nightMonsterDamageMul } from './daynight.js';
 import {
   findEntity, maxHpOf, isFogged, damageOf, weaponTierInfo, rollLoot, armorOf, breakthrough, rangeOf, critChanceOf,
   removeEntity, freshBossFields, bossWindingUp, addEntity, newId,
@@ -147,6 +148,11 @@ function canCrit(e) {
 
 // Một đòn đánh: chí mạng tung 1 lần cho cả đòn. Cận chiến trúng ngay; đánh xa bắn đạn, sát thương tính khi đạn chạm.
 // armorIgnore: tỉ lệ Giáp mục tiêu được bỏ qua (Song Tiễn 3★)
+// Hệ số sát thương của quái: cấp vùng × ban đêm (DAY_NIGHT.nightMonsterDamageMul)
+function monsterDmgMul(state, m) {
+  return (m.dmgMul ?? 1) * nightMonsterDamageMul(state.time);
+}
+
 function attack(state, attacker, target, baseDamage, armorIgnore = 0) {
   attacker.idle = 0; // đang giao tranh → chưa hồi máu
   const style = ENTITIES[attacker.type].attackStyle;
@@ -826,7 +832,7 @@ function updateMonster(state, m, dt) {
     if (inRange || dist(m, target) <= def.range) {
       faceDirection(state, m, target.x - m.x, target.z - m.z);
       if (m.cooldown <= 0) {
-        attack(state, m, target, def.damage * (m.dmgMul ?? 1));
+        attack(state, m, target, def.damage * monsterDmgMul(state, m));
         m.cooldown = def.attackInterval;
       }
     }
@@ -894,7 +900,7 @@ function updateRaidMonster(state, m, def, dt) {
   if (!(inRange || d <= reach)) return;
   faceDirection(state, m, target.x - m.x, target.z - m.z);
   if (m.cooldown <= 0) {
-    attack(state, m, target, def.damage * (m.dmgMul ?? 1));
+    attack(state, m, target, def.damage * monsterDmgMul(state, m));
     m.cooldown = def.attackInterval;
   }
 }
@@ -941,7 +947,7 @@ function bashFence(state, m, def, fence, dt) {
   m.moving = false;
   faceDirection(state, m, fence.x - m.x, fence.z - m.z);
   if (m.cooldown <= 0) {
-    attack(state, m, fence, def.damage * (m.dmgMul ?? 1));
+    attack(state, m, fence, def.damage * monsterDmgMul(state, m));
     m.cooldown = def.attackInterval;
   }
 }
@@ -1009,7 +1015,7 @@ function groundSlam(state, m) {
   const { radius, damage, knockback, cooldown } = ENTITIES[m.type].slam;
   const victims = slamVictims(state, m.slamX, m.slamZ, radius);
   for (const v of victims) {
-    applyDamage(state, v, damage * (m.dmgMul ?? 1), m);
+    applyDamage(state, v, damage * monsterDmgMul(state, m), m);
     if (v.status !== 'ALIVE') continue; // lính chết / Trưởng làng ngất: không đẩy
     let dx = v.x - m.slamX;
     let dz = v.z - m.slamZ;
@@ -1061,7 +1067,7 @@ function inBeamFan(e, m, beam) {
 function beamSweep(state, m) {
   const beam = ENTITIES[m.type].beam;
   const victims = [state.chief, ...state.entities].filter((e) => isTargetableAlly(state, e) && inBeamFan(e, m, beam));
-  for (const v of victims) applyDamage(state, v, beam.damage * (m.dmgMul ?? 1), m);
+  for (const v of victims) applyDamage(state, v, beam.damage * monsterDmgMul(state, m), m);
   m.beamTimer = beam.cooldown;
   state.events.push({ type: 'beamSweep', id: m.id, x: m.beamX, z: m.beamZ, dirX: m.beamDirX, dirZ: m.beamDirZ, hits: victims.length });
 }

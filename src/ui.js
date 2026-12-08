@@ -13,6 +13,7 @@ import {
   recruitBlockReason, nextStarCost, starBlockReason, nextCoreCost, coreUpgradeBlockReason, coreTierOf, socketCoreBlockReason,
 } from './economy.js';
 import { pressureRate, raidGateNames, raidMonstersLeft } from './raid.js';
+import { phaseAt, dayNumber, dayTime, nightFactor } from './daynight.js';
 
 let buildMenuEl;
 let buildHintEl;
@@ -342,6 +343,8 @@ function handleEvent(state, ev) {
   else if (ev.type === 'channelCancelled' && ev.reason === 'moved') text = 'Bị ngắt: Trưởng Làng di chuyển';
   else if (ev.type === 'channelCancelled' && ev.reason === 'hurt') text = 'Bị ngắt: Trưởng Làng trúng đòn';
   else if (ev.type === 'channelCancelled' && ev.reason === 'raid') text = 'Bị ngắt: Fog Raid bắt đầu';
+  else if (ev.type === 'nightfall') text = '🌙 Màn đêm buông xuống — Áp Lực Sương dâng nhanh hơn, quái hung hãn hơn';
+  else if (ev.type === 'daybreak') text = `🌅 Trời sáng — Ngày ${ev.day}`;
   else if (ev.type === 'raidAlarm') text = `Sương dâng! Quái tràn vào cửa ${ev.gates.join(', ')} sau ${ev.seconds} giây`;
   else if (ev.type === 'fenceBroken') text = `Hàng Rào cửa ${ev.gate} đã vỡ — quái tràn vào!`;
   else if (ev.type === 'bossKilled') {
@@ -488,10 +491,14 @@ function updateResources(state) {
   const soldiers = state.entities.filter(isSoldier);
   const patrol = soldiers.filter((s) => !s.squad).length;
   const army = soldiers.length > 0 ? `Lính: đội ${squadCount(state)}/${squadCap(state)} · tuần tra ${patrol}` : '';
-  const key = `${carried}|${stored}|${items}|${pop}|${idle}|${hauling}|${waiting}|${army}`;
+  const phase = phaseAt(state.time);
+  const night = nightFactor(state.time) > 0.5 ? ' · sương dâng nhanh, quái mạnh hơn' : '';
+  const clock = `${phase.icon} Ngày ${dayNumber(state.time)} · ${phase.name}${night}`;
+  const key = `${clock}|${carried}|${stored}|${items}|${pop}|${idle}|${hauling}|${waiting}|${army}`;
   if (key === resourcesKey) return;
   resourcesKey = key;
   resourcesEl.textContent = [
+    clock,
     `Dân số: ${pop} · nhàn rỗi ${idle} · khuân vác ${hauling}${waiting > 0 ? ` · chờ chỗ ở ${waiting}` : ''}`,
     `Mang theo: ${carried}`,
     `Kho: ${stored}`,
@@ -1006,5 +1013,6 @@ function updateDebug(state, rawDt, renderInfo) {
     `Camera yaw ${yawDeg.toFixed(0)}°  zoom ${state.camera.distance.toFixed(0)} m`,
     `Thực thể sống ${alive}/${state.entities.length}`,
     `Đang chọn  ${state.selectedEntityId ?? '—'}  · Ưu tiên ${state.priorityTargetId ?? '—'}`,
+    `Giờ trong ngày ${dayTime(state.time).toFixed(3)}  · đêm ${nightFactor(state.time).toFixed(2)}  (F4: tua giờ)`,
   ].join('\n');
 }
