@@ -331,6 +331,12 @@ function nameOf(state, id) {
   return e ? ENTITIES[e.type].name : '';
 }
 
+const AUDIO_MODE_TEXT = {
+  all: '🔊 Âm thanh: bật cả nhạc nền và hiệu ứng [M]',
+  sfx: '🔉 Âm thanh: tắt nhạc nền, giữ hiệu ứng [M]',
+  off: '🔇 Âm thanh: tắt hết [M]',
+};
+
 function handleEvent(state, ev) {
   let text = null;
   if (ev.type === 'raidStart') fenceHitWarned = new Set();
@@ -348,6 +354,7 @@ function handleEvent(state, ev) {
   else if (ev.type === 'channelCancelled' && ev.reason === 'hurt') text = 'Bị ngắt: Trưởng Làng trúng đòn';
   else if (ev.type === 'channelCancelled' && ev.reason === 'raid') text = 'Bị ngắt: Fog Raid bắt đầu';
   else if (ev.type === 'nightfall') text = '🌙 Màn đêm buông xuống — Áp Lực Sương dâng nhanh hơn, quái hung hãn hơn';
+  else if (ev.type === 'audioMode') text = AUDIO_MODE_TEXT[ev.mode];
   else if (ev.type === 'daybreak') text = `🌅 Trời sáng — Ngày ${ev.day}`;
   else if (ev.type === 'raidAlarm' && ev.challenge) text = `🌙 Sương Đêm đợt ${ev.wave}: quái tràn vào cửa ${ev.gates.join(', ')} sau ${ev.seconds} giây`;
   else if (ev.type === 'raidAlarm') text = `Sương dâng! Quái tràn vào cửa ${ev.gates.join(', ')} sau ${ev.seconds} giây`;

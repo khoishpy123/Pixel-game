@@ -1,19 +1,63 @@
 // Âm thanh tổng hợp bằng Web Audio API — không cần file mp3/wav.
 // Trình duyệt chỉ cho phát âm sau thao tác đầu tiên của người chơi, nên AudioContext được mở ở phím/chuột đầu tiên.
-import { AUDIO } from './config.js';
+// Nhạc nền: bộ trình tự nhỏ lên lịch nốt trước (AUDIO.music.lookahead) theo đồng hồ AudioContext; main.js gọi updateMusic() mỗi frame.
+// Chọn bài bằng musicMood(state) — hàm thuần, test được trong Node.
+import { AUDIO, ENTITIES } from './config.js';
+import { nightFactor } from './daynight.js';
 
 let ctx = null;
 let master = null;
+let sfxBus = null;
+let musicBus = null;
 let noiseBuffer = null;
 const lastPlayed = new Map(); // tên âm → thời điểm phát gần nhất (ms)
+let mode = readSavedMode(); // 'all' | 'sfx' | 'off'
+
+function readSavedMode() {
+  try {
+    const m = globalThis.localStorage?.getItem(AUDIO.modeStorageKey);
+    return AUDIO.modes.includes(m) ? m : AUDIO.modes[0];
+  } catch {
+    return AUDIO.modes[0];
+  }
+}
+
+function applyMode() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  master.gain.setTargetAtTime(mode === 'off' ? 0 : AUDIO.masterVolume, t, 0.05);
+  musicBus.gain.setTargetAtTime(mode === 'all' ? AUDIO.musicVolume : 0, t, 0.05);
+}
+
+export function getAudioMode() {
+  return mode;
+}
+
+// Phím M: xoay vòng chế độ, ghi nhớ cho lần mở sau (1 lần ghi mỗi lần bấm, không ở vòng lặp mô phỏng)
+export function cycleAudioMode() {
+  mode = AUDIO.modes[(AUDIO.modes.indexOf(mode) + 1) % AUDIO.modes.length];
+  try {
+    globalThis.localStorage?.setItem(AUDIO.modeStorageKey, mode);
+  } catch {
+    // chế độ riêng tư / bị chặn: chỉ nhớ trong phiên
+  }
+  applyMode();
+  return mode;
+}
 
 export function initAudio() {
   const unlock = () => {
     if (!ctx) {
       ctx = new AudioContext();
       master = ctx.createGain();
-      master.gain.value = AUDIO.masterVolume;
       master.connect(ctx.destination);
+      sfxBus = ctx.createGain();
+      sfxBus.gain.value = AUDIO.sfxVolume;
+      sfxBus.connect(master);
+      musicBus = ctx.createGain();
+      musicBus.connect(master);
+      master.gain.value = mode === 'off' ? 0 : AUDIO.masterVolume;
+      musicBus.gain.value = mode === 'all' ? AUDIO.musicVolume : 0;
       noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -44,8 +88,8 @@ function envelope(gainNode, t0, attack, peak, release) {
   g.exponentialRampToValueAtTime(0.0001, t0 + attack + release);
 }
 
-function tone({ type = 'sine', from, to = from, duration, peak = 0.5, attack = 0.005, delay = 0, filter = null }) {
-  const t0 = ctx.currentTime + delay;
+function tone({ type = 'sine', from, to = from, duration, peak = 0.5, attack = 0.005, delay = 0, filter = null, at = null, out = sfxBus }) {
+  const t0 = (at ?? ctx.currentTime) + delay;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = type;
@@ -60,13 +104,13 @@ function tone({ type = 'sine', from, to = from, duration, peak = 0.5, attack = 0
     osc.connect(f);
     node = f;
   }
-  node.connect(gain).connect(master);
+  node.connect(gain).connect(out);
   osc.start(t0);
   osc.stop(t0 + attack + duration + 0.02);
 }
 
-function noise({ duration, peak = 0.4, filterType = 'bandpass', from = 2000, to = from, q = 1, delay = 0 }) {
-  const t0 = ctx.currentTime + delay;
+function noise({ duration, peak = 0.4, filterType = 'bandpass', from = 2000, to = from, q = 1, delay = 0, at = null, out = sfxBus }) {
+  const t0 = (at ?? ctx.currentTime) + delay;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuffer;
   const filter = ctx.createBiquadFilter();
@@ -76,7 +120,7 @@ function noise({ duration, peak = 0.4, filterType = 'bandpass', from = 2000, to 
   if (to !== from) filter.frequency.exponentialRampToValueAtTime(to, t0 + duration);
   const gain = ctx.createGain();
   envelope(gain, t0, 0.004, peak, duration);
-  src.connect(filter).connect(gain).connect(master);
+  src.connect(filter).connect(gain).connect(out);
   src.start(t0);
   src.stop(t0 + duration + 0.05);
 }
@@ -86,8 +130,39 @@ function noise({ duration, peak = 0.4, filterType = 'bandpass', from = 2000, to 
 const SOUNDS = {
   // Chém cận chiến: tiếng gió rít
   swing: () => noise({ duration: 0.09, peak: 0.35, from: 3200, to: 900, q: 1.5 }),
-  // Bắn tia (gậy, cung, phép)
+  // Gậy tinh thể Trưởng làng bắn tia
   bolt: () => tone({ type: 'square', from: 900, to: 1500, duration: 0.09, peak: 0.12, filter: { type: 'lowpass', frequency: 2500 } }),
+  // Cung thủ: dây cung bật + mũi tên xé gió
+  arrow: () => {
+    tone({ type: 'triangle', from: 330, to: 180, duration: 0.07, peak: 0.25 });
+    noise({ duration: 0.12, peak: 0.18, filterType: 'highpass', from: 4000, to: 2500, q: 0.7, delay: 0.02 });
+  },
+  // Pháp sư: quả cầu phép ngân hai bè, rung nhẹ
+  orb: () => {
+    tone({ type: 'sine', from: 520, to: 1040, duration: 0.18, peak: 0.12 });
+    tone({ type: 'sine', from: 780, to: 1560, duration: 0.16, peak: 0.07, delay: 0.02 });
+    noise({ duration: 0.1, peak: 0.06, from: 6000, q: 3 });
+  },
+  // Cuốc vào đá / quặng: tiếng "cạch" kim loại
+  mine: () => {
+    tone({ type: 'square', from: 1900, to: 1500, duration: 0.05, peak: 0.08, filter: { type: 'bandpass', frequency: 2200 } });
+    tone({ type: 'triangle', from: 300, to: 160, duration: 0.07, peak: 0.2 });
+    noise({ duration: 0.06, peak: 0.22, from: 3500, to: 1500, q: 2 });
+  },
+  // Rìu bổ gỗ: tiếng "cốc" ấm
+  chop: () => {
+    tone({ type: 'triangle', from: 420, to: 220, duration: 0.08, peak: 0.3 });
+    noise({ duration: 0.05, peak: 0.18, from: 1400, to: 600, q: 1.2 });
+  },
+  // Tiếng khai thác của dân ở gần: nhỏ hơn
+  mineSoft: () => {
+    tone({ type: 'square', from: 1800, to: 1450, duration: 0.04, peak: 0.03, filter: { type: 'bandpass', frequency: 2100 } });
+    noise({ duration: 0.05, peak: 0.08, from: 3200, to: 1500, q: 2 });
+  },
+  chopSoft: () => {
+    tone({ type: 'triangle', from: 400, to: 220, duration: 0.07, peak: 0.1 });
+    noise({ duration: 0.04, peak: 0.06, from: 1300, to: 600, q: 1.2 });
+  },
   // Trúng quái: tiếng thụp
   hit: () => {
     tone({ type: 'sine', from: 180, to: 60, duration: 0.11, peak: 0.6 });
@@ -165,4 +240,147 @@ const SOUNDS = {
 export function playSound(name) {
   if (!isAudioReady() || !SOUNDS[name] || throttled(name)) return;
   SOUNDS[name]();
+}
+
+// ---------- Nhạc nền ----------
+
+const MOOD_RANK = { day: 0, night: 0, alarm: 1, battle: 2, boss: 3 };
+
+function near(a, b, range) {
+  return Math.hypot(a.x - b.x, a.z - b.z) <= range;
+}
+
+// Bài nên phát lúc này (chưa tính giữ nhạc chiến đấu): boss > battle (raid / giao tranh gần Trưởng làng) > alarm > night/day
+export function musicMood(state) {
+  const M = AUDIO.music;
+  const chief = state.chief;
+  let battle = state.raid?.phase === 'RAID';
+  for (const e of state.entities) {
+    if (e.status !== 'ALIVE') continue;
+    const def = ENTITIES[e.type];
+    if (def.kind !== 'monster' || e.asleep) continue;
+    const engaged = e.targetId != null || (e.slamWindup ?? 0) > 0 || (e.beamWindup ?? 0) > 0;
+    if (!engaged) continue;
+    if (def.boss && near(e, chief, M.bossRange)) return 'boss';
+    if (near(e, chief, M.battleRange)) battle = true;
+  }
+  if (battle) return 'battle';
+  if (state.raid?.phase === 'ALARM') return 'alarm';
+  return nightFactor(state.time) >= M.nightThreshold ? 'night' : 'day';
+}
+
+// Giữ nhạc chiến đấu thêm một lúc sau giao tranh. hold: { mood, timer } — trạng thái tạm của module, không vào save.
+export function nextMood(hold, target, dt) {
+  if (MOOD_RANK[target] >= MOOD_RANK.battle) {
+    hold.timer = AUDIO.music.battleHoldSeconds;
+    hold.mood = target;
+    return target;
+  }
+  if (MOOD_RANK[hold.mood] >= MOOD_RANK.battle && hold.timer > 0) {
+    hold.timer -= dt;
+    return hold.mood;
+  }
+  hold.mood = target;
+  return target;
+}
+
+// Nốt ngẫu nhiên nhưng cố định theo (ô nhịp, bước) → giai điệu lặp lại theo vòng 4 ô nhịp, đổi biến tấu mỗi 2 vòng
+function hash(a, b) {
+  let h = (a * 374761393 + b * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function midiHz(m) {
+  return 440 * 2 ** ((m - 69) / 12);
+}
+
+const music = {
+  mood: null, // bài đang phát
+  bus: null, // gain riêng của bài đang phát (để chuyển bài chồng mờ)
+  step: 0,
+  nextTime: 0,
+  hold: { mood: 'day', timer: 0 },
+};
+
+function startMood(name) {
+  const t = ctx.currentTime;
+  if (music.bus) {
+    const old = music.bus;
+    old.gain.cancelScheduledValues(t);
+    old.gain.setValueAtTime(old.gain.value, t);
+    old.gain.linearRampToValueAtTime(0, t + AUDIO.music.fadeSeconds);
+    setTimeout(() => old.disconnect(), (AUDIO.music.fadeSeconds + AUDIO.music.lookahead + 2) * 1000);
+  }
+  const bus = ctx.createGain();
+  bus.gain.setValueAtTime(0, t);
+  bus.gain.linearRampToValueAtTime(1, t + AUDIO.music.fadeSeconds);
+  bus.connect(musicBus);
+  music.bus = bus;
+  music.mood = name;
+  music.step = 0;
+  music.nextTime = t + 0.05;
+}
+
+function scheduleStep(song, step, t, stepDur) {
+  const out = music.bus;
+  const bar = Math.floor(step / 16);
+  const s = step % 16;
+  const chord = song.chords[bar % song.chords.length];
+  const variation = Math.floor(bar / (song.chords.length * 2)) % 2;
+  const barDur = stepDur * 16;
+
+  if (song.pad && s === 0) {
+    for (const n of chord) {
+      tone({
+        type: song.pad.wave, from: midiHz(song.root + 12 + n), duration: barDur * 0.95, peak: song.pad.volume, attack: barDur * 0.15,
+        filter: { type: 'lowpass', frequency: song.pad.cutoff }, at: t, out,
+      });
+    }
+  }
+  if (song.bass?.steps.includes(s)) {
+    const n = s !== 0 && song.bass.steps.length <= 3 ? chord[2] - 12 : chord[0]; // bè trầm thưa: nốt sau là quãng 5 cho đỡ đơn điệu
+    tone({
+      type: song.bass.wave, from: midiHz(song.root + n), duration: stepDur * 1.8, peak: song.bass.volume, attack: 0.01,
+      filter: song.bass.cutoff ? { type: 'lowpass', frequency: song.bass.cutoff } : null, at: t, out,
+    });
+  }
+  const lead = song.lead;
+  if (lead?.steps.includes(s)) {
+    let n = null;
+    if (lead.arp) {
+      n = chord[s % chord.length] + (s >= 8 ? 12 : 0);
+    } else if (hash(bar % song.chords.length + variation * 97, s) < lead.density) {
+      const deg = Math.floor(hash(s + 13, bar % song.chords.length + variation * 31) * song.scale.length * 1.5);
+      n = song.scale[deg % song.scale.length] + 12 * Math.floor(deg / song.scale.length);
+    }
+    if (n !== null) {
+      tone({
+        type: lead.wave, from: midiHz(song.root + lead.octave + n), duration: lead.release, peak: lead.volume, attack: 0.005,
+        filter: lead.cutoff ? { type: 'lowpass', frequency: lead.cutoff } : null, at: t, out,
+      });
+    }
+  }
+  if (song.kick?.steps.includes(s)) tone({ type: 'sine', from: 130, to: 42, duration: 0.16, peak: song.kick.volume, at: t, out });
+  if (song.snare?.steps.includes(s)) noise({ duration: 0.12, peak: song.snare.volume, from: 1900, q: 0.8, at: t, out });
+  if (song.hat?.steps.includes(s)) noise({ duration: 0.03, peak: song.hat.volume, filterType: 'highpass', from: 7000, at: t, out });
+}
+
+// Gọi mỗi frame từ main.js (sau mô phỏng). dt: giây thật.
+export function updateMusic(state, dt) {
+  if (!isAudioReady()) return;
+  const mood = nextMood(music.hold, musicMood(state), dt);
+  if (mode !== 'all') {
+    music.mood = null; // bật lại nhạc thì vào bài mới từ đầu
+    return;
+  }
+  if (mood !== music.mood) startMood(mood);
+  const song = AUDIO.music.moods[mood];
+  const stepDur = 60 / song.bpm / 4;
+  if (music.nextTime < ctx.currentTime - 0.1) music.nextTime = ctx.currentTime + 0.05; // tab vừa quay lại: bỏ các nốt đã lỡ
+  while (music.nextTime < ctx.currentTime + AUDIO.music.lookahead) {
+    scheduleStep(song, music.step, music.nextTime, stepDur);
+    music.nextTime += stepDur;
+    music.step++;
+  }
 }
