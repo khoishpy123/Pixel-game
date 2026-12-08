@@ -107,6 +107,22 @@ export const FOG = {
   rimSoftness: 1, // m — mép sương ở ranh Vùng 0 lốm đốm trong ±chừng này (trước đây cắt thẳng)
   // Bệ Đá Cổ chưa thắp: đốm xanh lam lốm đốm nhìn xuyên sương, nhịp sáng chậm — gợi hướng khám phá
   pedestalGlow: { color: 0x7dd3fc, radius: 2, pulseSeconds: 3, mix: 0.45 },
+  // Sau 1.2: viền năng lượng lam ngọc ở mép trong mặt sóng thắp trụ (chỗ ánh sáng trụ chạm bờ sương). Màu (tuyến tính)
+  // được nhân để kênh mạnh nhất = hdr > bloom.threshold → hậu kỳ Bloom tỏa quầng; tắt hậu kỳ thì chỉ là lốm đốm lam ngọc
+  // sáng. width: phần bề dày waveBand phía trong được tô viền (0–1). Chỉ khi sóng đang lan (rising), không khi sương tràn lại.
+  waveRim: { color: 0x2dd4bf, hdr: 1.25, width: 0.5 },
+  // Sau 1.2: ban đêm (dayLight().night) sương ngả sắc chàm và hiện vân năng lượng tím hồng trôi chậm, nhịp sáng tắt
+  // lốm đốm Bayer. Vân không nhân màu đêm (vẫn nổi) và ở dưới ngưỡng Bloom (không tỏa quầng cả mảng sương).
+  night: {
+    color: 0x2a2266, // màu chàm sương ngả về (sau khi nhân fogTint)
+    mix: 0.35,
+    veinColor: 0xe58ae0,
+    veinMix: 0.35,
+    veinScale: 0.09, // độ to vân (càng nhỏ vân càng thưa, dài)
+    veinWidth: 0.025, // độ dày vân (quanh đường đồng mức 0.5 của nhiễu)
+    veinDrift: 0.5, // vân trôi theo gió chậm hơn gió thật
+    veinPulseSeconds: 7, // nhịp sáng lên / tắt dần của vân (mỗi đoạn lệch pha nhau)
+  },
   colorA: 0x2e1f4d,
   colorB: 0x6b4fa0,
   // M6 (đợt 6B): lớp mây mỏng thứ hai trên cao (lệch thị sai khi xoay camera), trôi theo gió chung
