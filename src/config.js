@@ -91,8 +91,22 @@ export const FOG = {
   height: 5.5, // m — cao hơn sprite cao nhất để che hết vật bên dưới
   visionRadius: 10, // m — vùng nhìn thấy quanh Trưởng làng khi ở trong sương
   edgeSoftness: 2, // m — dải lốm đốm ở mép tầm nhìn
-  cellsPerMeter: 2, // độ mịn của ô lốm đốm (pixel sương)
-  dissolveSeconds: 1.5, // thời gian sương tan khi thắp trụ
+  cellsPerMeter: 2, // độ mịn của ô màu mây sương (pixel sương)
+  ditherCellsPerMeter: 4, // độ mịn ô lốm đốm Bayer ở mép sương / sóng / chạng vạng (mịn hơn → bớt kiểu ô bàn cờ to)
+  // Sóng ánh sáng khi thắp trụ: mặt sóng tròn lan từ Bệ Đá Cổ ra hết khu; Soft-Fail tắt trụ thì sương tràn ngược vào
+  // (chỉ là hình ảnh — luật che quái vẫn theo isFogged(), đổi ngay khi trụ sáng / tắt)
+  waveSeconds: 1.2,
+  refogSeconds: 1.0,
+  waveBand: 3, // m — bề dày dải lốm đốm ở mặt sóng
+  waveColor: 0xbae6fd, // dải sáng ở mặt sóng (sương bị đẩy ra)
+  // Viền chạng vạng: dải lốm đốm thưa màu tối lấn vào phía trong mép sương (lỗ nhìn quanh Trưởng làng, mép Vùng 0);
+  // mép sương đặc cũng tối dần 2 bậc về màu này. Lốm đốm Bayer, không alpha mờ.
+  shadeColor: 0x2a2042,
+  penumbraMeters: 2.5,
+  penumbraDensity: 0.07, // mật độ lốm đốm tối nhất của dải chạng vạng (sát mép sương)
+  rimSoftness: 1, // m — mép sương ở ranh Vùng 0 lốm đốm trong ±chừng này (trước đây cắt thẳng)
+  // Bệ Đá Cổ chưa thắp: đốm xanh lam lốm đốm nhìn xuyên sương, nhịp sáng chậm — gợi hướng khám phá
+  pedestalGlow: { color: 0x7dd3fc, radius: 2, pulseSeconds: 3, mix: 0.45 },
   colorA: 0x2e1f4d,
   colorB: 0x6b4fa0,
   // M6 (đợt 6B): lớp mây mỏng thứ hai trên cao (lệch thị sai khi xoay camera), trôi theo gió chung

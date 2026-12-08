@@ -2,6 +2,15 @@
 
 Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở màn hình chính). Phiên bản dữ liệu lưu (`SAVE_VERSION`) tách riêng — lịch sử ở `docs/save-system.md`.
 
+## Chưa phát hành
+
+Chỉ đổi phần nhìn của sương, không đổi luật chơi, không đổi save.
+
+### Sương mù
+- Thắp Trụ Ánh Sáng: sóng sáng tròn lan từ chân trụ đẩy sương ra hết khu trong 1,2 giây; Soft-Fail tắt trụ thì sương tràn ngược vào trong 1 giây.
+- Bệ Đá Cổ chưa thắp hiện đốm sáng xanh lam lốm đốm xuyên qua sương, gợi hướng khám phá.
+- Mép sương lốm đốm mịn hơn, tối dần về phía trong (viền chạng vạng); mép sương ở ranh Vùng 0 hết cắt thẳng.
+
 ## 1.1.0 — 2026-12-08
 
 Milestone 6: ánh sáng, không khí và chuyển động. Chỉ đổi phần nhìn, không đổi luật chơi; save cũ mở bình thường (không tăng `SAVE_VERSION`).

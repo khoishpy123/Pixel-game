@@ -12,7 +12,7 @@ import {
   createSpriteMesh, releaseSpriteMesh, createSpriteInstances, setSpriteInstances, setSpriteMotion,
   createGroundAtlas, createGroundRing, createFootprintDecal, createGroundFan,
 } from './sprites.js';
-import { findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS } from './state.js';
+import { findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS, sectorCenter, sectorReach } from './state.js';
 import { footprintOf } from './economy.js';
 import { rockCells, GATES, gatePoint } from './terrain.js';
 
@@ -73,6 +73,7 @@ let ghostSprite = null;
 let fog;
 const windDrift = new THREE.Vector2(); // quãng gió đã thổi (m), cộng dồn mỗi frame — sương, sương sát đất, hạt bay dùng chung
 const fogClear = new Float32Array(12); // độ tan hiển thị của 12 khu (0 = sương dày, 1 = tan hết)
+const fogRising = new Float32Array(12); // 1 = khu đang tan (sóng sáng), 0 = đang phủ lại (Soft-Fail)
 const meshes = new Map(); // entityId → mesh công trình (mesh không bao giờ nằm trong state)
 
 export function createWorld(scene, state) {
@@ -532,11 +533,14 @@ const FOG_VERTEX = /* glsl */ `
 
 const FOG_FRAGMENT = /* glsl */ `
   uniform float uClear[12];
+  uniform float uRising[12];
+  uniform vec3 uPed[12];
   uniform vec2 uChief;
   uniform float uVision;
   uniform float uSoft;
   uniform float uTime;
   uniform float uCells;
+  uniform float uDitherCells;
   uniform float uZone0;
   uniform float uRing;
   uniform vec3 uColorA;
@@ -551,6 +555,16 @@ const FOG_FRAGMENT = /* glsl */ `
   uniform float uBaseDrift;
   uniform float uBreathe;
   uniform float uBreatheSeconds;
+  uniform float uWaveBand;
+  uniform vec3 uWaveColor;
+  uniform vec3 uShadeColor;
+  uniform float uPenumbra;
+  uniform float uPenumbraDensity;
+  uniform float uRimSoft;
+  uniform vec3 uGlowColor;
+  uniform float uGlowRadius;
+  uniform float uGlowPulse;
+  uniform float uGlowMix;
   varying vec3 vWorld;
 
   const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -562,47 +576,95 @@ const FOG_FRAGMENT = /* glsl */ `
     vec2 u = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
   }
+  // 3 bậc cứng theo độ mạnh k (0–1): 0, nửa, đủ — đổi màu theo bậc, không chuyển mượt
+  float steps3(float k) { return k > 0.66 ? 1.0 : (k > 0.33 ? 0.5 : 0.0); }
 
   void main() {
     // Điểm mặt đất nằm phía sau điểm sương này theo tia nhìn từ camera
     float t = cameraPosition.y / (cameraPosition.y - vWorld.y);
     vec2 g = cameraPosition.xz + (vWorld.xz - cameraPosition.xz) * t;
     float r = length(g);
-    if (r < uZone0) discard; // Vùng 0 luôn sáng
+    if (r < uZone0 - uRimSoft - uPenumbra) discard; // Vùng 0 luôn sáng (trừ dải chạng vạng sát mép)
     int zone = r < uZone0 + uRing ? 1 : (r < uZone0 + 2.0 * uRing ? 2 : 3);
     float a = atan(-g.y, g.x);
     if (a < 0.0) a += 6.2831853;
     int q = int(min(3.0, floor(a / 1.5707963)));
-    float density = 1.0 - uClear[(zone - 1) * 4 + q];
+    int si = (zone - 1) * 4 + q;
+    float clear = uClear[si];
+    bool rising = uRising[si] > 0.5;
+
+    // Sóng tròn từ Bệ Đá Cổ (uPed: x, z, tầm tới điểm xa nhất của khu): trong mặt sóng đã tan, dải lốm đốm ở mặt sóng
+    vec3 ped = uPed[si];
+    float dp = length(g - ped.xy);
+    float e = rising ? 1.0 - (1.0 - clear) * (1.0 - clear) : clear; // sóng thắp chậm dần về cuối
+    float front = e * (ped.z + uWaveBand);
+    float sector = smoothstep(front - uWaveBand, front, dp);
 
     // Lỗ nhìn quanh Trưởng làng, mép lởm chởm theo nhiễu
     float n = noise(g * 0.35 + uTime * 0.1);
     float d = length(g - uChief) + (n - 0.5) * uSoft;
     d += sin(uTime * 6.2831853 / uBreatheSeconds + atan(g.y - uChief.y, g.x - uChief.x) * 3.0) * uBreathe; // mép "thở"
-
-    density *= smoothstep(uVision - uSoft, uVision + uSoft, d);
+    float hole = smoothstep(uVision - uSoft, uVision + uSoft, d);
+    // Mép Vùng 0 lốm đốm thay vì cắt thẳng
+    float rim = smoothstep(uZone0 - uRimSoft, uZone0 + uRimSoft, r);
+    float edge = hole * rim;
+    // Viền chạng vạng: dải lốm đốm thưa màu tối ngay phía trong 2 mép trên
+    float shade = min(smoothstep(uVision - uSoft - uPenumbra, uVision - uSoft, d),
+                      smoothstep(uZone0 - uRimSoft - uPenumbra, uZone0 - uRimSoft, r));
 
     // Lốm đốm pixel (ô cố định trong thế giới)
-    vec2 cell = floor(vWorld.xz * uCells);
+    vec2 cell = floor(vWorld.xz * uDitherCells);
     int bi = int(mod(cell.x, 4.0)) + int(mod(cell.y, 4.0)) * 4;
-    if (density <= (BAYER[bi] + 0.5) / 16.0) discard;
+    float th = (BAYER[bi] + 0.5) / 16.0;
+    bool body = sector * edge > th;
+    if (!body && sector * shade * uPenumbraDensity <= th) discard;
 
-    // Mây tím trôi chậm, lượng tử hóa vài bậc cho hợp phong cách pixel
-    // Lớp dưới: mây tím trôi chậm theo gió, lượng tử hóa vài bậc cho hợp phong cách pixel
-    float m = noise(floor(vWorld.xz * uCells) / uCells * 0.08 - uDrift * uBaseDrift * 0.08);
-    m = floor(m * 4.0) / 3.0;
-    vec3 col = mix(uColorA, uColorB, m);
-    // Lớp trên (M6): điểm trên mặt phẳng ảo cao hơn theo cùng tia nhìn → lệch thị sai khi xoay / dời camera; trôi nhanh hơn
-    if (uWisps > 0.5) {
-      float tw = (cameraPosition.y - uWispHeight) / (cameraPosition.y - vWorld.y);
-      vec2 pw = cameraPosition.xz + (vWorld.xz - cameraPosition.xz) * tw;
-      float w = noise(floor(pw * uCells) / uCells * uWispScale - uDrift * uWispDrift * uWispScale);
-      w = floor(w * 4.0) / 3.0;
-      col = mix(col, uWispColor, w > 0.99 ? 0.55 : (w > 0.6 ? 0.2 : 0.0));
+    vec3 col = uShadeColor;
+    if (body) {
+      // Lớp dưới: mây tím trôi chậm theo gió, lượng tử hóa vài bậc cho hợp phong cách pixel
+      float m = noise(floor(vWorld.xz * uCells) / uCells * 0.08 - uDrift * uBaseDrift * 0.08);
+      m = floor(m * 4.0) / 3.0;
+      col = mix(uColorA, uColorB, m);
+      // Lớp trên (M6): điểm trên mặt phẳng ảo cao hơn theo cùng tia nhìn → lệch thị sai khi xoay / dời camera; trôi nhanh hơn
+      if (uWisps > 0.5) {
+        float tw = (cameraPosition.y - uWispHeight) / (cameraPosition.y - vWorld.y);
+        vec2 pw = cameraPosition.xz + (vWorld.xz - cameraPosition.xz) * tw;
+        float w = noise(floor(pw * uCells) / uCells * uWispScale - uDrift * uWispDrift * uWispScale);
+        w = floor(w * 4.0) / 3.0;
+        col = mix(col, uWispColor, w > 0.99 ? 0.55 : (w > 0.6 ? 0.2 : 0.0));
+      }
+      // Mép sương đặc tối dần 2 bậc về màu chạng vạng
+      col = mix(col, uShadeColor, 0.5 * steps3(1.0 - edge));
+      // Mặt sóng: thắp trụ → dải sáng đẩy sương; Soft-Fail → dải tối tràn vào
+      if (clear > 0.0 && clear < 1.0) {
+        float wb = steps3(1.0 - abs(dp - front) / uWaveBand);
+        col = mix(col, rising ? uWaveColor : uShadeColor, 0.6 * wb);
+      }
     }
-    gl_FragColor = vec4(col * uTint, 1.0);
+    col *= uTint;
+    // Bệ Đá Cổ chưa thắp: đốm xanh lam lốm đốm xuyên sương, sáng lên xuống chậm (không nhân màu đêm để vẫn nổi)
+    if (body && clear < 1.0 && dp < uGlowRadius) {
+      float pulse = 0.8 + 0.2 * sin(uTime * 6.2831853 / uGlowPulse);
+      float gl = (1.0 - clear) * (1.0 - smoothstep(uGlowRadius * 0.3, uGlowRadius, dp)) * pulse;
+      if (gl > th) col = mix(col, uGlowColor, uGlowMix * (gl > 0.66 ? 1.0 : 0.5));
+    }
+    gl_FragColor = vec4(col, 1.0);
   }
 `;
+
+// Tâm sóng của 12 khu (= Bệ Đá Cổ ở giữa khu) và tầm tới điểm xa nhất của khu, để mặt sóng quét hết khu trong đúng
+// waveSeconds / refogSeconds. Khu Vùng 1 nới thêm dải mép + chạng vạng lấn vào Vùng 0.
+function sectorWaveOrigins() {
+  const out = [];
+  for (let zone = 1; zone < ZONES.length; zone++) {
+    for (let q = 0; q < 4; q++) {
+      const c = sectorCenter(zone, q);
+      const margin = zone === 1 ? FOG.rimSoftness + FOG.penumbraMeters : 0;
+      out.push(new THREE.Vector3(c.x, c.z, sectorReach(zone, q, margin)));
+    }
+  }
+  return out;
+}
 
 function createFog(scene) {
   const size = MAP.halfSize * 2;
@@ -618,6 +680,7 @@ function createFog(scene) {
       uSoft: { value: FOG.edgeSoftness },
       uTime: { value: 0 },
       uCells: { value: FOG.cellsPerMeter },
+      uDitherCells: { value: FOG.ditherCellsPerMeter },
       uZone0: { value: ZONES[0].outer },
       uRing: { value: ZONES[1].outer - ZONES[1].inner },
       uColorA: { value: new THREE.Color(FOG.colorA) },
@@ -632,6 +695,18 @@ function createFog(scene) {
       uBaseDrift: { value: FOG.baseDrift },
       uBreathe: { value: FOG.breatheMeters },
       uBreatheSeconds: { value: FOG.breatheSeconds },
+      uRising: { value: fogRising },
+      uPed: { value: sectorWaveOrigins() },
+      uWaveBand: { value: FOG.waveBand },
+      uWaveColor: { value: new THREE.Color(FOG.waveColor) },
+      uShadeColor: { value: new THREE.Color(FOG.shadeColor) },
+      uPenumbra: { value: FOG.penumbraMeters },
+      uPenumbraDensity: { value: FOG.penumbraDensity },
+      uRimSoft: { value: FOG.rimSoftness },
+      uGlowColor: { value: new THREE.Color(FOG.pedestalGlow.color) },
+      uGlowRadius: { value: FOG.pedestalGlow.radius },
+      uGlowPulse: { value: FOG.pedestalGlow.pulseSeconds },
+      uGlowMix: { value: FOG.pedestalGlow.mix },
     },
   });
   fog = new THREE.Mesh(geometry, material);
@@ -647,13 +722,15 @@ function updateFog(state, dt) {
   const wnd = wind(state.time);
   windDrift.x += wnd.x * dt;
   windDrift.y += wnd.z * dt;
-  // Khu có trụ sáng thì tan dần; trụ tắt (M4) thì sương phủ lại dần
-  const step = dt / FOG.dissolveSeconds;
+  // Khu có trụ sáng thì sóng sáng lan từ bệ (waveSeconds); trụ tắt (M4) thì sương tràn ngược vào (refogSeconds)
   for (const e of state.entities) {
     if (e.type !== 'pedestal') continue;
     const i = (e.zone - 1) * 4 + e.quadrant;
     const target = e.tower === 'LIT' ? 1 : 0;
-    fogClear[i] = target > fogClear[i] ? Math.min(target, fogClear[i] + step) : Math.max(target, fogClear[i] - step);
+    if (target === fogClear[i]) continue;
+    const rising = target > fogClear[i];
+    fogRising[i] = rising ? 1 : 0;
+    fogClear[i] = rising ? Math.min(1, fogClear[i] + dt / FOG.waveSeconds) : Math.max(0, fogClear[i] - dt / FOG.refogSeconds);
   }
 }
 

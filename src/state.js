@@ -3,7 +3,7 @@ import {
   SAVE_VERSION, CHIEF, CAMERA, ENTITIES, WORLD, RESOURCES, STARTING,
   ZONES, SECTOR_NAMES, ZONE_MONSTERS, CAMP, NODES, FOG, VILLAGE, ORE_MINES, CAGE, CHEST,
   ITEMS, WEAPON_CLASSES, WEAPON_TIERS, CLASS_WEAPON_TIER_DEFAULT, TRAINING, COMMANDER_CLOAK,
-  STAR_BREAKTHROUGHS, MONSTER_ARMOR, COMBAT, GOLEM, ANCIENT_TREE, RAID, FENCE,
+  STAR_BREAKTHROUGHS, MONSTER_ARMOR, COMBAT, GOLEM, ANCIENT_TREE, RAID, FENCE, MAP,
 } from './config.js';
 
 function emptyResources() {
@@ -35,6 +35,22 @@ export function sectorCenter(zone, quadrant) {
   const r = (zn.inner + zn.outer) / 2;
   const a = (quadrant + 0.5) * QUARTER;
   return { x: Math.cos(a) * r, z: -Math.sin(a) * r };
+}
+
+// Khoảng cách từ tâm khu (Bệ Đá Cổ) tới điểm xa nhất của khu (Vùng ngoài cùng tính cả góc vuông bản đồ).
+// innerMargin: nới mép trong của khu vào phía Đài thêm chừng này mét. world.js dùng làm tầm sóng sương khi thắp / tắt trụ.
+export function sectorReach(zone, quadrant, innerMargin = 0) {
+  const c = sectorCenter(zone, quadrant);
+  const inner = ZONES[zone].inner - innerMargin;
+  let reach = 0;
+  for (let k = 0; k <= 32; k++) {
+    const a = (quadrant + k / 32) * QUARTER;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const outer = zone === ZONES.length - 1 ? MAP.halfSize / Math.max(Math.abs(cos), Math.abs(sin)) : ZONES[zone].outer;
+    for (const r of [inner, outer]) reach = Math.max(reach, Math.hypot(cos * r - c.x, -sin * r - c.z));
+  }
+  return reach;
 }
 
 export function sectorName(zone, quadrant) {
