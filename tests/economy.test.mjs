@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { S, newGame, step, entitiesOf, seedRandom } from './helpers.mjs';
+import { S, newGame, step, run, entitiesOf, seedRandom } from './helpers.mjs';
 import { placementBlockReason, snapToGrid } from '../src/economy.js';
 import { BUILD, FORGE, TRAINING, RING } from '../src/config.js';
 
@@ -98,4 +98,20 @@ test('biên chế: dân nhàn rỗi thành lính, dân số giữ nguyên, trừ
   assert.equal(entitiesOf(s, 'villager').length, 1);
   assert.equal(S.populationOf(s), pop);
   assert.equal(s.storage.food, food - TRAINING.recruitCost.food);
+});
+
+test('rút dân đang mang hàng: nộp nốt mẻ đó vào kho rồi mới nhàn rỗi', () => {
+  const s = newGame();
+  const node = s.entities.find((e) => e.id === 'wood-1');
+  const v = entitiesOf(s, 'villager')[0];
+  Object.assign(v, { job: 'HAUL', nodeId: node.id, phase: 'TO_DROP', carryRes: 'wood', carryAmount: 3, x: node.x, z: node.z });
+  const before = s.storage.wood;
+  s.commands.push({ type: 'UNASSIGN_WORKER', id: node.id });
+  step(s);
+  assert.equal(v.job, 'DELIVER');
+  assert.equal(v.carryAmount, 3);
+  run(s, 30, () => v.job === null);
+  assert.equal(v.job, null);
+  assert.equal(v.carryAmount, 0);
+  assert.equal(s.storage.wood, before + 3);
 });
