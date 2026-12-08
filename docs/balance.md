@@ -42,3 +42,14 @@ Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân b
 
 - **Đã chốt 2026-12-08:** nhà 3 bọ dời ra các khoảng trống cách mọi điểm khai thác và đường thẳng Đài → điểm ≥ `9 m`, `wander 5 → 3`. Đo 3 phút, 2 dân ở mỗi điểm, Trưởng làng ở xa: vị trí cũ thì `wood-2`, `wood-3`, `stone-2` nộp `0` chuyến (dân bỏ chạy `43–92` lần); vị trí mới mọi điểm nộp `16–17` chuyến, tổng cộng dân bỏ chạy `2` lần. Chỉ dời nhà mà giữ `wander 5` thì `wood-3` vẫn chỉ nộp `9` chuyến.
 
+
+## Hiệu năng
+
+- **Audit vòng 2 (cuối M4):** xem `TODO.md` M4 › Kiểm thử hiệu năng sớm — F3 trên máy người chơi (~1080p): `60 FPS` ở làng yên tĩnh (`35` draw call), đợt 8 với 10 lính 5★ (`93`), dựng sẵn ~60 quái raid không lính (`170`).
+- **Kiểm thử cuối M5 (2026-12-08), cảnh thử tải `?saveDb=tên&stress=raid|challenge` (`STRESS` trong `config.js`, `src/stress.js`):** 10 lính 5★ vũ khí bậc 4, 4 Chòi Canh lõi bậc 4, Hàng Rào 4 cửa, ban đêm (đom đóm bật), quái raid cấp Vùng 3 luôn được nạp lại đủ `40` con (cộng quái của đợt → `40–50` con sống cùng lúc). Đo trong Chromium headless (WebGL phần mềm SwiftShader, chỉ tin được phần CPU / JS, không đo được GPU):
+  - Mô phỏng thuần (Node, không render): `0.36 ms` / bước (p95 `0.86 ms`).
+  - Cả frame JS (mô phỏng + hiệu ứng + UI + gửi lệnh vẽ): trung bình `~4.5–5 ms`; draw call `185–245`, `~80` mesh đổ bóng. Làng yên tĩnh: `~1.1 ms`, `37` draw call.
+  - Điểm nóng: **vẽ lại texture pixelfx** chiếm `~1/3` thời gian JS (`compositeDithered` + `glow` của pixelfx). Đã sửa: bỏ qua điểm trống khi ghép lốm đốm (ghép nhanh gấp `~2` lần) + ngân sách vẽ mỗi frame `PIXEL_FX.paintBudgetMs = 2` (ô tới lượt chờ frame sau, xoay vòng). So với `main` cùng cảnh: frame JS p95 `~9.0 → ~7.6 ms`, p99 `~11.5 → ~9.7 ms`; trung bình gần như không đổi.
+  - Phần còn lại chia đều: chiến đấu `~17%` (`separate` O(n²) vẫn nhỏ ở 60 đơn vị), Three.js dựng lệnh vẽ `~20%`, âm thanh `~3%` (đã giới hạn mỗi tiếng theo `AUDIO.minIntervalMs`).
+  - Zone Culling và Object Pool giữ nguyên: trại ngủ đông đúng ngưỡng trễ `25 / 22 m`, pool đạn / hạt / số / pixelfx cố định, `programs` không tăng khi quái mới xuất hiện (`9`).
+  - **Chưa đo trên GPU thật** ở cảnh `40–50` quái (`185–245` draw call, cao hơn mốc `170` đã đo `60 FPS`). Kiểm tra trên máy người chơi: mở `…/?saveDb=thu&stress=raid`, chọn một ô, bấm `F3`. Nếu tụt dưới 60 FPS thì bước kế là gộp quái cùng loại vào `InstancedMesh` (giảm draw call), không phải tối ưu JS.

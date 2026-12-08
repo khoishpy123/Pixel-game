@@ -12,6 +12,10 @@ export function compositeDithered(f, out, lightK = 1) {
       const i = y * w + x;
       const c = C[i];
       const l = L[i] & 0xffffff;
+      if (c === 0 && l === 0) {
+        out[i * 4 + 3] = 0; // điểm trống (phần lớn khung): bỏ qua phép trộn
+        continue;
+      }
       let a = (c >>> 24) / 255;
       let r = c & 255;
       let g = (c >>> 8) & 255;

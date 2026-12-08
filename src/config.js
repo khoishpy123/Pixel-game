@@ -1,10 +1,26 @@
 // Toàn bộ hằng số và bảng cân bằng. Không import module nào khác.
 // Các chỉ số dưới đây đã được người dùng chốt (2026-12-08); luật gameplay ở docs/gameplay.md.
 
+export const GAME_VERSION = '1.0.0'; // phiên bản phát hành (CHANGELOG.md), hiện ở màn hình chính; khác SAVE_VERSION
 export const SAVE_VERSION = 6; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge)
 
 // Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
 export const DEBUG_TEST_SQUAD = false;
+
+// Cảnh thử tải (Kiểm thử hiệu năng cuối M5) — chỉ bật bằng URL `?saveDb=tên&stress=raid` (hoặc `stress=challenge`),
+// không bao giờ chạy trên save thật. Bật F3 để xem FPS / draw call. Chi tiết: docs/balance.md › Hiệu năng.
+export const STRESS = {
+  soldiers: 10, // lính trong đội (đủ 4 binh chủng)
+  stars: 5,
+  weaponTier: 4, // bậc vũ khí mọi binh chủng + bậc lõi Chòi Canh
+  watchtowers: [[6, -6], [6, 6], [-6, 6], [-6, -6]], // (x, z) Chòi Canh quanh Đài
+  fences: true, // Hàng Rào bịt cả 4 cửa
+  monsters: 40, // quái raid sống cùng lúc: thiếu thì nạp thêm ngay trong vành đá
+  lordEvery: 6, // cứ chừng này con nạp thêm thì có 1 Bọ Chúa
+  raidWave: 8, // stress=raid: Fog Raid đợt này, quái cấp Vùng 3 (thắp mọi trụ)
+  challengeWave: 9, // stress=challenge: Thách Thức Sương Đêm đợt này
+  cameraDistance: 26,
+};
 
 // 16 px ảnh = 1 m trong thế giới → sprite 32 px cao 2 m.
 export const PIXELS_PER_METER = 16;
@@ -262,6 +278,7 @@ export const FX = {
 export const PIXEL_FX = {
   enabled: true,
   redrawFps: 30, // mỗi ô vẽ lại texture chừng này lần/giây (hiệu ứng gốc 30 fps), nhịp riêng từng ô nên không dồn vào 1 frame
+  paintBudgetMs: 2, // ms CPU tối đa mỗi frame để vẽ lại texture (đông hiệu ứng thì ô tới lượt chờ frame sau; luôn vẽ ≥ 1 ô)
   maxDistance: 24, // m — xa Trưởng làng hơn thì không sinh hiệu ứng (ngoài màn hình, đỡ tốn)
   towardCamera: 0.35, // m — đẩy billboard về phía camera để không lẫn vào sprite mục tiêu
   kinds: {

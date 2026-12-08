@@ -3,7 +3,7 @@
 //   Thao tác ô (xóa, ván mới, khôi phục) gọi thẳng storage.js vì chưa có vòng lặp game.
 // - Menu tạm dừng: main.js hỏi isPaused() mỗi frame (đang dừng thì không mô phỏng). Nút lưu đẩy lệnh vào
 //   state.commands hoặc mở bảng lưu của ui.js; "Về màn hình chính" đẩy lệnh QUIT_TO_MENU cho main.js.
-import { SAVE } from './config.js';
+import { SAVE, GAME_VERSION } from './config.js';
 import { listSlots, startFreshSlot, deleteSlot, restoreSlotBackup } from './storage.js';
 import { getVolumes, setVolume, getAudioMode, cycleAudioMode } from './audio.js';
 import { openSaveAction, closeSavePanel } from './ui.js';
@@ -180,6 +180,7 @@ export function runMainMenu({ readOnly = false } = {}) {
         ${body}
         ${message ? `<div class="menu-msg">${message}</div>` : ''}
         <div class="menu-nav">${nav}</div>
+        <div class="menu-version">Phiên bản ${GAME_VERSION}</div>
       </div>`;
     }
 
