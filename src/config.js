@@ -230,7 +230,29 @@ export const SPRITE = {
   bobSpeed: 12,
   bobHeight: 0.12,
   tiltAngle: 0.08, // rad
-  faintTilt: 1.35, // rad — tư thế nằm khi Trưởng làng ngất
+};
+
+// Khung hình diễn hoạt (M6 đợt 6D — anim.js chọn khung, sprites.js vẽ khung, combat.js áp lên mesh).
+// Bộ khung mỗi sprite: idle 2, walk 4, attack 3, death 3 (+ dân làng: work 3 theo dụng cụ, carry 4).
+export const ANIM = {
+  strideMeters: 0.32, // đi được chừng này (m) thì sang khung đi kế (đổi theo quãng đường, chân không trượt)
+  carryStrideMeters: 0.26, // khuân đồ: bước ngắn hơn
+  breatheSeconds: 1.8, // chu kỳ thở khi đứng (2 khung), lệch pha theo id
+  attack: [0.06, 0.14, 0.12], // giây cho 3 khung đánh: gồng / ra đòn / thu (chạy khi có sự kiện 'attack')
+  death: { frameSeconds: [0.14, 0.16], holdSeconds: 0.45, dissolveSeconds: 0.6 }, // khuỵu, ngã, nằm giữ rồi tan Bayer
+  faint: { frameSeconds: [0.12, 0.14] }, // Trưởng làng ngất: khuỵu, ngã rồi nằm (không tan)
+  // Dân làng khai thác: 3 khung vung dụng cụ mỗi nhịp AUDIO.gatherTapSeconds, khung ra đòn trùng tiếng chặt / đào
+  work: { strikeShare: 0.35, raiseShare: 0.4 }, // phần nhịp: [0, strike) ra đòn, [strike, strike + raise) thu, còn lại gồng
+  workTool: { wood: 'axe', food: 'sickle', default: 'pick' },
+  // Kiểu ra đòn (ENTITIES.swing): mỗi khung { fist: [x, y] góc trên-trái nắm tay 3×3 trên thân 32×32,
+  // rot: góc xoay vũ khí con (rad, dương = ngửa ra sau) }. weaponFollowsFist: false → vũ khí đứng yên (cung: tay kéo dây).
+  baseFist: [23, 20],
+  swings: {
+    slash: { weaponFollowsFist: true, frames: [{ fist: [21, 13], rot: 0.9 }, { fist: [25, 21], rot: -1.2 }, { fist: [24, 20], rot: -0.35 }] },
+    thrust: { weaponFollowsFist: true, frames: [{ fist: [21, 19], rot: -1.0 }, { fist: [26, 19], rot: -1.45 }, { fist: [24, 20], rot: -0.5 }] },
+    draw: { weaponFollowsFist: false, frames: [{ fist: [22, 20], rot: 0 }, { fist: [19, 20], rot: 0 }, { fist: [23, 20], rot: 0 }] },
+    raise: { weaponFollowsFist: true, frames: [{ fist: [23, 17], rot: 0.15 }, { fist: [23, 14], rot: 0 }, { fist: [23, 19], rot: 0.05 }] },
+  },
 };
 
 // ---------- Cảm giác đánh (CLAUDE.md mục 3.4) ----------
@@ -870,7 +892,7 @@ export const ANCIENT_TREE = {
 export const ENTITIES = {
   chief: {
     kind: 'chief', name: 'Trưởng Làng', role: 'Chỉ huy', faction: 'ally',
-    maxHp: CHIEF.maxHp, sprite: 'chief', weapon: 'staff', ringSize: 1.4, attackStyle: 'bolt',
+    maxHp: CHIEF.maxHp, sprite: 'chief', weapon: 'staff', swing: 'raise', ringSize: 1.4, attackStyle: 'bolt',
   },
 // light: nguồn sáng ban đêm (M6, lighting.js) — color, radius (m, vũng sáng mặt đất), flicker (0–1, nhấp nháy kiểu lửa),
 // requires (chỉ sáng khi trường thực thể khớp), tierColor (màu theo bậc ở trường này), ownLight (đã có PointLight riêng).
@@ -966,22 +988,22 @@ export const ENTITIES = {
   guard: {
     kind: 'soldier', name: 'Vệ Binh Khiên Sồi', role: 'Binh lính · Tuyến trước', faction: 'ally', row: 'front',
     maxHp: 120, damage: 6, attackInterval: 1.2, range: 1.2, moveSpeed: 5.5, armor: 3,
-    sprite: 'guard', weapon: 'spear', ringSize: 1.4, attackStyle: 'melee',
+    sprite: 'guard', weapon: 'spear', swing: 'thrust', ringSize: 1.4, attackStyle: 'melee',
   },
   swordsman: {
     kind: 'soldier', name: 'Kiếm Sĩ', role: 'Binh lính · Tuyến trước', faction: 'ally', row: 'front',
     maxHp: 90, damage: 10, attackInterval: 0.9, range: 1.2, moveSpeed: 6, armor: 1, critChance: 0.15,
-    sprite: 'swordsman', weapon: 'sword', ringSize: 1.4, attackStyle: 'melee',
+    sprite: 'swordsman', weapon: 'sword', swing: 'slash', ringSize: 1.4, attackStyle: 'melee',
   },
   archer: {
     kind: 'soldier', name: 'Cung Thủ', role: 'Binh lính · Tuyến sau', faction: 'ally', row: 'back',
     maxHp: 60, damage: 8, attackInterval: 1.1, range: 7, moveSpeed: 5.5, armor: 0,
-    sprite: 'archer', weapon: 'bow', ringSize: 1.4, attackStyle: 'arrow',
+    sprite: 'archer', weapon: 'bow', swing: 'draw', ringSize: 1.4, attackStyle: 'arrow',
   },
   mage: {
     kind: 'soldier', name: 'Pháp Sư', role: 'Binh lính · Tuyến sau', faction: 'ally', row: 'back',
     maxHp: 55, damage: 14, attackInterval: 1.6, range: 6, moveSpeed: 5.2, armor: 0,
-    sprite: 'mage', weapon: 'wand', ringSize: 1.4, attackStyle: 'orb',
+    sprite: 'mage', weapon: 'wand', swing: 'raise', ringSize: 1.4, attackStyle: 'orb',
   },
   mossBeetle: {
     kind: 'monster', name: 'Bọ Cánh Cứng Rêu', role: 'Quái vật', faction: 'enemy',

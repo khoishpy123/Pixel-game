@@ -63,6 +63,15 @@ Tách từ `CLAUDE.md` mục 2 (mục đó giữ cây thư mục và các luật
 - **Bụi cỏ (`world.js` › `placeGrass` / `updateGrass` / `pressGrass`):** 2 `InstancedMesh` (cỏ, hoa) tạo bằng `createSpriteInstances(name, n, { press: true })` → geometry riêng có `aPressTime`, material có define `PIXEL_PRESS`, màu vùng qua `instanceColor`. Chỉ số bụi cố định (bụi dưới công trình thu nhỏ về 0) để mảng `aPressTime` không phải xếp lại. Tìm bụi bị giẫm qua lưới ô `cellMeters`, chỉ xét đơn vị trong `pressRange` quanh Trưởng làng; mảng chỉ đẩy lên GPU khi có bụi bị giẫm.
 - **Không xét shadow:** bóng đổ dùng depth material mặc định nên không lắc theo — cây, cỏ vốn không đổ bóng; bóng cờ / tinh thể lệch 1 px không thấy được.
 
+## Khung hình nhân vật (`anim.js`, M6 đợt 6D)
+
+- **Nướng khung (`sprites.js` › `getFrames(name, swing)`):** sprite có trường `frames` (`kind: 'humanoid'` hoặc `'beast'`). Người: `humanoid()` đọc biến `POSE` (chân, tay trái, nắm tay, ôm đồ, dụng cụ) — tư thế `null` ra đúng sprite gốc; khung đánh lấy nắm tay từ `ANIM.swings[swing]`, khung làm việc / khuân chỉ sinh khi `frames.work`. Quái: dời vùng (`shiftRegion` có kéo dài pixel mép để không thủng), nhấc chân theo `legRow` / `lift`, khung chết theo `death` (`flip`, `crumble`, `fall`). Khung chết của người: khuỵu (dời thân xuống), ngã (xoay −45° quanh tâm rồi kéo chạm đất), nằm (xoay −90°). Kết quả là `{ idle, walk, attack, death, carry?, work_axe?, ... }` gồm `CanvasTexture` dùng chung, `idle[0]` là texture gốc.
+- **Chọn khung (`anim.js` › `pickFrame`):** hàm thuần, ưu tiên chết > ngất > gồng chiêu Boss > đánh > làm việc (dân `HAUL`/`GATHER` đứng tại chỗ) > đi / khuân > đứng. Trả về `{ set, index, grip, dissolve, hideWeapon, done }`.
+- **Đồng hồ (`combat.js` › `advanceAnim`):** `mesh.userData.anim` giữ `walked` (cộng quãng đường thật mỗi frame), `attackT` (đặt 0 khi có sự kiện đánh), `deathT` / `faintT` (bắt đầu khi `status` đổi), `winding` (Boss đang gồng: `bossWindingUp`; hết gồng thì `attackT` nhảy tới khung ra đòn). Chạy theo `gameDt` nên đứng yên khi hit-stop / tạm dừng.
+- **Áp lên mesh (`applyFrame`):** đổi `material.map` khi khác, đặt `material.userData.dissolve.value`, tắt `castShadow` khi đang tan; vũ khí con xoay `rot` quanh điểm cầm (`GRIP_PX`, pixel trong sprite vũ khí) và dời theo `grip.dx/dy` pixel.
+- **Xác chết:** `syncUnitLifecycle` thấy thực thể đã bị gỡ khỏi `state` mà mesh đang ở khung chết thì chuyển mesh sang `corpses`; `updateCorpses` diễn nốt rồi `releaseSpriteMesh`. Đơn vị gỡ vì lý do khác (tải save, giải tán) gỡ mesh ngay.
+- **Tan Bayer:** shader sprite chung có `uniform float uDissolve` (0 → 1) và bảng Bayer 4×4 theo ô pixel; mỗi material có uniform riêng (`material.userData.dissolve`) nên không thêm chương trình shader.
+
 ## Đạn bay, đầu vào & lệnh
 
 - **Đạn bay là dữ liệu gameplay:** đòn đánh xa (Trưởng làng, Cung thủ, Pháp sư) tạo phần tử trong `state.projectiles`; sát thương tính khi đạn chạm mục tiêu, mục tiêu chết giữa đường thì đạn tan. `fx.js` chỉ vẽ đạn theo `state.projectiles`.

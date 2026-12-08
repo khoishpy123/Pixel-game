@@ -1,6 +1,6 @@
 // Bộ tạo Procedural Pixel Canvas + mesh billboard (tuân thủ CLAUDE.md mục 3).
 import * as THREE from 'three';
-import { PIXELS_PER_METER, ENV_MOTION } from './config.js';
+import { PIXELS_PER_METER, ENV_MOTION, ANIM } from './config.js';
 
 const OUTLINE = [22, 26, 34, 255];
 
@@ -126,20 +126,26 @@ function face(p, { eyes = true, skin = SKIN } = {}) {
   }
 }
 
+// Tư thế của khung đang vẽ (M6 đợt 6D, chỉ getFrames() đặt): lLeg / rLeg nhấc chân bao nhiêu px, lArm dời tay trái
+// theo y, fist [x, y] nắm tay phải (góc trên-trái ô 3×3), carry hai tay ôm trước ngực, tool { kind, dir } dụng cụ dân
+// làng vẽ từ nắm tay theo hướng dir. null = tư thế gốc (bức ảnh cũ, không đổi pixel nào).
+let POSE = null;
+
+// Người 32x32 nhìn chính diện hơi nghiêng, nắng từ phải: chân/giày, thân áo, thắt lưng, 2 tay.
+// grip = true: tay phải nắm lại ở (23–25, 20–22) để cán vũ khí (sprite riêng, x = 24) vẽ đè lên.
 function humanoid(p, { tunic, pants, boots, belt, buckle = '#facc15', robe = false, skin = SKIN, grip = true }) {
-  // giày
-  p.rect(12, 29, 3, 3, boots[1]);
-  p.rect(17, 29, 3, 3, boots[2]);
-  p.rect(12, 31, 3, 1, boots[0]);
-  p.rect(17, 31, 3, 1, boots[0]);
-  p.px(19, 29, boots[3]);
-  if (!robe) {
-    // quần
-    p.rect(12, 25, 3, 4, pants[1]);
-    p.rect(17, 25, 3, 4, pants[2]);
-    p.px(19, 25, pants[3]);
-    p.rect(12, 25, 8, 1, pants[0]);
+  const pose = POSE ?? {};
+  // chân: [x, nhấc lên, tông giày, tông quần]; chân đang nhấc thì giày lên cao, ống quần ngắn lại
+  for (const [x, lift, bootTone, pantTone] of [[12, pose.lLeg ?? 0, 1, 1], [17, pose.rLeg ?? 0, 2, 2]]) {
+    if (!robe) p.rect(x, 25, 3, 4 - lift, pants[pantTone]);
+    p.rect(x, 29 - lift, 3, 3, boots[bootTone]);
+    p.rect(x, 31 - lift, 3, 1, boots[0]);
+    if (x === 17) {
+      p.px(19, 29 - lift, boots[3]);
+      if (!robe) p.px(19, 25, pants[3]);
+    }
   }
+  if (!robe) p.rect(12, 25, 8, 1, pants[0]);
   // thân áo
   const bottom = robe ? 29 : 25;
   p.rect(11, 15, 10, bottom - 15, tunic[2]);
@@ -152,23 +158,76 @@ function humanoid(p, { tunic, pants, boots, belt, buckle = '#facc15', robe = fal
   p.rect(11, 22, 10, 1, belt);
   p.px(16, 22, buckle);
   // tay trái (phía bóng)
-  p.rect(9, 16, 2, 6, tunic[1]);
-  p.rect(9, 16, 1, 6, tunic[0]);
-  p.rect(9, 22, 2, 2, skin[1]);
-  // tay phải: nắm tay cầm vũ khí, hoặc buông xuôi (dân làng)
-  p.rect(21, 16, 2, 4, tunic[2]);
-  p.px(22, 16, tunic[3]);
-  if (grip) {
-    p.rect(23, 20, 3, 3, skin[2]);
-    p.rect(23, 22, 3, 1, skin[1]);
-    p.px(25, 20, skin[3]);
-    p.rect(21, 20, 2, 2, tunic[1]);
+  if (pose.carry) {
+    p.rect(9, 16, 2, 3, tunic[1]);
+    p.rect(9, 16, 1, 3, tunic[0]);
+    p.rect(10, 19, 3, 2, tunic[1]);
+    p.rect(12, 19, 2, 2, skin[1]);
   } else {
+    const ly = pose.lArm ?? 0;
+    p.rect(9, 16, 2, 6 + ly, tunic[1]);
+    p.rect(9, 16, 1, 6 + ly, tunic[0]);
+    p.rect(9, 22 + ly, 2, 2, skin[1]);
+  }
+  // tay phải: nắm tay cầm vũ khí, hoặc buông xuôi (dân làng)
+  if (pose.carry) {
+    p.rect(21, 16, 2, 3, tunic[2]);
+    p.px(22, 16, tunic[3]);
+    p.rect(19, 19, 3, 2, tunic[2]);
+    p.rect(18, 19, 2, 2, skin[2]);
+    p.px(19, 19, skin[3]);
+  } else if (grip || pose.fist) {
+    const [fx, fy] = pose.fist ?? [23, 20];
+    const base = fx === 23 && fy === 20;
+    if (base || fy >= 17) {
+      p.rect(21, 16, 2, 4, tunic[2]);
+      p.px(22, 16, tunic[3]);
+    }
+    if (base) {
+      p.rect(21, 20, 2, 2, tunic[1]);
+    } else {
+      // ống tay từ vai (21, 17) tới nắm tay, nét 2 px
+      const n = Math.max(Math.abs(fx - 21), Math.abs(fy + 1 - 17), 1);
+      for (let k = 0; k <= n; k++) p.rect(Math.round(21 + ((fx - 21) * k) / n), Math.round(17 + ((fy + 1 - 17) * k) / n), 2, 2, tunic[k < n / 2 ? 2 : 1]);
+    }
+    if (pose.tool) drawTool(p, fx + 1, fy + 1, pose.tool);
+    p.rect(fx, fy, 3, 3, skin[2]);
+    p.rect(fx, fy + 2, 3, 1, skin[1]);
+    p.px(fx + 2, fy, skin[3]);
+  } else {
+    p.rect(21, 16, 2, 4, tunic[2]);
+    p.px(22, 16, tunic[3]);
     p.rect(21, 20, 2, 2, tunic[2]);
     p.rect(21, 22, 2, 2, skin[2]);
     p.px(22, 22, skin[3]);
   }
   face(p, { skin });
+}
+
+// Dụng cụ dân làng (khung làm việc): cán gỗ dài 9 px từ nắm tay (cx, cy) theo hướng dir [dx, dy], đầu dụng cụ ở mút.
+function drawTool(p, cx, cy, { kind, dir }) {
+  const [dx, dy] = dir;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  for (let k = -2; k <= 9; k++) p.px(Math.round(cx + ux * k), Math.round(cy + uy * k), k % 4 === 0 ? '#5b3a1e' : '#8b5a2b');
+  const ex = Math.round(cx + ux * 9);
+  const ey = Math.round(cy + uy * 9);
+  // pháp tuyến của cán: lưỡi rìu / cuốc chĩa theo hướng này
+  const nx = Math.round(-uy);
+  const ny = Math.round(ux);
+  if (kind === 'axe') {
+    for (let k = 0; k <= 3; k++) {
+      p.px(ex + nx * k, ey + ny * k, '#9ca3af');
+      p.px(ex + nx * k - Math.round(ux), ey + ny * k - Math.round(uy), '#6b7280');
+    }
+    p.px(ex + nx * 3, ey + ny * 3, '#e5e7eb');
+  } else if (kind === 'pick') {
+    for (let k = -3; k <= 3; k++) p.px(ex + nx * k, ey + ny * k, Math.abs(k) === 3 ? '#e5e7eb' : '#9ca3af');
+  } else {
+    // liềm: cung cong nhỏ
+    for (const [a, b] of [[1, 0], [2, 0], [3, 1], [3, 2], [2, 3]]) p.px(ex + nx * a + Math.round(ux) * b, ey + ny * a + Math.round(uy) * b, a === 3 ? '#e5e7eb' : '#9ca3af');
+  }
 }
 
 // ---------- Công trình: mái, tường ván, tường đá (nắng từ phải) ----------
@@ -256,6 +315,7 @@ const SPRITES = {
   chief: {
     w: 32,
     h: 32,
+    frames: { kind: 'humanoid' },
     draw(p) {
       // (gậy tinh thể là sprite vũ khí riêng: 'staff')
       const robe = ['#1f3a1c', '#3a5f2c', '#4d7c3a', '#6a9a4c'];
@@ -296,6 +356,7 @@ const SPRITES = {
   guard: {
     w: 32,
     h: 32,
+    frames: { kind: 'humanoid' },
     draw(p) {
       const steel = ['#3a4250', '#6b7280', '#a3abb8', '#e5e7eb'];
       humanoid(p, {
@@ -337,6 +398,7 @@ const SPRITES = {
   swordsman: {
     w: 32,
     h: 32,
+    frames: { kind: 'humanoid' },
     draw(p) {
       const hair = ['#2a170c', '#4a2d18', '#6b4226', '#8b5a2b'];
       humanoid(p, {
@@ -368,6 +430,7 @@ const SPRITES = {
   archer: {
     w: 32,
     h: 32,
+    frames: { kind: 'humanoid' },
     draw(p) {
       const hood = ['#14240b', '#365314', '#4d7c0f', '#6ea521'];
       // ống tên sau lưng (vẽ trước để thân che)
@@ -401,6 +464,7 @@ const SPRITES = {
   mage: {
     w: 32,
     h: 32,
+    frames: { kind: 'humanoid' },
     draw(p) {
       const hat = ['#0f1d4a', '#1e3a8a', '#2748a8', '#3b5fd0'];
       humanoid(p, {
@@ -524,6 +588,8 @@ const SPRITES = {
   beetle: {
     w: 32,
     h: 32,
+    // khung (M6 6D): chân từ hàng 24, cắn = dời đầu (cột ≥ 23), chết lật ngửa
+    frames: { kind: 'beast', legRow: 24, lift: 1, attack: { rect: [23, 10, 32, 30], windup: [-1, 0], strike: [2, 0] }, death: 'flip' },
     draw(p) {
       const shell = ['#0f1c05', '#2d4a0c', '#4d7c0f', '#7aa82a'];
       const leg = ['#14100d', '#2b221b', '#443a31'];
@@ -574,6 +640,8 @@ const SPRITES = {
   golem: {
     w: 64,
     h: 64,
+    // khung: bước nặng (thân hạ 1 px), đập đất = giơ / nện nửa trên, chết vỡ vụn
+    frames: { kind: 'beast', legRow: 48, lift: 2, heavy: true, attack: { rect: [0, 0, 64, 47], windup: [0, -3], strike: [0, 2] }, death: 'crumble' },
     draw(p) {
       const stone = ['#1c1917', '#57534e', '#78716c', '#a8a29e'];
       const back = ['#1c1917', '#3f3a36', '#57534e', '#6f6a65'];
@@ -631,6 +699,8 @@ const SPRITES = {
   ancientTree: {
     w: 64,
     h: 64,
+    // khung: rễ bò, tán lắc khi đứng, quét / triệu hồi = tán vươn lên rồi rủ xuống, chết đổ ngửa
+    frames: { kind: 'beast', legRow: 56, lift: 1, sway: 31, attack: { rect: [0, 0, 64, 31], windup: [0, -2], strike: [1, 1] }, death: 'fall' },
     draw(p) {
       const bark = ['#120c08', '#2a1c13', '#3b2a1f', '#5b4331'];
       const leaf = ['#1e0b45', '#2e1065', '#4c1d95', '#7c3aed'];
@@ -904,6 +974,7 @@ const SPRITES = {
   villager: {
     w: 32,
     h: 32,
+    frames: { kind: 'humanoid', work: true },
     draw(p) {
       humanoid(p, {
         tunic: ['#5a3108', '#854d0e', '#a16207', '#c9851a'],
@@ -1390,6 +1461,197 @@ export function getTexture(name) {
   return texture;
 }
 
+// ---------- Khung hình diễn hoạt (M6 đợt 6D) ----------
+// Mỗi sprite đơn vị khai báo frames: { kind: 'humanoid' | 'beast', … }. Khung người vẽ lại từ cùng hàm draw() với tư thế
+// POSE (chân, tay, dụng cụ); khung quái và các khung chết là phép dời / xoay / lật ô pixel trên ảnh đã có viền, nên vẫn
+// sắc nét và đúng luật vẽ. Mọi khung cùng kích thước ảnh gốc; khung đứng đầu tiên chính là getTexture(name).
+
+function frameCanvas(name, pose) {
+  const def = SPRITES[name];
+  const canvas = document.createElement('canvas');
+  canvas.width = def.w;
+  canvas.height = def.h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  POSE = pose;
+  try {
+    def.draw(painter(ctx));
+  } finally {
+    POSE = null;
+  }
+  if (!def.noOutline) addOutline(ctx, def.w, def.h);
+  return ctx.getImageData(0, 0, def.w, def.h);
+}
+
+function blankLike(img) {
+  return new ImageData(img.width, img.height);
+}
+
+function copyPx(dst, di, src, si) {
+  dst.data[di] = src.data[si];
+  dst.data[di + 1] = src.data[si + 1];
+  dst.data[di + 2] = src.data[si + 2];
+  dst.data[di + 3] = src.data[si + 3];
+}
+
+// Dời vùng rect [x0, y0, x1, y1) đi (dx, dy) px. smear: chỗ trống kéo dài mép vùng (thân kéo giãn) thay vì trong suốt.
+function shiftRegion(img, [x0, y0, x1, y1], dx, dy, smear = false) {
+  const out = new ImageData(new Uint8ClampedArray(img.data), img.width, img.height);
+  const w = img.width;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      let sx = x - dx;
+      let sy = y - dy;
+      const di = (y * w + x) * 4;
+      if (sx < x0 || sx >= x1 || sy < y0 || sy >= y1) {
+        if (!smear) {
+          out.data.fill(0, di, di + 4);
+          continue;
+        }
+        sx = Math.min(x1 - 1, Math.max(x0, sx));
+        sy = Math.min(y1 - 1, Math.max(y0, sy));
+      }
+      copyPx(out, di, img, (sy * w + sx) * 4);
+    }
+  }
+  return out;
+}
+
+// Dời ảnh sao cho hàng có pixel thấp nhất chạm đáy khung và giữa theo chiều ngang (sau khi xoay / lật).
+function groundAlign(img) {
+  const { width: w, height: h, data } = img;
+  let minX = w;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] < 128) continue;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  if (maxY < 0) return img;
+  const dx = Math.round((w - 1) / 2 - (minX + maxX) / 2);
+  return shiftRegion(img, [0, 0, w, h], dx, h - 1 - maxY);
+}
+
+// Xoay quanh tâm ảnh theo góc angle (rad, âm = ngả ra sau khi nhìn quay phải), lấy mẫu ô gần nhất, rồi chạm đáy.
+function rotateImg(img, angle) {
+  const { width: w, height: h } = img;
+  const out = blankLike(img);
+  const cx = w / 2;
+  const cy = h / 2;
+  const c = Math.cos(-angle);
+  const sn = Math.sin(-angle);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const rx = x + 0.5 - cx;
+      const ry = y + 0.5 - cy;
+      const sx = Math.floor(cx + rx * c - ry * sn);
+      const sy = Math.floor(cy + rx * sn + ry * c);
+      if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+      copyPx(out, (y * w + x) * 4, img, (sy * w + sx) * 4);
+    }
+  }
+  return groundAlign(out);
+}
+
+function flipVertical(img) {
+  const { width: w, height: h } = img;
+  const out = blankLike(img);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) copyPx(out, (y * w + x) * 4, img, ((h - 1 - y) * w + x) * 4);
+  return groundAlign(out);
+}
+
+// Nén chiều cao còn 1/2 (bỏ hàng lẻ) rồi chạm đáy — đống đá vụn.
+function crumble(img) {
+  const { width: w, height: h } = img;
+  const out = blankLike(img);
+  for (let y = 0; y < h; y++) {
+    const sy = y * 2 - (h - 1);
+    if (sy < 0) continue;
+    for (let x = 0; x < w; x++) copyPx(out, (y * w + x) * 4, img, (sy * w + x) * 4);
+  }
+  return groundAlign(out);
+}
+
+// Khung chết: khuỵu (nửa trên sụp xuống), ngã, nằm / lật / vỡ.
+function deathFrames(base, waist, style) {
+  const { width: w } = base;
+  const kneel = shiftRegion(base, [0, 0, w, waist], 0, Math.max(2, Math.round(base.height * 0.08)));
+  if (style === 'flip') return [kneel, rotateImg(base, -Math.PI / 4), flipVertical(base)]; // bọ lật ngửa
+  if (style === 'crumble') return [kneel, shiftRegion(base, [0, 0, w, waist], 0, Math.round(base.height * 0.18)), crumble(kneel)];
+  return [kneel, rotateImg(kneel, -Math.PI / 4), rotateImg(base, -Math.PI / 2)];
+}
+
+function humanoidFrames(name, def, swing) {
+  const base = frameCanvas(name, null);
+  const step = (pose) => frameCanvas(name, pose);
+  const rise = (img) => shiftRegion(img, [0, 0, def.w, 25], 0, -1); // khung chụm chân: thân nhô lên 1 px
+  const sets = {
+    idle: [base, shiftRegion(base, [0, 0, def.w, 16], 0, 1)], // đầu hạ 1 px khi thở ra
+    walk: [step({ lLeg: 2, lArm: -1 }), rise(base), step({ rLeg: 2, lArm: 1 }), rise(base)],
+    death: deathFrames(base, 25, 'fall'),
+  };
+  const sw = swing && ANIM.swings[swing];
+  sets.attack = sw ? sw.frames.map((f) => frameCanvas(name, { fist: f.fist })) : [base, base, base];
+  if (def.frames.work) {
+    const carry = { carry: true };
+    sets.carry = [frameCanvas(name, { ...carry, lLeg: 1 }), rise(frameCanvas(name, carry)), frameCanvas(name, { ...carry, rLeg: 1 }), rise(frameCanvas(name, carry))];
+    // 3 khung: gồng (giơ cao sau đầu), ra đòn (bổ xuống trước), thu (đưa ngang)
+    const swingTool = [{ fist: [20, 12], dir: [-0.5, -1] }, { fist: [25, 21], dir: [1, 0.7] }, { fist: [24, 16], dir: [1, -0.5] }];
+    for (const kind of ['axe', 'pick', 'sickle']) {
+      sets[`work_${kind}`] = swingTool.map(({ fist, dir }) => frameCanvas(name, { fist, tool: { kind, dir } }));
+    }
+  }
+  return sets;
+}
+
+function beastFrames(name, def) {
+  const f = def.frames;
+  const base = frameCanvas(name, null);
+  const { w, h } = def;
+  const lift = (half) => shiftRegion(base, half === 0 ? [0, f.legRow, w >> 1, h] : [w >> 1, f.legRow, w, h], 0, -f.lift);
+  const plant = f.heavy ? shiftRegion(base, [0, 0, w, f.legRow], 0, 1, true) : base;
+  const a = f.attack;
+  return {
+    idle: [base, f.sway ? shiftRegion(base, [0, 0, w, f.sway], 1, 0, true) : shiftRegion(base, [0, 0, w, f.legRow], 0, 1)],
+    walk: [lift(0), plant, lift(1), plant],
+    attack: [shiftRegion(base, a.rect, ...a.windup, true), shiftRegion(base, a.rect, ...a.strike, true), base],
+    death: deathFrames(base, f.legRow, f.death),
+  };
+}
+
+const frameCache = new Map();
+
+// Bộ khung của sprite đơn vị: { idle: [2], walk: [4], attack: [3], death: [3] } (+ dân: carry [4], work_axe / work_pick /
+// work_sickle [3]) — mỗi phần tử là texture; khung đứng đầu là getTexture(name). swing: kiểu ra đòn (ENTITIES.swing).
+// Không có frames → null (sprite không diễn hoạt theo khung).
+export function getFrames(name, swing = null) {
+  const key = `${name}|${swing ?? ''}`;
+  if (frameCache.has(key)) return frameCache.get(key);
+  const def = SPRITES[name];
+  if (!def.frames) {
+    frameCache.set(key, null);
+    return null;
+  }
+  const sets = def.frames.kind === 'humanoid' ? humanoidFrames(name, def, swing) : beastFrames(name, def);
+  const base = getTexture(name);
+  const out = {};
+  for (const [set, imgs] of Object.entries(sets)) {
+    out[set] = imgs.map((img, i) => {
+      if (set === 'idle' && i === 0) return base;
+      const canvas = document.createElement('canvas');
+      canvas.width = def.w;
+      canvas.height = def.h;
+      canvas.getContext('2d').putImageData(img, 0, 0);
+      return applyPixelRules(new THREE.CanvasTexture(canvas));
+    });
+  }
+  frameCache.set(key, out);
+  return out;
+}
+
 // true nếu điểm trúng (uv từ Raycaster) rơi vào pixel đặc của sprite.
 export function isOpaqueAt(mesh, uv) {
   const a = alphaCache.get(mesh.userData.spriteName);
@@ -1472,8 +1734,10 @@ uniform float uBob;
 uniform float uWaveSpeed;
 uniform float uWaveRipple;
 uniform float uBobSeconds;
+uniform float uDissolve;
 varying float vSway;
 varying float vPhase;
+const float SPRITE_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 #ifdef PIXEL_PRESS
 uniform float uPressSquash;
 varying float vPress;
@@ -1501,6 +1765,8 @@ const MOTION_MAP_FRAGMENT = /* glsl */ `
   }
   motionOut = motionOut || sx < 0.0 || sx >= uTexSize.x || sy < 0.0 || sy >= uTexSize.y;
   vec4 sampledDiffuseColor = motionOut ? vec4(0.0) : texture2D(map, vec2((sx + 0.5) / uTexSize.x, 1.0 - (sy + 0.5) / uTexSize.y));
+  // tan biến theo lốm đốm Bayer 4×4 (đơn vị chết, M6 đợt 6D) — không làm mờ alpha
+  if (uDissolve > 0.0 && SPRITE_BAYER[int(mod(ty, 4.0)) * 4 + int(mod(tx, 4.0))] < uDissolve * 16.0) sampledDiffuseColor.a = 0.0;
   diffuseColor *= sampledDiffuseColor;
 #endif
 `;
@@ -1523,7 +1789,9 @@ function makeMaterial(name, { press = false } = {}) {
     uMotionRect: { value: new THREE.Vector4(...rect) },
     uWave: { value: def.motion?.wave ?? 0 },
     uBob: { value: def.motion?.bob ?? 0 },
+    uDissolve: { value: 0 }, // 0 → 1: tan biến lốm đốm (combat.js đặt qua material.userData.dissolve)
   };
+  material.userData.dissolve = own.uDissolve;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, motionShared, own);
     if (press) shader.defines = { ...shader.defines, PIXEL_PRESS: '' };

@@ -3,10 +3,11 @@
 import {
   CHIEF, MAP, ENTITIES, SQUAD, MONSTER, LOOT, SPRITE, FX, PROJECTILES, AURA, HORN, HEAL,
   ZONE_MONSTERS, CULLING, HAUL, RESOURCE_ICONS, PATROL, COMBAT, RAID, RING, FENCE, WATCHTOWER, WEAPON_TIERS,
-  NIGHT_LIGHTS,
+  NIGHT_LIGHTS, PIXELS_PER_METER, ANIM,
 } from './config.js';
 import { stepToward, slideMove, pushOutOfRock, GATES, gatePoint, outsideGateDistance } from './terrain.js';
-import { createSpriteMesh, releaseSpriteMesh } from './sprites.js';
+import { createSpriteMesh, releaseSpriteMesh, getFrames } from './sprites.js';
+import { pickFrame } from './anim.js';
 import { nightMonsterDamageMul, clockTime, dayLight } from './daynight.js';
 import { breathe } from './lighting.js';
 import {
@@ -15,6 +16,7 @@ import {
 } from './state.js';
 
 const meshes = new Map(); // entityId → mesh thân (vũ khí là mesh con)
+const corpses = new Map(); // entityId → mesh của đơn vị đã bị gỡ khỏi state nhưng còn diễn nốt khung chết (M6 đợt 6D)
 let unitScene = null; // để tạo mesh cho đơn vị xuất hiện lúc đang chơi
 let fenceMask = 0; // bit các cửa đang bị Hàng Rào bịt — tính lại đầu mỗi frame từ state (không lưu)
 const pendingSummons = []; // bọ Boss gọi trong frame — thêm vào state sau vòng lặp thực thể
@@ -35,6 +37,9 @@ function addUnitMesh(scene, e) {
   const body = createSpriteMesh(def.sprite);
   body.userData.entityId = e.id;
   body.userData.baseScale = def.scale ?? 1;
+  // Khung hình (M6 đợt 6D): texture dùng chung theo sprite, đồng hồ diễn hoạt riêng từng mesh (không vào state)
+  body.userData.frames = getFrames(def.sprite, def.swing);
+  body.userData.anim = { walked: 0, attackT: null, deathT: e.status === 'DEAD' ? Infinity : null, faintT: null, lastX: e.x, lastZ: e.z, lastStatus: e.status, winding: false };
   const tint = ZONE_MONSTERS[e.level]?.tint ?? def.tint; // quái vùng sâu đổi màu theo vùng
   if (tint) body.material.color.setHex(tint);
   if (def.weapon) {
@@ -65,8 +70,11 @@ function syncUnitLifecycle(state) {
   }
   for (const [id, mesh] of meshes) {
     if (alive.has(id)) continue;
-    releaseSpriteMesh(mesh);
     meshes.delete(id);
+    // Vừa chết rồi bị gỡ (bọ triệu hồi, quái raid): diễn nốt khung chết + tan rồi mới gỡ mesh. Rút lui / tải save: gỡ ngay.
+    const a = mesh.userData.anim;
+    if (a && a.lastStatus === 'DEAD' && a.deathT !== Infinity && mesh.visible) corpses.set(id, mesh);
+    else releaseSpriteMesh(mesh);
   }
 }
 
@@ -1218,6 +1226,7 @@ function readAnimationEvents(state) {
       const d = dist(source, target) || 1;
       const reach = ev.style === 'melee' ? FX.lungeDistance : FX.castLungeDistance;
       mesh.userData.lunge = { t: 0, dx: ((target.x - source.x) / d) * reach, dz: ((target.z - source.z) / d) * reach };
+      if (mesh.userData.anim) mesh.userData.anim.attackT = 0;
     } else if (ev.type === 'damage') {
       const mesh = meshes.get(ev.targetId);
       const source = findEntity(state, ev.sourceId);
@@ -1263,28 +1272,104 @@ function updateCarryIcon(mesh, e) {
   for (const [r, icon] of Object.entries(ud.icons)) icon.visible = r === res;
 }
 
+// Đồng hồ diễn hoạt của mesh (M6 đợt 6D): quãng đã đi, đánh, chết, ngất, gồng chiêu Boss — chỉ ở userData.
+function advanceAnim(state, e, a, gameDt) {
+  if (e.moving) a.walked += Math.hypot(e.x - a.lastX, e.z - a.lastZ);
+  a.lastX = e.x;
+  a.lastZ = e.z;
+  if (a.attackT != null) a.attackT += gameDt;
+  if (e.status === 'DEAD') {
+    if (a.lastStatus !== 'DEAD' && a.deathT == null) a.deathT = 0;
+    else if (a.deathT == null) a.deathT = Infinity; // đã chết từ trước (tải save): không diễn lại
+    else a.deathT += gameDt;
+  } else {
+    a.deathT = null;
+  }
+  if (e.status === 'FAINTED') a.faintT = a.faintT == null ? 0 : a.faintT + gameDt;
+  else a.faintT = null;
+  const winding = kindOf(e) === 'monster' && bossWindingUp(e);
+  if (a.winding && !winding) a.attackT = ANIM.attack[0]; // hết gồng → vào thẳng khung ra đòn (đập đất / quét tia)
+  a.winding = winding;
+  a.lastStatus = e.status;
+  return winding;
+}
+
+const GRIP_PX = { x: 24.5 - 16, y: 32 - 21.5 }; // nắm tay trên sprite vũ khí 32×32, tính từ chân giữa (px)
+
+// Áp khung lên mesh: đổi material.map, đặt vũ khí con theo nắm tay (xoay quanh nắm tay), mức tan Bayer.
+function applyFrame(mesh, f) {
+  const ud = mesh.userData;
+  const tex = ud.frames?.[f.set]?.[f.index] ?? ud.frames?.idle?.[0];
+  if (tex && mesh.material.map !== tex) mesh.material.map = tex;
+  mesh.material.userData.dissolve.value = f.dissolve;
+  mesh.castShadow = f.dissolve === 0; // đang tan thì bóng không theo được lốm đốm → tắt bóng
+  if (ud.weapon === undefined) ud.weapon = mesh.children.find((c) => c.userData.role === 'weapon') ?? null;
+  const weapon = ud.weapon;
+  if (!weapon) return;
+  weapon.visible = !f.hideWeapon;
+  const { dx, dy, rot } = f.grip;
+  const c = Math.cos(rot);
+  const sn = Math.sin(rot);
+  const bx = (GRIP_PX.x + dx) / PIXELS_PER_METER;
+  const by = (GRIP_PX.y - dy) / PIXELS_PER_METER;
+  const gx = GRIP_PX.x / PIXELS_PER_METER;
+  const gy = GRIP_PX.y / PIXELS_PER_METER;
+  weapon.position.x = bx - (gx * c - gy * sn);
+  weapon.position.y = by - (gx * sn + gy * c);
+  weapon.rotation.z = rot;
+}
+
+// Đơn vị đã bị gỡ khỏi state diễn nốt khung chết rồi tan, xong mới gỡ mesh.
+function updateCorpses(state, gameDt) {
+  for (const [id, mesh] of corpses) {
+    const a = mesh.userData.anim;
+    a.deathT += gameDt;
+    const f = pickFrame({ id, status: 'DEAD' }, a, state.time);
+    if (f.done) {
+      releaseSpriteMesh(mesh);
+      corpses.delete(id);
+      continue;
+    }
+    mesh.position.y = 0;
+    mesh.rotation.z = 0;
+    applyFrame(mesh, f);
+  }
+}
+
 // gameDt: lao người/đẩy lùi đứng yên khi hit-stop. realDt: chớp trắng vẫn chạy trong hit-stop.
 export function syncUnitMeshes(state, gameDt = 0, realDt = 0) {
   syncUnitLifecycle(state);
   readAnimationEvents(state);
+  updateCorpses(state, gameDt);
   const light = dayLight(clockTime(state));
   const weaponGlow = { mul: 1 + (light.glow - 1) * NIGHT_LIGHTS.weaponGlowShare, night: light.night };
   for (const e of [state.chief, ...state.entities]) {
     const mesh = meshes.get(e.id);
     if (!mesh) continue;
+    const ud = mesh.userData;
+    const def = ENTITIES[e.type];
     const alive = e.status !== 'DEAD';
+    const winding = advanceAnim(state, e, ud.anim, gameDt);
+    const ctx = { swing: def.swing, windingUp: winding, hasWork: !!ud.frames?.carry };
+    if (ctx.hasWork && e.phase === 'GATHER') ctx.resource = findEntity(state, e.nodeId)?.resource;
+    const f = pickFrame(e, ud.anim, state.time, ctx);
     // Quái ngủ đông hoặc bị sương che thì ẩn (không chọn được, không đổ bóng lộ vị trí)
     const hidden = kindOf(e) === 'monster' && (e.asleep || isFogged(state, e.x, e.z));
-    mesh.visible = alive && !hidden;
+    mesh.visible = !hidden && (alive || (ud.anim.deathT !== Infinity && !f.done));
     if (!alive) {
-      mesh.userData.lunge = mesh.userData.knock = null;
-      mesh.userData.flash = 0;
+      ud.lunge = ud.knock = null;
+      ud.flash = 0;
+      if (mesh.visible) {
+        mesh.position.set(e.x, 0, e.z);
+        mesh.rotation.z = 0;
+        mesh.scale.set(e.facing * ud.baseScale, ud.baseScale, ud.baseScale);
+        applyEmissive(state, mesh, e, false, weaponGlow);
+        applyFrame(mesh, f);
+      }
       continue;
     }
-    const ud = mesh.userData;
     const base = ud.baseScale;
     const phase = state.time * SPRITE.bobSpeed;
-    const fainted = e.status === 'FAINTED';
 
     let ox = 0;
     let oz = 0;
@@ -1307,10 +1392,12 @@ export function syncUnitMeshes(state, gameDt = 0, realDt = 0) {
     const flashing = (ud.flash ?? 0) > 0;
     ud.flash = Math.max(0, (ud.flash ?? 0) - realDt);
     applyEmissive(state, mesh, e, flashing, weaponGlow);
+    applyFrame(mesh, f);
     if (kindOf(e) === 'villager') updateCarryIcon(mesh, e);
 
+    // Nhún / nghiêng khi đi chồng lên khung đi; ngất thì khung nằm thay cho xoay nghiêng cả sprite
     mesh.position.set(e.x + ox, e.moving ? Math.abs(Math.sin(phase)) * SPRITE.bobHeight : 0, e.z + oz);
-    mesh.rotation.z = fainted ? e.facing * SPRITE.faintTilt : e.moving ? Math.sin(phase) * SPRITE.tiltAngle : 0;
+    mesh.rotation.z = e.moving && e.status !== 'FAINTED' ? Math.sin(phase) * SPRITE.tiltAngle : 0;
     const sx = 1 + (FX.stretch.x - 1) * stretch;
     const sy = 1 + (FX.stretch.y - 1) * stretch;
     mesh.scale.set(e.facing * base * sx, base * sy, base);
