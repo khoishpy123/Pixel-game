@@ -438,9 +438,10 @@ function updateWorkSounds(state, dt) {
     workTimers.chief = 0; // nhát đầu vang ngay khi bắt đầu kênh
   }
 
-  workTimers.villagers -= dt;
-  if (workTimers.villagers > 0) return;
-  workTimers.villagers = AUDIO.gatherTapSeconds;
+  // Nhịp theo state.time (không đếm riêng) để tiếng chặt / đào trùng khung ra đòn của dân (anim.js › workIndex)
+  const tick = Math.floor(state.time / AUDIO.gatherTapSeconds);
+  if (tick === workTimers.villagers) return;
+  workTimers.villagers = tick;
   let nearest = null;
   let best = AUDIO.gatherHearRange;
   for (const v of state.entities) {

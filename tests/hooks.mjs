@@ -7,6 +7,7 @@ const SPRITES_STUB = `
 const fail = (name) => () => { throw new Error('test: mô phỏng không được gọi ' + name + ' (mesh)'); };
 export const createSpriteMesh = fail('createSpriteMesh');
 export const releaseSpriteMesh = fail('releaseSpriteMesh');
+export const getFrames = fail('getFrames');
 `;
 
 registerHooks({

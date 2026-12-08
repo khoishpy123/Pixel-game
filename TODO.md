@@ -106,18 +106,19 @@
 - [x] Đo: làng yên tĩnh `45` draw call (main sau 6B `43`), cảnh thử tải frame JS không đổi rõ so với main (nằm trong nhiễu đo) — `docs/balance.md` › Hiệu năng.
 
 ### Đợt 6D — Chuyển động nhân vật
-- [ ] **Module thuần mới `src/anim.js`** (chỉ import `config.js`): từ thực thể + thời gian trả về **khung hình đang dùng** (đi / đánh / chết / đứng), độ nhún, nghiêng và vị trí nắm tay của khung đó. `combat.js` chỉ áp lên mesh (đổi `material.map`, đặt vũ khí con) → test được bằng Node, không cần trình duyệt.
-- [ ] **Bộ khung hình vẽ bằng code (người dùng chốt 2026-12-08: đủ khung đi, đánh, chết):** `humanoid()` nhận tham số tư thế (chân, tay, thân) để sinh khung cho cả 6 người (Trưởng làng, 4 binh chủng, dân làng) từ cùng một hàm, không vẽ tay từng khung. Giữ nguyên khung `32×32` và luật vẽ CLAUDE.md mục 3.6.
-  - **Đi:** 4 khung (bước trái, chụm, bước phải, chụm), đổi khung theo quãng đường đi (không theo thời gian) để chân không trượt.
-  - **Đánh:** 3 khung (gồng, ra đòn, thu về) cho từng kiểu: Kiếm sĩ chém, Vệ Binh đâm khiên, Cung thủ kéo dây, Pháp sư / Trưởng làng giơ gậy. Lao người + kéo giãn sẵn có giữ nguyên, khớp vào khung ra đòn.
-  - **Chết:** 3 khung (khuỵu, ngã, nằm) rồi tan theo lốm đốm Bayer (`~0.6 s`) mới ẩn. Trưởng làng ngất dùng khung nằm thay cho xoay nghiêng hiện nay.
-  - **Vũ khí con bám tay:** mỗi khung khai báo tọa độ nắm tay; sprite vũ khí dời / xoay theo đó, vẫn là sprite con riêng giữ màu phát sáng theo bậc.
-  - Chỉ là diễn hoạt: thời gian khung nằm trong `userData` của mesh, không vào `state`; thực thể bị gỡ khỏi `state` (bọ triệu hồi) vẫn diễn nốt khung chết rồi mới `releaseSpriteMesh`.
-- [ ] **Quái có khung riêng:** Bọ Rêu / Bọ Chúa 4 khung bò + 2 khung cắn + 3 khung chết; Golem 4 khung bước nặng + 3 khung đập đất (khớp vòng đỏ cảnh báo) + 3 khung đổ; Cổ Thụ 2 khung lắc tán + khung quét tia + khung triệu hồi + 3 khung đổ.
-- [ ] **Dân làng làm việc:** 3 khung vung dụng cụ (rìu / cuốc / hái nấm theo loại điểm khai thác) khi `phase === 'GATHER'`, đúng nhịp tiếng chặt / đào ở `audio.js`; khuân đồ dùng khung đi riêng (ôm đồ, bước chậm).
-- [ ] **Đứng thở:** 2 khung đứng (ngực nhô 1 pixel), nhịp chậm, lệch pha theo id để đàn lính không thở đồng loạt.
-- [ ] Ảnh xem trước tất cả khung (bảng sprite) để duyệt trước khi gắn vào game.
-- [ ] Test `anim.js`: khung đi đổi theo quãng đường, đánh xong về khung đứng, chết hết khung đúng thời gian rồi ẩn, pha lệch theo id, mọi loại có đủ khung khai báo (`tests/config.test.mjs`).
+- [x] **Module thuần mới `src/anim.js`** (chỉ import `config.js`): `pickFrame(e, anim, time, ctx)` trả về bộ khung + số khung đang dùng, vị trí / góc nắm tay (`gripOf`), mức tan Bayer và cờ ẩn vũ khí. Ưu tiên: chết > ngất > gồng chiêu Boss > đánh > làm việc > đi / khuân > đứng. Đồng hồ (`walked`, `attackT`, `deathT`, `faintT`) nằm ở `mesh.userData.anim`, không vào `state`. `combat.js` chỉ áp lên mesh (đổi `material.map`, đặt vũ khí con, đặt `uDissolve`).
+- [x] **Bộ khung hình vẽ bằng code (người dùng chốt 2026-12-08: đủ khung đi, đánh, chết):** `humanoid()` đọc tư thế (`POSE`: chân trái / phải, tay trái, nắm tay, ôm đồ, dụng cụ) để sinh khung cho cả 6 người từ cùng một hàm; tư thế gốc ra đúng sprite cũ từng pixel. Khung chết sinh bằng phép biến đổi pixel (dời vùng, xoay quanh tâm rồi kéo chạm đất, lật dọc, vỡ vụn). `getFrames(name, swing)` nướng 1 lần (~50 ms cho cả 9 bộ, headless swiftshader), texture dùng chung.
+  - **Đi:** 4 khung (bước trái, nhô, bước phải, nhô), đổi khung mỗi `ANIM.strideMeters` quãng đường đi → chân không trượt.
+  - **Đánh:** 3 khung (gồng, ra đòn, thu) theo `ANIM.attack` giây, kiểu ra đòn khai báo bằng trường `swing` trong `ENTITIES`: Kiếm sĩ `slash`, Vệ Binh `thrust`, Cung thủ `draw` (cung đứng yên, tay kéo dây), Pháp sư / Trưởng làng `raise`. Lao người + kéo giãn sẵn có vẫn chồng lên.
+  - **Chết:** 3 khung (khuỵu, ngã, nằm) rồi tan lốm đốm Bayer `ANIM.death.dissolveSeconds` (uniform `uDissolve` trong shader sprite chung, không thêm chương trình shader); lúc tan tắt bóng. Trưởng làng ngất dùng khung khuỵu → nằm, không tan, bỏ xoay nghiêng cũ (`SPRITE.faintTilt` đã xóa).
+  - **Vũ khí con bám tay:** mỗi kiểu ra đòn khai báo nắm tay + góc xoay từng khung trong `ANIM.swings`; vũ khí xoay quanh điểm cầm, vẫn là sprite con riêng giữ màu phát sáng theo bậc; ẩn khi chết / ngất / dân làng làm việc.
+  - Thực thể bị gỡ khỏi `state` (quái chết, bọ triệu hồi) chuyển mesh sang danh sách xác (`corpses` trong `combat.js`), diễn nốt khung chết rồi mới `releaseSpriteMesh`.
+- [x] **Quái có khung riêng** (khai báo `frames: { kind: 'beast', legRow, lift, attack, death }` trong `sprites.js`): Bọ Rêu / Bọ Chúa / bọ triệu hồi 4 khung bò + 3 khung cắn (đầu lùi rồi lao) + chết lật ngửa; Golem 4 khung bước nặng + 3 khung đập (thân nhấc lên rồi giáng) + chết vỡ vụn; Cổ Thụ 4 khung (tán lắc) + 3 khung quất tán + chết đổ nghiêng. Gồng chiêu Boss (đập đất, quét tia, triệu hồi) giữ khung gồng suốt lúc vòng đỏ / quạt tím cảnh báo, hết gồng vào thẳng khung ra đòn. Không vẽ khung riêng cho tia quét / triệu hồi (dùng chung khung đánh).
+- [x] **Dân làng làm việc:** 3 khung vung rìu / cuốc / hái theo loại điểm khai thác (`ANIM.workTool`), nhịp `AUDIO.gatherTapSeconds` và ra đòn ở đầu nhịp — tiếng chặt / đào ở `fx.js` giờ cũng tính theo cùng nhịp `state.time` nên khớp hình; khuân đồ dùng 4 khung ôm đồ, bước ngắn hơn (`ANIM.carryStrideMeters`).
+- [x] **Đứng thở:** 2 khung (đầu + vai hạ 1 pixel), chu kỳ `ANIM.breatheSeconds`, lệch pha theo id.
+- [x] Bảng xem trước tất cả khung để duyệt.
+- [x] Test `tests/anim.test.mjs` (8 test): khung đi theo quãng đường, đánh xong về khung đứng, chết đủ khung rồi tan đúng thời gian, ngất không tan, thở lệch pha theo id, dân làng đúng dụng cụ + nhịp, nắm tay từng kiểu ra đòn, mọi đơn vị cầm vũ khí có `swing` hợp lệ.
+- [x] Đo: draw call và số chương trình shader không đổi so với main; frame JS làng yên `+~0.1 ms`, cảnh thử tải raid `+~0.4–0.5 ms` (xác chết còn hiện thêm ~1.2 s) — sát ngân sách `+0.5 ms` (`docs/balance.md` › Hiệu năng).
 
 ### Đợt 6E — Hiệu năng, cài đặt & phát hành 1.1.0
 - [ ] **Cài đặt Đồ họa: Đầy đủ / Nhẹ** trong menu tạm dừng (lưu như chế độ âm thanh, ngoài vòng lặp): bản Nhẹ tắt đèn dùng chung, bụi cỏ, sương sát đất, dải sương trên cao, hạt không khí — cho máy yếu (vd. Intel UHD 620).
