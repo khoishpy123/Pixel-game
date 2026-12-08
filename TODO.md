@@ -68,3 +68,58 @@
 - [x] Kiểm thử hiệu năng cuối (Stress test 10 lính + 40 quái trong đợt Fog Raid cao cấp), tinh chỉnh Zone Culling và Object Pool để khóa ổn định 60 FPS. *(Cảnh thử tải `?saveDb=tên&stress=raid|challenge` — `src/stress.js`, `STRESS` trong config. Frame JS `~4.5–5 ms` ở `40–50` quái; điểm nóng là vẽ lại texture pixelfx → thêm ngân sách vẽ mỗi frame + ghép lốm đốm bỏ qua điểm trống, p95 `~9.0 → ~7.6 ms`. Zone Culling / Object Pool không cần đổi. GPU thật ở cảnh này chưa đo: `185–245` draw call — `docs/balance.md` › Hiệu năng.)*
 - [x] Đóng gói và triển khai bản chơi chính thức lên GitHub Pages. *(https://khoishpy123.github.io/Pixel-game/ — tự triển khai mỗi lần đẩy lên `main`. Phiên bản `1.0.0` (`GAME_VERSION`, hiện ở màn hình chính), `README.md`, `CHANGELOG.md`, favicon + mô tả trang; sửa bản web màn hình đen bằng `.nojekyll` (PR #10).)*
 - **Xong khi:** người chơi mới mở link GitHub Pages, tạo save, chơi hết vòng lặp khám phá → xây → thủ thành, export save rồi import lại trên máy khác được.
+
+## Milestone 6: Ánh Sáng, Không Khí & Chuyển Động (bản 1.1)
+> Chỉ đổi phần nhìn: không đổi luật chơi, không đổi cấu trúc `state` → **không tăng `SAVE_VERSION`**. Mọi thứ đọc từ `state` có sẵn (thời gian khung hình, đèn dùng chung chỉ nằm ở mesh / module hiển thị), số liệu nằm trong `config.js`, vẫn giữ luật CLAUDE.md mục 3 (sắc nét, `alphaTest`, không mờ alpha — mọi vùng chuyển tiếp dùng lốm đốm Bayer 4×4).
+>
+> **Ngân sách hiệu năng (kiểm ở cuối mỗi đợt, không đợi cuối milestone):**
+> - Draw call: làng yên tĩnh `37 → ≤ 50`; cảnh thử tải `?stress=raid` tăng **≤ 15** so với hiện tại (`185–245`).
+> - Frame JS ở cảnh thử tải: trung bình tăng **≤ 0.5 ms** (`~4.5–5 → ≤ 5.5 ms`); làng yên tĩnh `≤ 1.5 ms`.
+> - **Không biên dịch shader lúc đang chơi:** `renderer.info.programs` sau 1 phút chơi bằng lúc vừa dựng thế giới.
+> - **Đèn thật tối đa 4 `PointLight`** (Đài + 3 đèn dùng chung), không đổ bóng, tạo một lần, chỉ đổi vị trí / `intensity`.
+> - Texture thêm vẽ một lần lúc mở game (khoảng 90 khung mới, khung 32×32 rất nhẹ), tổng thời gian vẽ sprite `~60 → ≤ 200 ms`; đổi khung chỉ đổi `material.map` (cùng chương trình shader, không biên dịch lại).
+
+### Đợt 6A — Ánh sáng ban đêm
+- [x] **Nguồn sáng khai báo bằng trường `light` trong `ENTITIES`** (màu, bán kính, độ nhấp nháy, điều kiện `requires`, màu theo bậc `tierColor`): Đài, Trụ Ánh Sáng đang sáng, Lò Rèn, Chòi Canh (màu theo lõi), Nhà, Kho, Trại Huấn Luyện. Hàm thuần `lightSources(state, lamp)` trong module mới `src/lighting.js` (chỉ import `config.js`) gom danh sách — không rẽ nhánh theo tên loại (`tests/lighting.test.mjs` canh). *(Chỉ sáng ban đêm, theo `nightFactor`.)*
+- [x] **Vũng sáng hắt lên mặt đất:** mỗi nguồn 1 thể hiện của một `InstancedMesh` nằm phẳng sát mặt cỏ (tối đa `NIGHT_LIGHTS.poolMax`, gần Trưởng làng nhất), shader tô **3 bậc màu cứng**, mép mỗi bậc ghép lốm đốm Bayer theo ô điểm ảnh mặt cỏ, hòa màu kiểu "screen" (chỉ sáng lên, chồng nhiều vũng không cháy trắng). 1 draw call cho mọi vũng. *(Bản đầu viết vòng lặp trong shader mặt cỏ: frame JS cảnh thử tải `+1.5 ms` vì cả màn hình chạy vòng lặp → đổi sang thể hiện, chỉ tô điểm ảnh trong vũng.)* Đèn điểm không chiếu lên mặt cỏ nữa (bỏ khối đèn điểm khỏi shader mặt cỏ) để mặt đất không có vùng sáng gradient mượt.
+- [x] **Đèn dùng chung cho sprite:** 3 `PointLight` cố định gán cho 3 nguồn sáng gần Trưởng làng nhất (trừ Đài đã có đèn riêng), nguồn bị thay thì tắt dần rồi mới nhường chỗ, nguồn mới sáng dần (`updateSharedSlots`, `NIGHT_LIGHTS.shared.fadeSeconds`) — không chớp.
+- [x] **Đèn lồng tự treo trên công trình:** Nhà, Kho, Trại Huấn Luyện, Chòi Canh có đèn lồng (khung sắt + lớp kính phát sáng có quầng lốm đốm), Lò Rèn có lớp lửa phát sáng chồng khít miệng lò; khai báo bằng trường `glows` (vị trí pixel trên sprite cha). Mỗi sprite đèn gộp mọi công trình vào 1 `InstancedMesh` (lớp phát sáng `MeshBasicMaterial` + `instanceColor`), nên cả làng chỉ thêm 3 draw call. Tối thì sáng + nhấp nháy theo bậc (cùng nhịp với vũng sáng của nguồn đó), ngày thì kính tối lại (lửa lò vẫn cháy). Không phải xây, không tốn tài nguyên.
+- [x] **Tinh thể "thở" ban đêm:** Trụ Ánh Sáng, lõi Chòi Canh, vũ khí bậc 2–4 sáng lên tối xuống chậm theo 3 bậc, lệch pha theo id; ban ngày đứng yên. Vũ khí ban đêm sáng hơn (`NIGHT_LIGHTS.weaponGlowShare`).
+- [x] Test (`tests/lighting.test.mjs`): ban ngày không có nguồn, trụ `OFF` không sáng, độ sáng tỉ lệ theo đêm, nhấp nháy / thở nằm trong biên độ, màu chòi theo lõi, chọn nguồn gần nhất, đèn dùng chung chuyển mượt, khai báo `light` / `glows` hợp lệ.
+- *Số đo (Chromium headless, `docs/balance.md` › Hiệu năng):* cảnh thử tải `?stress=raid` frame JS `5.14 ms` (main `4.87–5.15`), draw call trung bình `197` (main `195`); làng yên tĩnh `41` draw call (main `37`). Shader biên dịch lúc dựng thế giới `7 → 9`, không thêm khi chơi.
+
+### Đợt 6B — Không khí & màu từng vùng
+- [x] **Màu theo vùng (color grading nhẹ):** bảng `ZONE_ATMOSPHERE.zones` (nhân màu trời / nắng / đèn bán cầu, hệ số tầm `scene.fog`): Vùng 0 giữ nguyên màu cũ, Vùng 1 lục ấm, Vùng 2 nâu cam, Vùng 3 tím lạnh. Hàm thuần `zoneWeights()` / `zoneGrade()` trong module mới `src/atmosphere.js`, trộn mượt trong `blendMeters` quanh ranh giới, chồng lên màu ngày – đêm.
+- [x] **Mặt đất đổi chất theo vùng:** 1 atlas 4 ô (`createGroundAtlas`, Vùng 0 dùng đúng bảng màu và chuỗi ngẫu nhiên cũ nên cây không đổi chỗ), shader mặt cỏ chọn ô theo bán kính, ranh giới ghép lốm đốm Bayer trong `groundBlendMeters`; trong Vùng 0 bỏ qua nhánh trộn. Vẫn 1 mesh mặt đất.
+- [x] **Sương chuyển động:** lớp sương chính trôi theo gió (`wind()` cộng dồn quãng trôi ở `world.js`, không giật khi gió đổi), thêm lớp dải sương tím ở độ cao `FOG.wispHeight` (thị sai, nhanh hơn) và mép sương "thở" ra vào `FOG.breatheMeters`. Vẫn 1 mặt phẳng, vẫn `discard` theo Bayer, `isFogged()` không đổi.
+- [x] **Sương sát đất lúc rạng sáng / ban đêm:** mặt phẳng thấp (`groundMist.height`) vệt dài theo hướng gió, lốm đốm Bayer, mức sương từ `groundMistLevel(time)`. Hết sương thì **thu nhỏ mesh** thay vì `visible = false`, để shader đã biên dịch từ lúc dựng thế giới. +1 draw call.
+- [x] **Hạt không khí theo vùng + khói, tàn lửa** (module hiển thị mới `src/ambient.js`, 1 `InstancedBufferGeometry`, chuyển động tính trong vertex shader nên JS gần như không tốn): lá rơi Vùng 1, bụi đá Vùng 2, bào tử tím Vùng 3 (sáng lên ban đêm); khói ống khói nhà lúc chiều tối (trường `smoke` trong `ENTITIES`), khói Lò Rèn luôn có (`smoke.always`), tàn lửa Lò Rèn (`embers`). +1 draw call.
+- [x] Test (`tests/atmosphere.test.mjs`): Vùng 0 ra đúng màu gốc, trộn màu liền mạch qua ranh giới, mức sương sát đất, gió.
+- [x] Đo: JS phía CPU +~0.2 ms (đo ở khung nhỏ 320×180), +6 draw call cảnh yên, +13 cảnh thử tải so với `main` (gồm cả 6A). Ở 1280×720 swiftshader chậm thêm ~1 ms vì tô điểm ảnh bằng CPU (sương sát đất, dải sương, mặt đất 4 vùng) — trên GPU thật phần này rẻ hơn nhiều; nút chất lượng "Nhẹ" ở 6E sẽ tắt sương sát đất / dải sương / hạt (`docs/balance.md` › Hiệu năng).
+
+### Đợt 6C — Chuyển động môi trường
+- [ ] **Gió chung:** một hàm `wind(t)` (hướng + cơn gió mạnh dần rồi lặng) dùng chung cho cây, cỏ, sương sát đất, lá rơi — mọi thứ lắc cùng nhịp.
+- [ ] **Cây đung đưa:** shader của `InstancedMesh` cây (`onBeforeCompile`) xô ngọn theo gió, lệch pha theo vị trí, **độ lệch làm tròn theo bước 1 pixel** (`1 / PIXELS_PER_METER`) để không vỡ nét. Gốc cây đứng yên. Vẫn 1 draw call, không cập nhật ma trận mỗi frame.
+- [ ] **Bụi cỏ đung đưa:** vài trăm bụi cỏ / hoa nhỏ vẽ bằng code (`InstancedMesh`, không đổ bóng) rải ở vùng đã quang sương, lắc như cây; bị giẫm lên thì rạp xuống một lúc (đọc vị trí đơn vị gần Trưởng làng). +1–2 draw call.
+- [ ] **Công trình sống động:** cờ trên Trại Huấn Luyện bay, ống khói nhà, tinh thể Trụ Ánh Sáng bay lơ lửng nhẹ (nhích 1 pixel), bánh xe nước / búa lò rèn (nếu vẽ được trong khung sprite cũ — giữ kích thước khung).
+
+### Đợt 6D — Chuyển động nhân vật
+- [ ] **Module thuần mới `src/anim.js`** (chỉ import `config.js`): từ thực thể + thời gian trả về **khung hình đang dùng** (đi / đánh / chết / đứng), độ nhún, nghiêng và vị trí nắm tay của khung đó. `combat.js` chỉ áp lên mesh (đổi `material.map`, đặt vũ khí con) → test được bằng Node, không cần trình duyệt.
+- [ ] **Bộ khung hình vẽ bằng code (người dùng chốt 2026-12-08: đủ khung đi, đánh, chết):** `humanoid()` nhận tham số tư thế (chân, tay, thân) để sinh khung cho cả 6 người (Trưởng làng, 4 binh chủng, dân làng) từ cùng một hàm, không vẽ tay từng khung. Giữ nguyên khung `32×32` và luật vẽ CLAUDE.md mục 3.6.
+  - **Đi:** 4 khung (bước trái, chụm, bước phải, chụm), đổi khung theo quãng đường đi (không theo thời gian) để chân không trượt.
+  - **Đánh:** 3 khung (gồng, ra đòn, thu về) cho từng kiểu: Kiếm sĩ chém, Vệ Binh đâm khiên, Cung thủ kéo dây, Pháp sư / Trưởng làng giơ gậy. Lao người + kéo giãn sẵn có giữ nguyên, khớp vào khung ra đòn.
+  - **Chết:** 3 khung (khuỵu, ngã, nằm) rồi tan theo lốm đốm Bayer (`~0.6 s`) mới ẩn. Trưởng làng ngất dùng khung nằm thay cho xoay nghiêng hiện nay.
+  - **Vũ khí con bám tay:** mỗi khung khai báo tọa độ nắm tay; sprite vũ khí dời / xoay theo đó, vẫn là sprite con riêng giữ màu phát sáng theo bậc.
+  - Chỉ là diễn hoạt: thời gian khung nằm trong `userData` của mesh, không vào `state`; thực thể bị gỡ khỏi `state` (bọ triệu hồi) vẫn diễn nốt khung chết rồi mới `releaseSpriteMesh`.
+- [ ] **Quái có khung riêng:** Bọ Rêu / Bọ Chúa 4 khung bò + 2 khung cắn + 3 khung chết; Golem 4 khung bước nặng + 3 khung đập đất (khớp vòng đỏ cảnh báo) + 3 khung đổ; Cổ Thụ 2 khung lắc tán + khung quét tia + khung triệu hồi + 3 khung đổ.
+- [ ] **Dân làng làm việc:** 3 khung vung dụng cụ (rìu / cuốc / hái nấm theo loại điểm khai thác) khi `phase === 'GATHER'`, đúng nhịp tiếng chặt / đào ở `audio.js`; khuân đồ dùng khung đi riêng (ôm đồ, bước chậm).
+- [ ] **Đứng thở:** 2 khung đứng (ngực nhô 1 pixel), nhịp chậm, lệch pha theo id để đàn lính không thở đồng loạt.
+- [ ] Ảnh xem trước tất cả khung (bảng sprite) để duyệt trước khi gắn vào game.
+- [ ] Test `anim.js`: khung đi đổi theo quãng đường, đánh xong về khung đứng, chết hết khung đúng thời gian rồi ẩn, pha lệch theo id, mọi loại có đủ khung khai báo (`tests/config.test.mjs`).
+
+### Đợt 6E — Hiệu năng, cài đặt & phát hành 1.1.0
+- [ ] **Cài đặt Đồ họa: Đầy đủ / Nhẹ** trong menu tạm dừng (lưu như chế độ âm thanh, ngoài vòng lặp): bản Nhẹ tắt đèn dùng chung, bụi cỏ, sương sát đất, dải sương trên cao, hạt không khí — cho máy yếu (vd. Intel UHD 620).
+- [ ] Đo lại cảnh thử tải + làng yên tĩnh ở cả 2 mức, ghi vào `docs/balance.md` › Hiệu năng; so với ngân sách ở đầu milestone.
+- [ ] Ảnh trước / sau (ngày, hoàng hôn, đêm, 4 vùng) đính kèm PR.
+- [ ] `GAME_VERSION` `1.1.0`, `CHANGELOG.md`, `README.md` (ảnh mới).
+- **Xong khi:** đêm xuống thấy làng sáng đèn lồng, vũng sáng quanh Đài / trụ / lò rèn hắt lên đất và lên lính; đi từ Thung Lũng ra Lõi Rừng thấy màu trời, mặt đất, sương đổi dần; cây cỏ đung đưa cùng gió; lính bước có khung chân, vung đúng kiểu vũ khí, chết thì ngã rồi tan; dân làng vung rìu / cuốc khi làm việc — và cảnh thử tải vẫn nằm trong ngân sách ở trên.

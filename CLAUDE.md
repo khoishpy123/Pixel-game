@@ -42,6 +42,10 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
     ├── terrain.js      # Vành đá quanh Vùng 0 + 4 cửa ngõ: va chạm lưới, chỉ đường đi vòng qua cửa (hàm thuần)
     ├── raid.js         # Áp Lực Sương, báo động, xuất quái Fog Raid, thắng (Rương Sương Mù) / Soft-Fail, Thách Thức Sương Đêm
     ├── daynight.js     # Chu kỳ Ngày – Đêm: giờ trong ngày, mốc ánh sáng, hệ số ban đêm (hàm thuần từ state.time)
+    ├── lighting.js     # (M6) Nguồn sáng từ trường `light` của ENTITIES, chọn đèn dùng chung, vũng sáng mặt đất (hàm thuần)
+    ├── atmosphere.js   # (M6) Màu theo vùng, mức sương sát đất, gió (hàm thuần từ vị trí + state.time)
+    ├── ambient.js      # (M6) Hiển thị không khí: sương sát đất, hạt theo vùng, khói, tàn lửa (chỉ world.js gọi)
+    ├── anim.js         # (M6, đợt 6D) Chọn khung hình đi / đánh / chết / đứng + nhún, nắm tay theo thực thể (hàm thuần)
     ├── world.js        # Mặt đất 3D, vùng sương mù, chu kỳ ngày/đêm, đặt công trình
     ├── combat.js       # Điều khiển Trưởng làng, AI đội hình bám đuôi, AI quái, Fog Raid
     ├── economy.js      # Tài nguyên, phân công dân làng, công thức Lò Rèn, Trại Huấn Luyện
@@ -61,6 +65,8 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 - `terrain.js` chỉ import `config.js`, gồm hàm thuần (không mesh, không state): ô đá, va chạm (`slideMove`, `pushOutOfRock`) và chỉ đường qua cửa (`stepToward`). **Mọi bước đi của đơn vị** đi qua `stepToward()` (`moveToward` ở `combat.js`, `walkTo` ở `economy.js`); Trưởng làng đi WASD dùng `slideMove()`. `world.js` đọc `rockCells()` để vẽ đá.
   - Chi tiết mặt nạ cửa bịt (Hàng Rào): `docs/architecture.md` › Va chạm & chỉ đường (`terrain.js`).
 - `daynight.js` chỉ import `config.js`, gồm hàm thuần tính từ `state.time` (không lưu trạng thái riêng); `world.js` đọc để chỉnh ánh sáng, `raid.js` / `combat.js` đọc hệ số ban đêm.
+- `lighting.js` (M6) chỉ import `config.js`: hàm thuần đọc `state` → danh sách nguồn sáng, không mesh, không giữ trạng thái; `world.js` đưa kết quả vào vũng sáng mặt đất, đèn lồng và đèn dùng chung. `anim.js` (M6) cũng thuần, chỉ import `config.js`; `combat.js` áp kết quả lên mesh. Thời gian khung hình / đèn đang chuyển nằm ở mesh hoặc module hiển thị, **không vào `state`**.
+- `atmosphere.js` (M6) chỉ import `config.js` và `daynight.js`, hàm thuần (màu theo vùng `zoneGrade`, `groundMistLevel`, `wind`). `ambient.js` là module hiển thị (giữ mesh sương sát đất và hạt), chỉ `world.js` gọi; nguồn khói / tàn lửa khai báo bằng trường `smoke` / `embers` trong `ENTITIES`, không rẽ nhánh theo tên loại.
 - `state.js` chỉ import `config.js`. **`state` chỉ chứa dữ liệu thuần (số, chuỗi, mảng, object phẳng) — không chứa mesh, material hay đối tượng Three.js**, để luôn serialize được khi lưu. Mesh được giữ trong `Map<entityId, mesh>`: `combat.js` giữ mesh đơn vị (Trưởng làng, lính, quái — vì combat còn diễn hoạt lao người/đẩy lùi); `world.js` giữ công trình, cây và decal mặt đất.
 - `combat.js`, `world.js`, `economy.js` cập nhật `state.js` (và điều khiển mesh với combat/world); **không import `ui.js` và không chạm DOM**. Khi cần báo UI (thông báo, mở bảng), đẩy sự kiện vào hàng đợi `state.events`. Người đọc hàng đợi: `combat.js` (diễn hoạt lao người/chớp trắng/đẩy lùi), `fx.js` (hiệu ứng, và gọi `audio.js` để phát âm — `audio.js` không tự đọc sự kiện; riêng nhạc nền `updateMusic()` do `main.js` gọi mỗi frame, chỉ đọc `state` để chọn bài), `ui.js` (thông báo), `storage.js` (sự kiện cột mốc → tự lưu, qua `autoSave()` do `main.js` gọi). **`main.js` xả hàng đợi một lần ở cuối frame** sau khi mọi module đã đọc.
 - **Thêm/bớt thực thể lúc đang chơi** chỉ qua `addEntity()` / `removeEntity()` trong `state.js`. `combat.js` (đơn vị) và `world.js` (công trình, điểm khai thác, Bệ Đá Cổ) tự tạo mesh cho thực thể mới và gỡ mesh (`releaseSpriteMesh`) của thực thể đã xóa ngay frame sau — không module nào tự `new` mesh cho thực thể ngoài luồng này. Id của thực thể sinh ra lúc chơi lấy qua `newId(state, type)` (bỏ qua id đã có, vd. dân khởi đầu `villager-1`), không tự ghép chuỗi từ `state.nextId`.
@@ -71,7 +77,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 - `main.js` là nơi duy nhất nối các module và gọi `update(dt)` theo thứ tự cố định: `combat` → `economy` → `raid` → `world`.
   - `step()` trong `tests/helpers.mjs` chép lại thứ tự này (và cách xử lý `state.commands`): đổi vòng lặp ở `main.js` thì sửa cả `step()`, không test nào tự báo lệch.
 - **Boss:** khai báo chiêu (`slam`, `beam`, `summon`) và hiệu ứng lúc bị hạ (`deathFx`) bằng trường trong `ENTITIES`, **không rẽ nhánh theo tên loại** (`tests/config.test.mjs` canh luật này).
-- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, `daynight.js`, đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), kênh năng lượng.
+- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, `daynight.js`, ánh sáng ban đêm (`lighting.js`), không khí theo vùng (`atmosphere.js` / `ambient.js`), đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), kênh năng lượng.
 
 ---
 
@@ -99,7 +105,8 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
    - Mọi `PlaneGeometry` của sprite phải dịch tâm lên `y = height / 2` (`geometry.translate(0, height / 2, 0)`) để chân nhân vật/công trình chạm đúng mặt đất `y = 0`.
    - Quy ước tỉ lệ: hằng số `PIXELS_PER_METER` trong `config.js` quyết định kích thước plane từ kích thước ảnh, để sprite 32/48/64 px có tỉ lệ thống nhất.
    - Camera dùng **rig 2 tầng** (node yaw xoay trục Y → camera con nghiêng 42°). Mỗi frame chỉ đọc **một giá trị `cameraYaw`** từ rig rồi gán `spriteMesh.rotation.y = cameraYaw` cho mọi sprite (chỉ xoay trục Y, không nghiêng trục X). **Không** dùng `camera.rotation.y` trực tiếp — với camera vừa nghiêng vừa xoay, giá trị Euler đó không phải góc yaw thật.
-4. **Diễn hoạt bằng Code (Procedural Animation — Không cần Sprite Sheet nhiều frame):**
+4. **Diễn hoạt: khung hình vẽ bằng code + chuyển động bằng code:**
+   - **Khung hình (M6, người dùng chốt 2026-12-08):** mỗi đơn vị có bộ khung vẽ bằng code (không PNG): đứng 2, đi 4 (đổi khung theo quãng đường đi, không theo thời gian), đánh 3 (gồng / ra đòn / thu), chết 3 (khuỵu / ngã / nằm) rồi tan theo lốm đốm Bayer; dân làng thêm khung làm việc. Đổi khung chỉ đổi `material.map` (cùng shader). `anim.js` chọn khung; các chuyển động dưới đây chồng lên khung.
    - **Di chuyển:** Nhún nảy theo `Math.abs(Math.sin(time * speed))` kết hợp nghiêng nhẹ `rotation.z`.
    - **Tấn công:** Lao nhanh về phía mục tiêu `0.35m` + kéo giãn `scale.set(0.85, 1.25, 1)` rồi nảy về trạng thái gốc.
    - **Trúng đòn:** Chớp sáng trắng (`emissive.setHex(0xffffff)`, `emissiveIntensity = 1.0`) trong `80ms` + đẩy lùi nhẹ (knockback).
@@ -113,7 +120,8 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
      - Audit vòng 2 (cảnh 10 lính + 4 Chòi Canh, chưa raid): tắt bóng vũ khí + vật thể nhỏ giảm `85 → 64` draw call.
    - Vũ khí nâng cấp theo 4 bậc đổi màu phát sáng (`emissive`): **Gỗ Sồi** (tắt), **Đồng Đỏ** (`#ea580c`), **Lam Thạch** (`#38bdf8`), **Hổ Phách** (`#fbbf24`).
      - Vũ khí là **sprite con riêng** gắn vào thân nhân vật (material riêng), để màu phát sáng chỉ áp lên vũ khí chứ không lên cả người. Chớp trắng khi trúng đòn đặt `emissive` tạm thời rồi **khôi phục về màu bậc vũ khí** (lưu màu gốc trong `userData`), không reset về đen.
-   - **Giới hạn đèn động:** tổng số `PointLight` cố định và ít (khai báo trong `config.js`), không bật bóng cho `PointLight`. Không thêm/xóa đèn lúc đang chơi (gây biên dịch lại shader, giật khung hình) — chỉ đổi `intensity`. Tinh thể, đèn lồng ban đêm ưu tiên dùng `emissive` + sprite quầng sáng thay vì đèn thật.
+   - **Giới hạn đèn động:** tổng số `PointLight` cố định và ít (khai báo trong `config.js`), không bật bóng cho `PointLight`. Không thêm/xóa đèn lúc đang chơi (gây biên dịch lại shader, giật khung hình) — chỉ đổi `intensity` / vị trí. Tinh thể, đèn lồng ban đêm ưu tiên dùng `emissive` + sprite quầng sáng thay vì đèn thật.
+     - **Đèn ban đêm (M6):** nguồn sáng khai báo bằng trường `light` trong `ENTITIES` (không rẽ nhánh theo tên loại). Mặt đất nhận ánh sáng qua **vũng sáng** (1 `InstancedMesh` phẳng sát mặt cỏ, mỗi nguồn 1 thể hiện): tô theo **bậc màu cứng, mép ghép lốm đốm Bayer**, hòa kiểu "screen" (ngoại lệ hòa màu duy nhất — chỉ làm sáng, không phải alpha mờ). Đèn điểm **không** chiếu lên mặt cỏ (shader mặt cỏ bỏ khối đèn điểm) để mặt đất không có gradient mượt. Sprite được hắt sáng bởi Đài + vài `PointLight` dùng chung (`NIGHT_LIGHTS.shared`) gán cho nguồn gần Trưởng làng nhất, tắt / sáng dần khi đổi nguồn. Đèn lồng / lửa lò khai báo bằng trường `glows`, gộp theo sprite vào `InstancedMesh` (lớp phát sáng `MeshBasicMaterial` + `instanceColor`). Mesh / `InstancedMesh` mới phải tạo lúc dựng thế giới và luôn vẽ ≥ 1 thể hiện, để shader biên dịch sẵn, không biên dịch khi người chơi xây công trình đầu tiên.
    - `renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))` để màn hình độ phân giải cao không kéo FPS xuống.
 
 6. **Luật vẽ sprite bằng code (`sprites.js`) — không dùng file PNG, không thuê họa sĩ:**

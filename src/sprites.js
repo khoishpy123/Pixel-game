@@ -1070,6 +1070,89 @@ const SPRITES = {
       crystal(p, 24, 4, 13, (y) => (y <= 8 ? y - 3.5 : 13.5 - y), ['#0369a1', '#38bdf8', '#7dd3fc', '#e0f2fe']);
     },
   },
+  // Đèn lồng treo trên công trình (M6): khung sắt không phát sáng + lớp kính phát sáng riêng (lanternGlow, cùng khung 11×12,
+  // đèn nằm giữa, chừa chỗ cho quầng sáng lốm đốm quanh kính)
+  lantern: {
+    w: 11,
+    h: 12,
+    draw(p) {
+      const iron = ['#1c1917', '#292524', '#44403c', '#78716c'];
+      p.px(5, 1, iron[2]); // móc treo
+      p.rect(3, 2, 5, 1, iron[1]);
+      p.rect(2, 3, 7, 1, iron[2]);
+      p.px(8, 3, iron[3]);
+      p.rect(3, 4, 1, 5, iron[1]); // song sắt trái (tối, khuất nắng)
+      p.rect(7, 4, 1, 5, iron[2]);
+      p.rect(4, 4, 3, 5, '#a16207'); // kính lúc tắt: hổ phách sẫm
+      p.rect(5, 5, 1, 3, '#ca8a04');
+      p.rect(3, 9, 5, 1, iron[2]);
+      p.rect(4, 10, 3, 1, iron[1]);
+    },
+  },
+  lanternGlow: {
+    w: 11,
+    h: 12,
+    noOutline: true,
+    draw(p) {
+      p.rect(4, 4, 3, 5, '#f59e0b');
+      p.rect(4, 5, 3, 3, '#fbbf24');
+      p.rect(5, 5, 1, 3, '#fef3c7'); // lõi lửa
+      // quầng sáng: lốm đốm thưa quanh đèn (không alpha mờ)
+      p.pts([[1, 4], [0, 6], [1, 8], [9, 4], [10, 6], [9, 8], [3, 11], [7, 11], [2, 10], [8, 10]], '#fcd34d');
+    },
+  },
+  // Hạt không khí (M6, đợt 6B — ambient.js): atlas 8 ô 8×8 theo thứ tự MOTES.cells: lá (2 khung lật), bụi đá, bào tử,
+  // khói (nhỏ / vừa / to theo tuổi), tàn lửa. Không viền (hạt nhỏ, viền làm bẩn hình).
+  motes: {
+    w: 64,
+    h: 8,
+    noOutline: true,
+    draw(p) {
+      // 0, 1: lá rụng (nghiêng 2 phía)
+      p.pts([[2, 3], [3, 3], [4, 4], [3, 4], [5, 5]], '#c2410c');
+      p.pts([[2, 4], [4, 5]], '#7c2d12');
+      p.pts([[3, 2]], '#fb923c');
+      p.pts([[13, 3], [12, 3], [11, 4], [12, 4], [10, 5]], '#a8743f');
+      p.pts([[13, 4], [11, 5]], '#5b3a1e');
+      p.pts([[12, 2]], '#d6a35c');
+      // 2: bụi đá (2 hạt)
+      p.pts([[19, 3], [20, 3]], '#a8a29e');
+      p.pts([[19, 4]], '#78716c');
+      p.pts([[21, 5]], '#d6d3d1');
+      // 3: bào tử tím có quầng lốm đốm
+      p.rect(27, 3, 2, 2, '#e9d5ff');
+      p.pts([[27, 2], [29, 3], [26, 4], [28, 5]], '#c084fc');
+      p.pts([[25, 1], [30, 1], [25, 6], [30, 6]], '#a855f7');
+      // 4, 5, 6: khói nhỏ → to
+      p.rect(35, 3, 2, 2, '#d6d3d1');
+      p.px(36, 3, '#fafaf9');
+      p.rect(42, 2, 4, 3, '#d6d3d1');
+      p.rect(43, 2, 2, 1, '#fafaf9');
+      p.px(42, 4, '#a8a29e');
+      p.rect(49, 1, 6, 5, '#d6d3d1');
+      p.rect(50, 1, 4, 2, '#fafaf9');
+      p.rect(49, 5, 2, 1, '#a8a29e');
+      p.clear(49, 1);
+      p.clear(54, 1);
+      p.clear(54, 5);
+      // 7: tàn lửa
+      p.px(59, 3, '#fde047');
+      p.px(60, 3, '#f97316');
+      p.px(59, 4, '#f97316');
+    },
+  },
+  // Lửa trong miệng Lò Rèn (cùng khung 64×56 với forge, chồng khít lên): phát sáng & nhấp nháy ban đêm
+  forgeFire: {
+    w: 64,
+    h: 56,
+    noOutline: true,
+    draw(p) {
+      p.ellipse(32, 49, 7, 5, '#c2410c', (x, y) => y <= 52);
+      p.ellipse(32, 50, 5, 3.5, '#f97316', (x, y) => y <= 52);
+      p.ellipse(32, 51, 3, 2, '#fde047', (x, y) => y <= 52);
+      p.pts([[27, 44], [36, 43], [31, 42], [34, 46]], '#f97316');
+    },
+  },
   trainingCamp: {
     w: 64,
     h: 56,
@@ -1259,7 +1342,7 @@ export function getTexture(name) {
   canvas.height = def.h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   def.draw(painter(ctx));
-  addOutline(ctx, def.w, def.h);
+  if (!def.noOutline) addOutline(ctx, def.w, def.h); // lớp phát sáng chồng lên sprite khác thì không viền
   alphaCache.set(name, { w: def.w, h: def.h, data: ctx.getImageData(0, 0, def.w, def.h).data });
   const texture = applyPixelRules(new THREE.CanvasTexture(canvas));
   textureCache.set(name, texture);
@@ -1328,9 +1411,18 @@ export function releaseSpriteMesh(mesh) {
 }
 
 // Nhiều sprite giống hệt nhau (cây) vẽ gộp 1 draw call. Vị trí/cỡ/góc xoay đặt qua setSpriteInstances.
-export function createSpriteInstances(name, count) {
-  if (!sharedMaterials.has(name)) sharedMaterials.set(name, makeMaterial(name));
-  const mesh = new THREE.InstancedMesh(getGeometry(name), sharedMaterials.get(name), count);
+// glow = true (M6, lớp phát sáng đèn lồng / lửa lò): MeshBasicMaterial + alphaTest, không chịu ánh sáng; độ sáng từng
+// thể hiện đặt qua setColorAt (instanceColor khởi tạo sẵn để shader biên dịch ngay lúc tạo).
+export function createSpriteInstances(name, count, { glow = false } = {}) {
+  let material;
+  if (glow) {
+    material = new THREE.MeshBasicMaterial({ map: getTexture(name), alphaTest: 0.5, transparent: false });
+  } else {
+    if (!sharedMaterials.has(name)) sharedMaterials.set(name, makeMaterial(name));
+    material = sharedMaterials.get(name);
+  }
+  const mesh = new THREE.InstancedMesh(getGeometry(name), material, count);
+  if (glow) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
   mesh.castShadow = false;
   mesh.receiveShadow = false;
   mesh.frustumCulled = false; // bao phủ cả bản đồ
@@ -1463,22 +1555,30 @@ export function updateBillboards(yaw) {
 }
 
 // Texture cỏ rêu lặp lại cho mặt đất.
-export function createGroundTexture(rand, size = 64) {
+// Mặt đất (M6, đợt 6B): atlas 4 ô ngang, mỗi ô là chất đất của 1 vùng (ZONE_ATMOSPHERE.zones[i].ground), cùng cách vẽ:
+// nền + lốm đốm 4 tông + đốm 2 điểm ảnh (sáng trên, tối dưới). rands[i]: bộ số ngẫu nhiên của ô i — ô 0 dùng đúng bộ số
+// của thế giới như trước M6 (cùng thứ tự gọi) nên Thung Lũng và vị trí cây giữ nguyên.
+export function createGroundAtlas(rands, grounds, size = 64) {
   const canvas = document.createElement('canvas');
-  canvas.width = size;
+  canvas.width = size * grounds.length;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   const p = painter(ctx);
-  p.rect(0, 0, size, size, '#4a6b33');
-  const tones = ['#3f5e2b', '#55783a', '#5f8541', '#44652f'];
-  for (let i = 0; i < size * size * 0.35; i++) {
-    p.px(Math.floor(rand() * size), Math.floor(rand() * size), tones[Math.floor(rand() * tones.length)]);
-  }
-  for (let i = 0; i < 18; i++) {
-    const x = Math.floor(rand() * size);
-    const y = Math.floor(rand() * size);
-    p.px(x, y, '#7aa552');
-    p.px(x, (y + 1) % size, '#3a5527');
-  }
+  grounds.forEach((g, i) => {
+    const rand = rands[i];
+    const ox = i * size;
+    p.rect(ox, 0, size, size, g.base);
+    for (let k = 0; k < size * size * 0.35; k++) {
+      p.px(ox + Math.floor(rand() * size), Math.floor(rand() * size), g.tones[Math.floor(rand() * g.tones.length)]);
+    }
+    for (const [top, bottom, count] of g.specks) {
+      for (let k = 0; k < count; k++) {
+        const x = Math.floor(rand() * size);
+        const y = Math.floor(rand() * size);
+        p.px(ox + x, y, top);
+        p.px(ox + x, (y + 1) % size, bottom);
+      }
+    }
+  });
   return applyPixelRules(new THREE.CanvasTexture(canvas));
 }
