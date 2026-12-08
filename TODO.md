@@ -66,5 +66,5 @@
 - [ ] Màn hình chính & luồng chơi: menu chọn slot, tạm dừng (`Esc`), cài đặt âm lượng, hướng dẫn điều khiển cho người chơi mới.
 - [ ] Tích hợp công cụ tạo ảnh Pixel Art (PixelLab / Retro Diffusion / Itch.io) để xuất bộ sprite `.png` chuẩn lưới (32x32, 48x48 và 64x64) thay thế cho các sprite tạm trong `src/sprites.js`.
 - [ ] Kiểm thử hiệu năng cuối (Stress test 10 lính + 40 quái trong đợt Fog Raid cao cấp, có sprite PNG thật), tinh chỉnh Zone Culling và Object Pool để khóa ổn định 60 FPS.
-- [ ] Đóng gói và triển khai bản chơi chính thức lên GitHub Pages.
+- [ ] Đóng gói và triển khai bản chơi chính thức lên GitHub Pages. *(Bản chạy thử đã lên từ 2026-12-08: https://khoishpy123.github.io/Pixel-game/ — tự triển khai mỗi lần đẩy lên `main`. Còn chờ 3 Save Slots, màn hình chính, sprite PNG.)*
 - **Xong khi:** người chơi mới mở link GitHub Pages, tạo save, chơi hết vòng lặp khám phá → xây → thủ thành, export save rồi import lại trên máy khác được.

@@ -6,6 +6,7 @@
 - **Nền tảng:** Trình duyệt Web PC (ưu tiên điều khiển Chuột + Bàn phím, mục tiêu ổn định **60 FPS**).
 - **Phong cách đồ họa:** **2.5D HD-Pixel** — Môi trường mặt đất, địa hình, ánh sáng động và sương mù dựng bằng **Three.js**; toàn bộ nhân vật, quái vật, cây cối và công trình sử dụng **2D Pixel Sprite** dựng đứng (Y-axis Billboard) có đổ bóng và phản xạ ánh sáng.
 - **Nguyên tắc thiết kế:** Dữ liệu cấu hình tách biệt hoàn toàn khỏi logic; **không dùng bước build**: Vanilla JS ES Modules + Three.js qua CDN bằng `<script type="importmap">`, **ghim một phiên bản cụ thể** (không dùng `@latest`). Chạy thử bằng `node tools/serve.mjs` (static server không phụ thuộc gói ngoài, mở http://localhost:5173) vì ES Modules không chạy từ `file://`. Chạy test logic (không cần trình duyệt, Node ≥ 22.15, đã thử trên 24.18): `node --import ./tests/hooks.mjs --test "tests/*.test.mjs"`. Mọi đường dẫn asset dùng đường dẫn tương đối để deploy thẳng lên GitHub Pages.
+- **Repo & bản chơi trên web:** repo công khai https://github.com/khoishpy123/Pixel-game (nhánh `main`, `.claude/` nằm trong `.gitignore`). GitHub Pages lấy thẳng từ gốc nhánh `main` → https://khoishpy123.github.io/Pixel-game/, **mỗi lần đẩy lên `main` là tự triển khai lại** (khoảng 1 phút). Chỉ commit / đẩy khi người dùng yêu cầu. Kiểm thử bản trên web cũng chỉ với `?saveDb=tên` rồi xóa DB thử.
 
 ---
 
