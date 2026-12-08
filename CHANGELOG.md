@@ -2,9 +2,9 @@
 
 Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở màn hình chính). Phiên bản dữ liệu lưu (`SAVE_VERSION`) tách riêng — lịch sử ở `docs/save-system.md`.
 
-## Chưa phát hành
+## 1.2.0 — 2026-12-08
 
-Chỉ đổi phần nhìn và âm nền, không đổi luật chơi, không đổi save.
+Sương mù đẹp hơn và làm đẹp theo vùng. Chỉ đổi phần nhìn và âm nền, không đổi luật chơi; save cũ mở bình thường (không tăng `SAVE_VERSION`).
 
 ### Sương mù
 - Thắp Trụ Ánh Sáng: sóng sáng tròn lan từ chân trụ đẩy sương ra hết khu trong 1,2 giây; Soft-Fail tắt trụ thì sương tràn ngược vào trong 1 giây.
