@@ -137,7 +137,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
 Claude **không tự quyết** các điểm trong `docs/decisions.md` (kèm chi tiết và số đo thử); hỏi người dùng khi bắt đầu làm tính năng liên quan, chốt xong thì cập nhật luật vào `docs/gameplay.md` và xóa điểm đó khỏi **cả** `docs/decisions.md` lẫn danh sách tên ở `CLAUDE.md` mục 6. Các điểm đang mở:
 
 - Số tạm chu kỳ Ngày – Đêm (độ dài ngày, hiệu ứng gameplay ban đêm, độ phát sáng).
-- Luật & số tạm Thách Thức Sương Đêm (chế độ vô tận: thưởng, độ khó tăng theo đợt, thua không phạt).
+- Số tạm Thách Thức Sương Đêm (chế độ vô tận: thưởng, độ khó tăng theo đợt).
 
 ---
 

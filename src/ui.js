@@ -359,6 +359,11 @@ function handleEvent(state, ev) {
     if (ev.newRecord) text += ' · KỶ LỤC MỚI';
   } else if (ev.type === 'challengeEnded') {
     text = ev.reason === 'lost' ? `Đài thất thủ — ${CHALLENGE.name} kết thúc sau ${ev.cleared} đợt` : `Đã rút khỏi ${CHALLENGE.name} sau ${ev.cleared} đợt`;
+    if (ev.reason === 'lost') {
+      const p = findEntity(state, ev.towerId);
+      text += ` · mất ${formatItems(ev.lost)}`;
+      if (p) text += ` · Trụ ở ${sectorName(p.zone, p.quadrant)} đã tắt`;
+    }
     text += ev.newRecord ? ' · KỶ LỤC MỚI!' : ` · kỷ lục ${ev.best} đợt`;
   } else if (ev.type === 'challengeFailed') text = CHALLENGE_REASONS[ev.reason];
   else if (ev.type === 'fenceBroken') text = `Hàng Rào cửa ${ev.gate} đã vỡ — quái tràn vào!`;
@@ -1047,7 +1052,7 @@ function renderChallenge(state) {
     if (reason) button.title = CHALLENGE_REASONS[reason];
   } else {
     const reason = challengeBlockReason(state);
-    label.textContent = reason ? CHALLENGE_REASONS[reason] : 'Đêm không tan, quái mạnh dần mãi · thua không mất gì';
+    label.textContent = reason ? CHALLENGE_REASONS[reason] : 'Đêm không tan, quái mạnh dần mãi · thua bị phạt như Đài thất thủ';
     button.dataset.challenge = 'start';
     button.textContent = 'Bắt đầu';
     button.disabled = !!reason;

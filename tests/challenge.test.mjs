@@ -93,7 +93,7 @@ test('thắng đợt → thưởng vào kho, nghỉ rồi sang đợt kế; quá
     assert.equal(lord.maxHp, Math.round(Math.round(ENTITIES.beetleLord.maxHp * ZONE_MONSTERS[CHALLENGE.level].hpMul) * k.hp));
     const crystals = s.items.reviveCrystal;
     killAll(s);
-    amber += CHALLENGE.amberPerWave(w);
+    amber += CHALLENGE.waveReward(w).amber;
     assert.equal(s.challenge.best, w);
     assert.equal(s.challenge.wave, w + 1);
     assert.equal(s.raid.phase, 'ALARM');
@@ -106,7 +106,7 @@ test('thắng đợt → thưởng vào kho, nghỉ rồi sang đợt kế; quá
   assert.deepEqual(findNonFinite(s), []);
 });
 
-test('rút lui chỉ được lúc nghỉ; trả lại áp lực cũ, không mất gì', () => {
+test('rút lui chỉ được lúc nghỉ; trả lại áp lực cũ, không bị phạt', () => {
   const s = unlocked();
   s.raid.pressure = 0.3;
   cmd(s, 'START_CHALLENGE');
@@ -125,11 +125,12 @@ test('rút lui chỉ được lúc nghỉ; trả lại áp lực cũ, không m�
   assert.equal(s.raid.pressure, 0.3);
 });
 
-test('Đài về 0 HP: thử thách kết thúc, quái rút, Đài hồi, không mất kho / trụ', () => {
+test('Đài về 0 HP: thử thách kết thúc, phạt như Soft-Fail (mất kho, tắt trụ), quái rút', () => {
   const s = unlocked();
   const p = entitiesOf(s, 'pedestal')[0];
   p.tower = 'LIT';
   s.storage.wood = 100;
+  s.raid.wave = 5;
   cmd(s, 'START_CHALLENGE');
   startWave(s);
   altarOf(s).hp = 0;
@@ -138,9 +139,12 @@ test('Đài về 0 HP: thử thách kết thúc, quái rút, Đài hồi, không
   assert.equal(end.reason, 'lost');
   assert.equal(end.cleared, 0);
   assert.ok(!ev.some((e) => e.type === 'raidLost'));
-  assert.equal(s.storage.wood, 100);
-  assert.equal(p.tower, 'LIT');
-  assert.equal(altarOf(s).hp, Math.round(S.maxHpOf(altarOf(s)) * CHALLENGE.lostAltarHp));
+  assert.equal(s.storage.wood, 100 - Math.floor(100 * RAID.softFailStorageLoss));
+  assert.deepEqual(end.lost, { wood: Math.floor(100 * RAID.softFailStorageLoss) });
+  assert.equal(p.tower, 'OFF');
+  assert.equal(end.towerId, p.id);
+  assert.equal(altarOf(s).hp, Math.round(S.maxHpOf(altarOf(s)) * RAID.softFailAltarHp));
+  assert.equal(s.raid.wave, 5); // số đợt raid thường không tăng
   assert.equal(raidMonsters(s).length, 0);
   assert.equal(s.raidActive, false);
   // quái rút biến mất sau RAID.retreatSeconds

@@ -82,7 +82,7 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
 
 ## Thách Thức Sương Đêm (chế độ vô tận)
 
-*Số TẠM, ở `CHALLENGE` trong `config.js`; điểm cần chốt ở `docs/decisions.md`.*
+*Luật chính chốt 2026-12-08 (tự bật ở Đài, thua bị Soft-Fail). Số TẠM, ở `CHALLENGE` trong `config.js`; điểm cần chốt ở `docs/decisions.md`.*
 
 - **Mở khóa** khi đã hạ Boss Cổ Thụ Hắc Ám (Boss có cờ `unlocks`). Bấm vào **Đài Tinh Thạch Gốc** → nút **Bắt đầu** trên thẻ Đài. Chỉ bắt đầu được khi Fog Raid thường không báo động / không diễn ra.
 - **Trời đêm suốt thử thách:** ánh sáng và hiệu ứng ban đêm (quái `+20%` sát thương) luôn ở mức nửa đêm; đồng hồ ngày thật vẫn chạy, không báo đổi buổi. Kết thúc thì trở lại đúng giờ thật.
@@ -90,8 +90,8 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - Quái luôn dùng chỉ số trại **Vùng 3**. Mỗi đợt `6 + 2×(đợt−1)` bọ (tối đa `16`) + `1 + ⌊(đợt−1)/2⌋` Bọ Chúa (tối đa `4`). Thêm máu `+10%` và sát thương `+5%` mỗi đợt sau đợt 1, **không có trần** → mạnh dần mãi.
   - Mọi luật Fog Raid khác giữ nguyên: Hàng Rào, Chòi Canh, dân trú ẩn, khóa hồi sinh và không dựng rào **trong lúc đánh**. Giờ nghỉ tính như ngoài raid: hồi sinh, dựng rào, hồi máu ngoài giao tranh, Đài / rào tự hồi.
   - Áp Lực Sương của Fog Raid thường **đứng yên** suốt thử thách và trả về đúng mức cũ khi kết thúc; số đợt raid thường không đổi.
-- **Thưởng mỗi đợt thắng** (vào thẳng kho / túi, không có Rương Sương Mù): `2 + ⌊đợt/3⌋` Hổ Phách; cứ `5` đợt thêm `1` Mảnh Bản Vẽ + `1` Tinh Thạch Hồi Sinh. Đồ quái rơi vẫn vào thẳng kho như raid thường.
-- **Kết thúc:** Đài về `0 HP` → quái rút lui (như Soft-Fail), Đài hồi `50%`, **không mất kho, không tắt trụ**. Hoặc bấm **Rút lui** trên thẻ Đài, chỉ được lúc nghỉ giữa 2 đợt. Số đợt đã thắng so với **kỷ lục** (lưu trong save, hiện trên thẻ Đài và thông báo).
+- **Thưởng mỗi đợt thắng** (vào thẳng kho / túi, không có Rương Sương Mù; cao hơn raid thường vì thua bị phạt): `3 + ⌊đợt/2⌋` Hổ Phách + `2 + ⌊đợt/3⌋` Lam Thạch; cứ `4` đợt thêm `1` Mảnh Bản Vẽ + `1` Tinh Thạch Hồi Sinh. Đồ quái rơi vẫn vào thẳng kho như raid thường.
+- **Kết thúc:** Đài về `0 HP` → **phạt đúng như Soft-Fail**: quái rút lui, Đài hồi `50%`, mất `20%` kho, tắt Trụ Ánh Sáng đang sáng gần cửa đông quái nhất của đợt đó (thắp lại như thường). Số đợt Fog Raid thường không tăng. Hoặc bấm **Rút lui** trên thẻ Đài, chỉ được lúc nghỉ giữa 2 đợt, **không bị phạt**. Số đợt đã thắng so với **kỷ lục** (lưu trong save, hiện trên thẻ Đài và thông báo).
 
 ## Trụ Ánh Sáng, khai thác & hồi máu
 

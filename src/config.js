@@ -153,7 +153,7 @@ export const RAID = {
 
 // Thách Thức Sương Đêm (M4): chế độ vô tận, mở khóa khi hạ Boss có cờ `unlocks` (Cổ Thụ Hắc Ám).
 // Người chơi bấm ở Đài để bắt đầu; trời đêm suốt thử thách; đợt nối đợt, quái mạnh dần không giới hạn.
-// Dùng lại máy Fog Raid (raid.js): pha ALARM = giờ nghỉ giữa đợt, RAID = đang đánh. Thua thì chỉ kết thúc, không phạt.
+// Dùng lại máy Fog Raid (raid.js): pha ALARM = giờ nghỉ giữa đợt, RAID = đang đánh. Thua = phạt đúng như Soft-Fail (RAID.softFail*, đã chốt 2026-12-08).
 // Mọi số dưới đây là TẠM (docs/decisions.md).
 export const CHALLENGE = {
   name: 'Thách Thức Sương Đêm',
@@ -169,11 +169,10 @@ export const CHALLENGE = {
   // Quá trần số lượng thì quái mạnh dần mãi: nhân thêm máu / sát thương theo đợt (trên nền Vùng 3)
   hpPerWave: 0.1, // +10% máu mỗi đợt sau đợt 1
   dmgPerWave: 0.05, // +5% sát thương mỗi đợt sau đợt 1
-  // Thưởng mỗi đợt thắng: vào thẳng kho / túi vật phẩm
-  amberPerWave: (wave) => 2 + Math.floor(wave / 3),
-  milestoneEvery: 5, // cứ 5 đợt thêm thưởng mốc
+  // Thưởng mỗi đợt thắng: vào thẳng kho / túi vật phẩm (cao hơn raid thường vì thua bị phạt Soft-Fail)
+  waveReward: (wave) => ({ amber: 3 + Math.floor(wave / 2), bluestone: 2 + Math.floor(wave / 3) }),
+  milestoneEvery: 4, // cứ 4 đợt thêm thưởng mốc
   milestoneItems: { blueprint: 1, reviveCrystal: 1 },
-  lostAltarHp: 0.5, // thua: Đài hồi về 50% (không mất kho, không tắt trụ)
 };
 
 // Ngủ đông trại quái (CLAUDE.md mục 4)

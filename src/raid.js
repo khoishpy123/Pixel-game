@@ -100,14 +100,14 @@ export function startChallenge(state) {
   return true;
 }
 
-function endChallenge(state, reason) {
+function endChallenge(state, reason, extra = {}) {
   const c = state.challenge;
   const r = state.raid;
   const cleared = c.wave - 1; // đợt đang dở (hoặc đang nghỉ chờ) không tính
   const newRecord = cleared > c.best;
   c.best = Math.max(c.best, cleared);
   const altar = getAltar(state);
-  state.events.push({ type: 'challengeEnded', reason, cleared, best: c.best, newRecord, x: altar.x, z: altar.z });
+  state.events.push({ type: 'challengeEnded', reason, cleared, best: c.best, newRecord, x: altar.x, z: altar.z, ...extra });
   Object.assign(r, { phase: 'CALM', pressure: c.savedPressure, timer: 0, gates: [], queue: [], counts: {}, spawnTimer: 0 });
   Object.assign(c, { active: false, wave: 0, savedPressure: 0 });
   state.raidActive = false;
@@ -210,7 +210,7 @@ function endRaid(state) {
 function winChallengeWave(state) {
   const c = state.challenge;
   const r = state.raid;
-  const resources = { amber: CHALLENGE.amberPerWave(c.wave) };
+  const resources = CHALLENGE.waveReward(c.wave);
   const items = c.wave % CHALLENGE.milestoneEvery === 0 ? { ...CHALLENGE.milestoneItems } : {};
   for (const [k, n] of Object.entries(resources)) state.storage[k] = (state.storage[k] ?? 0) + n;
   for (const [k, n] of Object.entries(items)) if (ITEMS[k]) state.items[k] = (state.items[k] ?? 0) + n;
@@ -224,19 +224,10 @@ function winChallengeWave(state) {
   startAlarm(state);
 }
 
-// Đài về 0 HP trong Thách Thức Sương Đêm: quái rút như Soft-Fail, Đài hồi CHALLENGE.lostAltarHp, không mất kho / trụ
+// Đài về 0 HP trong Thách Thức Sương Đêm: chịu phạt đúng như Soft-Fail (đã chốt 2026-12-08) rồi kết thúc thử thách
 function loseChallenge(state) {
-  const r = state.raid;
-  const altar = getAltar(state);
-  altar.hp = Math.round(maxHpOf(altar) * CHALLENGE.lostAltarHp);
-  for (const e of state.entities) {
-    if (!e.raid || e.status !== 'ALIVE') continue;
-    e.raidRetreat = true;
-    e.targetId = null;
-    e.tauntTimer = 0;
-  }
-  r.retreatTimer = RAID.retreatSeconds;
-  endChallenge(state, 'lost');
+  const { lost, tower } = softFailPenalty(state);
+  endChallenge(state, 'lost', { lost, towerId: tower?.id ?? null });
 }
 
 function win(state) {
@@ -256,6 +247,16 @@ function win(state) {
 // Đài về 0 HP: raid kết thúc, quái rút; Đài hồi 50%; mất 20% kho; tắt Trụ Ánh Sáng đang sáng gần cửa đông quái nhất.
 function softFail(state) {
   if (inChallenge(state)) return loseChallenge(state);
+  const r = state.raid;
+  const altar = getAltar(state);
+  const { lost, tower } = softFailPenalty(state);
+  state.events.push({ type: 'raidLost', wave: r.wave, towerId: tower?.id ?? null, lost, x: altar.x, z: altar.z });
+  endRaid(state);
+}
+
+// Phạt Soft-Fail (dùng chung cho Fog Raid thường và Thách Thức Sương Đêm): Đài hồi 50%, mất 20% kho,
+// tắt trụ đang sáng gần cửa đông quái nhất, mọi quái raid rút lui.
+function softFailPenalty(state) {
   const r = state.raid;
   const altar = getAltar(state);
   altar.hp = Math.round(maxHpOf(altar) * RAID.softFailAltarHp);
@@ -282,8 +283,7 @@ function softFail(state) {
     e.tauntTimer = 0;
   }
   r.retreatTimer = RAID.retreatSeconds;
-  state.events.push({ type: 'raidLost', wave: r.wave, towerId: tower?.id ?? null, lost, x: altar.x, z: altar.z });
-  endRaid(state);
+  return { lost, tower };
 }
 
 export function updateRaid(state, dt) {
