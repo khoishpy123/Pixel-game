@@ -69,7 +69,7 @@
 - [x] Đóng gói và triển khai bản chơi chính thức lên GitHub Pages. *(https://khoishpy123.github.io/Pixel-game/ — tự triển khai mỗi lần đẩy lên `main`. Phiên bản `1.0.0` (`GAME_VERSION`, hiện ở màn hình chính), `README.md`, `CHANGELOG.md`, favicon + mô tả trang; sửa bản web màn hình đen bằng `.nojekyll` (PR #10).)*
 - **Xong khi:** người chơi mới mở link GitHub Pages, tạo save, chơi hết vòng lặp khám phá → xây → thủ thành, export save rồi import lại trên máy khác được.
 
-## Milestone 6: Ánh Sáng, Không Khí & Chuyển Động (bản 1.1)
+## Milestone 6: Ánh Sáng, Không Khí & Chuyển Động (bản 1.1) — ✅ Hoàn thành
 > Chỉ đổi phần nhìn: không đổi luật chơi, không đổi cấu trúc `state` → **không tăng `SAVE_VERSION`**. Mọi thứ đọc từ `state` có sẵn (thời gian khung hình, đèn dùng chung chỉ nằm ở mesh / module hiển thị), số liệu nằm trong `config.js`, vẫn giữ luật CLAUDE.md mục 3 (sắc nét, `alphaTest`, không mờ alpha — mọi vùng chuyển tiếp dùng lốm đốm Bayer 4×4).
 >
 > **Ngân sách hiệu năng (kiểm ở cuối mỗi đợt, không đợi cuối milestone):**
@@ -121,8 +121,9 @@
 - [x] Đo: draw call và số chương trình shader không đổi so với main; frame JS làng yên `+~0.1 ms`, cảnh thử tải raid `+~0.4–0.5 ms` (xác chết còn hiện thêm ~1.2 s) — sát ngân sách `+0.5 ms` (`docs/balance.md` › Hiệu năng).
 
 ### Đợt 6E — Hiệu năng, cài đặt & phát hành 1.1.0
-- [ ] **Cài đặt Đồ họa: Đầy đủ / Nhẹ** trong menu tạm dừng (lưu như chế độ âm thanh, ngoài vòng lặp): bản Nhẹ tắt đèn dùng chung, bụi cỏ, sương sát đất, dải sương trên cao, hạt không khí — cho máy yếu (vd. Intel UHD 620).
-- [ ] Đo lại cảnh thử tải + làng yên tĩnh ở cả 2 mức, ghi vào `docs/balance.md` › Hiệu năng; so với ngân sách ở đầu milestone.
-- [ ] Ảnh trước / sau (ngày, hoàng hôn, đêm, 4 vùng) đính kèm PR.
-- [ ] `GAME_VERSION` `1.1.0`, `CHANGELOG.md`, `README.md` (ảnh mới).
+- [x] **Cài đặt Đồ họa: Đầy đủ / Nhẹ** trong Cài đặt (màn hình chính + menu tạm dừng), ghi nhớ bằng `localStorage` chỉ khi bấm (`src/quality.js`, `GRAPHICS` trong config). Nhẹ: ẩn 3 đèn dùng chung (sprite chỉ còn Đài hắt sáng), bụi cỏ, sương sát đất, hạt không khí / khói / tàn lửa, lớp mây trên của sương; độ phân giải điểm ảnh tối đa `1`. Đổi mức thì shader có đèn biên dịch lại 1 lần (chỉ lúc bấm nút).
+- [x] **Biên dịch sẵn mọi shader** lúc vào ván (`renderer.compile` duyệt cả mesh đang ẩn): đêm xuống không còn biên dịch thêm chương trình đom đóm (`13` chương trình lúc ngày và lúc đêm).
+- [x] Đo lại 2 mức + so với ngân sách đầu milestone (`docs/balance.md` › Hiệu năng): draw call, đèn, thời gian vẽ sprite, không biên dịch lúc chơi đều đạt; frame JS cảnh thử tải **vượt** ngân sách (`+~1 ms` so với 1.0.0, ngân sách `+0.5`) — vẫn `~4 ms` / frame, đòn bẩy tiếp theo ghi ở balance.md.
+- [x] Ảnh trước / sau (ngày, hoàng hôn, đêm, 3 vùng ngoài) đính kèm PR.
+- [x] `GAME_VERSION` `1.1.0`, `CHANGELOG.md`, `README.md` (ảnh làng ban đêm `docs/anh/lang-dem-1.1.jpg`, nút Đồ họa).
 - **Xong khi:** đêm xuống thấy làng sáng đèn lồng, vũng sáng quanh Đài / trụ / lò rèn hắt lên đất và lên lính; đi từ Thung Lũng ra Lõi Rừng thấy màu trời, mặt đất, sương đổi dần; cây cỏ đung đưa cùng gió; lính bước có khung chân, vung đúng kiểu vũ khí, chết thì ngã rồi tan; dân làng vung rìu / cuốc khi làm việc — và cảnh thử tải vẫn nằm trong ngân sách ở trên.

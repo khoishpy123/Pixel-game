@@ -7,7 +7,7 @@ import {
 import { dayLight, clockTime } from './daynight.js';
 import { lightSources, nearestSources, updateSharedSlots, flicker, breathe } from './lighting.js';
 import { zoneGrade, wind, groundMistLevel } from './atmosphere.js';
-import { createAmbient, updateAmbient } from './ambient.js';
+import { createAmbient, updateAmbient, setAmbientEnabled } from './ambient.js';
 import {
   createSpriteMesh, releaseSpriteMesh, createSpriteInstances, setSpriteInstances, setSpriteMotion,
   createGroundAtlas, createGroundRing, createFootprintDecal, createGroundFan,
@@ -62,6 +62,7 @@ let treeYaw = null;
 let treeBuildingsKey = '';
 let rockMeshes = []; // [{ mesh, items }] — tảng đá lớn/nhỏ của vành đá, vẽ gộp
 let rockYaw = null;
+let grassOn = true; // mức đồ họa Nhẹ (6E) tắt bụi cỏ
 const grassMeshes = []; // [{ mesh, items }] — bụi cỏ / bụi hoa (M6 đợt 6C), mỗi loại 1 InstancedMesh
 const grassGrid = new Map(); // ô lưới ENV_MOTION.grass.cellMeters → [{ g, i }] để tìm bụi bị giẫm nhanh
 let grassYaw = null;
@@ -263,6 +264,7 @@ function grassCell(x, z) {
 }
 
 function updateGrass(state, yaw) {
+  if (!grassOn) return;
   const buildings = state.entities.filter((e) => ENTITIES[e.type].kind === 'building');
   const key = buildings.map((b) => b.id).join(',');
   if (key !== grassBuildingsKey) {
@@ -545,6 +547,7 @@ const FOG_FRAGMENT = /* glsl */ `
   uniform float uWispHeight;
   uniform float uWispScale;
   uniform float uWispDrift;
+  uniform float uWisps;
   uniform float uBaseDrift;
   uniform float uBreathe;
   uniform float uBreatheSeconds;
@@ -590,11 +593,13 @@ const FOG_FRAGMENT = /* glsl */ `
     m = floor(m * 4.0) / 3.0;
     vec3 col = mix(uColorA, uColorB, m);
     // Lớp trên (M6): điểm trên mặt phẳng ảo cao hơn theo cùng tia nhìn → lệch thị sai khi xoay / dời camera; trôi nhanh hơn
-    float tw = (cameraPosition.y - uWispHeight) / (cameraPosition.y - vWorld.y);
-    vec2 pw = cameraPosition.xz + (vWorld.xz - cameraPosition.xz) * tw;
-    float w = noise(floor(pw * uCells) / uCells * uWispScale - uDrift * uWispDrift * uWispScale);
-    w = floor(w * 4.0) / 3.0;
-    col = mix(col, uWispColor, w > 0.99 ? 0.55 : (w > 0.6 ? 0.2 : 0.0));
+    if (uWisps > 0.5) {
+      float tw = (cameraPosition.y - uWispHeight) / (cameraPosition.y - vWorld.y);
+      vec2 pw = cameraPosition.xz + (vWorld.xz - cameraPosition.xz) * tw;
+      float w = noise(floor(pw * uCells) / uCells * uWispScale - uDrift * uWispDrift * uWispScale);
+      w = floor(w * 4.0) / 3.0;
+      col = mix(col, uWispColor, w > 0.99 ? 0.55 : (w > 0.6 ? 0.2 : 0.0));
+    }
     gl_FragColor = vec4(col * uTint, 1.0);
   }
 `;
@@ -623,6 +628,7 @@ function createFog(scene) {
       uWispHeight: { value: FOG.wispHeight },
       uWispScale: { value: FOG.wispScale },
       uWispDrift: { value: FOG.wispDrift },
+      uWisps: { value: 1 }, // 0 ở mức đồ họa Nhẹ: bỏ lớp mây trên
       uBaseDrift: { value: FOG.baseDrift },
       uBreathe: { value: FOG.breatheMeters },
       uBreatheSeconds: { value: FOG.breatheSeconds },
@@ -654,6 +660,21 @@ function updateFog(state, dt) {
 // Debug/kiểm thử: độ tan hiển thị của sương ở 12 khu
 export function getFogClear() {
   return [...fogClear];
+}
+
+// ---------- Mức đồ họa (M6 đợt 6E) ----------
+
+// light = true: tắt đèn dùng chung (sprite chỉ còn Đài hắt sáng), bụi cỏ, sương sát đất + hạt, lớp mây trên của sương.
+// Ẩn bằng visible (không xóa): đèn ẩn làm số đèn trong shader đổi → các material có đèn biên dịch lại 1 lần, nên main.js
+// chỉ gọi lúc dựng thế giới và khi người chơi bấm nút Đồ họa.
+export function applyGraphicsQuality(light) {
+  for (const l of sharedLights) l.visible = !light;
+  grassOn = !light;
+  for (const { mesh } of grassMeshes) mesh.visible = !light;
+  grassYaw = null;
+  grassBuildingsKey = '';
+  setAmbientEnabled(!light);
+  fog.material.uniforms.uWisps.value = light ? 0 : 1;
 }
 
 // ---------- Cập nhật mỗi frame ----------

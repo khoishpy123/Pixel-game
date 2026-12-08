@@ -248,6 +248,15 @@ function createMotes(scene) {
   scene.add(motes);
 }
 
+// Mức đồ họa Nhẹ (6E): ẩn sương sát đất + hạt. Shader đã biên dịch sẵn lúc dựng thế giới (main.js gọi renderer.compile,
+// duyệt cả mesh ẩn) nên bật lại không biên dịch.
+let enabled = true;
+export function setAmbientEnabled(on) {
+  enabled = on;
+  mist.visible = on;
+  motes.visible = on;
+}
+
 export function createAmbient(scene) {
   createMist(scene);
   createMotes(scene);
@@ -293,6 +302,7 @@ function updateEmitters(state, yaw, meshSize) {
 // opts: { time, yaw, drift (Vector2 quãng gió), windDir {x, z}, mistLevel, night, smoke, ambient (Color sáng môi trường),
 //         mistColor (Color), meshSize }
 export function updateAmbient(state, opts) {
+  if (!enabled) return;
   const { x, z } = state.chief;
   const mu = mist.material.uniforms;
   mu.uLevel.value = opts.mistLevel;

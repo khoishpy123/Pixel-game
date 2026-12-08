@@ -2,6 +2,26 @@
 
 Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở màn hình chính). Phiên bản dữ liệu lưu (`SAVE_VERSION`) tách riêng — lịch sử ở `docs/save-system.md`.
 
+## 1.1.0 — 2026-12-08
+
+Milestone 6: ánh sáng, không khí và chuyển động. Chỉ đổi phần nhìn, không đổi luật chơi; save cũ mở bình thường (không tăng `SAVE_VERSION`).
+
+### Ánh sáng ban đêm
+- Đài, Trụ Ánh Sáng, Lò Rèn, nhà và Chòi Canh tỏa vũng sáng pixel trên mặt đất (bậc màu cứng, mép lốm đốm) và hắt sáng lên lính / quái đứng gần; đèn lồng, lửa lò sáng lên khi trời tối.
+
+### Không khí theo vùng
+- Màu trời, ánh sáng và chất đất đổi dần từ Thung Lũng ra Lõi Rừng Sương Tím; sương sát đất buổi sớm, hạt bay theo vùng (lá, bụi, bào tử), khói ống khói và tàn lửa lò rèn; lớp mây tím trên sương trôi theo gió.
+
+### Gió, cây, cỏ
+- Gió chung cho cả thế giới: cây đung đưa, bụi cỏ / hoa lắc và rạp xuống khi bị giẫm, cờ Trại Huấn Luyện bay, tinh thể Trụ và lõi Chòi Canh lơ lửng — dời theo từng pixel, không kéo méo hình.
+
+### Khung hình nhân vật
+- Mọi người và quái có khung đứng thở, đi (đổi theo quãng đường), đánh theo từng kiểu vũ khí (chém, đâm, kéo cung, giơ gậy) và chết (khuỵu, ngã, nằm rồi tan lốm đốm); vũ khí bám theo tay. Dân làng vung rìu / cuốc / hái đúng nhịp tiếng, ôm đồ khi khuân. Boss giữ khung gồng trong lúc cảnh báo.
+
+### Cài đặt & hiệu năng
+- Cài đặt **Đồ họa: Đầy đủ / Nhẹ**. Nhẹ tắt bụi cỏ, sương sát đất, hạt bay, bớt đèn đêm và giảm độ phân giải — cho máy yếu (giảm ~25% thời gian vẽ trong đo bằng CPU).
+- Biên dịch sẵn mọi shader lúc vào ván: hết giật khung hình lần đầu đêm xuống.
+
 ## 1.0.0 — 2026-12-08
 
 Bản phát hành đầu tiên: hết Milestone 1–5 trong `TODO.md`.

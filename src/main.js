@@ -13,6 +13,7 @@ import {
   getGroundMesh,
   showClickPing,
   getFogClear,
+  applyGraphicsQuality,
 } from './world.js';
 import { handleEconomyCommand, updateEconomy, updateBuildPreview } from './economy.js';
 import {
@@ -32,6 +33,7 @@ import { initAudio, updateMusic, cycleAudioMode } from './audio.js';
 import { updateRaid } from './raid.js';
 import { secondsToNextPhase, dayNightEvent } from './daynight.js';
 import { stressSceneFromUrl, setupStress, updateStress } from './stress.js';
+import { getQuality, isLightQuality, pixelRatioFor } from './quality.js';
 import {
   loadGame, autoSave, saveGame, exportCode, importCode, deleteSave, restoreBackup, getBackupInfo, rotateBackup,
   acquireTabLock, setSaveGate, resumeSlot, setActiveSlot, forgetActiveSlot, saveAndClose,
@@ -39,7 +41,8 @@ import {
 
 // ---------- Renderer ----------
 const renderer = new THREE.WebGLRenderer({ antialias: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+let appliedQuality = getQuality(); // mức đồ họa đang áp (quality.js, M6 đợt 6E)
+renderer.setPixelRatio(pixelRatioFor(appliedQuality, window.devicePixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap đã bị bỏ từ Three.js 0.187
@@ -108,6 +111,15 @@ try {
   initAudio();
   rig.position.set(state.chief.x, 0, state.chief.z);
   placeCamera(viewDistance);
+  // Mức đồ họa có thể vừa đổi ở màn hình chính (trước khi dựng thế giới): áp đúng mức hiện tại trước khi biên dịch sẵn
+  appliedQuality = getQuality();
+  renderer.setPixelRatio(pixelRatioFor(appliedQuality, window.devicePixelRatio));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  applyGraphicsQuality(isLightQuality(appliedQuality));
+  // Biên dịch sẵn mọi shader, kể cả mesh đang ẩn (đom đóm, hiệu ứng pixelfx, sương / cỏ khi ở mức Nhẹ) → không giật
+  // khung hình lần đầu chúng hiện ra (vd. lúc đêm xuống)
+  rig.updateMatrixWorld(true);
+  renderer.compile(scene, camera);
 } catch (err) {
   enterRecovery('crashed', err);
 }
@@ -308,6 +320,16 @@ function handleEscape() {
   } else openPause();
 }
 
+// Mức đồ họa đổi (nút trong Cài đặt): áp ngay, cả lúc đang tạm dừng. Shader có đèn biên dịch lại 1 lần ở frame sau.
+function syncQuality() {
+  const q = getQuality();
+  if (q === appliedQuality) return;
+  appliedQuality = q;
+  renderer.setPixelRatio(pixelRatioFor(q, window.devicePixelRatio));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  applyGraphicsQuality(isLightQuality(q));
+}
+
 // Tạm dừng: không mô phỏng, không nhận lệnh gameplay (Space, chuột lên canvas); vẫn render, UI, nhạc và lệnh lưu.
 // Tự lưu định kỳ không chạy (ván không đổi); sự kiện cột mốc vẫn được lưu.
 function pausedFrame(rawDt) {
@@ -327,6 +349,7 @@ function runFrame(rawDt) {
   if (wasPressed('cancel')) handleEscape();
   if (wasPressed('debug')) toggleDebug();
   if (wasPressed('audio')) state.events.push({ type: 'audioMode', mode: cycleAudioMode() }); // ui.js báo chế độ mới
+  syncQuality();
   if (isPaused()) {
     pausedFrame(rawDt);
     return;
