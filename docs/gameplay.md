@@ -191,3 +191,14 @@ Người dùng chốt toàn bộ điểm mở cũ trong `docs/decisions.md`: gi�
   - Mở rương: dọn trại + đứng `3.5 m` + kênh `1.5 s`, rương mở xong biến mất; rèn từ xa được.
   - Công thức Tinh Thạch Hồi Sinh cần Đồng Đỏ.
 - **Tên & nhãn giữ nguyên:** Kiếm Sĩ, Cung Thủ, Pháp Sư, Bọ Chúa Rêu; nhãn thẻ "Công trình lõi", "Binh lính · Tuyến trước/sau", "Quái vật", "Chỉ huy".
+
+## Ngày – Đêm, Thách Thức Sương Đêm & âm thanh (chốt 2026-12-08)
+
+Người dùng giữ nguyên toàn bộ số và luật nhỏ đang có trong `config.js` (`DAY_NIGHT`, `CHALLENGE`, `AUDIO`).
+
+- **Ngày – Đêm** (`DAY_NIGHT`): 1 ngày `600 s`, ván mới bắt đầu lúc `0.3`; đêm hẳn `0.86 → 0.14`, ngày hẳn `0.28–0.72`. Ban đêm: Áp Lực Sương `×1.5`, quái `+20%` sát thương, phát sáng `×2.5`, đèn Đài `40` (tầm `18 m`).
+  - Hiệu ứng đêm tăng dần theo độ tối, áp cho **mọi quái** (raid, trại, Boss) — raid đêm khó hơn là có chủ đích; ngày đếm tăng lúc bình minh.
+- **Thách Thức Sương Đêm** (`CHALLENGE`): báo động đợt 1 `30 s`, nghỉ `20 s`; quái Vùng 3, `6 + 2×(đợt−1)` bọ (≤ `16`) + `1 + ⌊(đợt−1)/2⌋` Bọ Chúa (≤ `4`); `+10%` máu, `+5%` sát thương mỗi đợt; thưởng mỗi đợt `3 + ⌊đợt/2⌋` Hổ Phách + `2 + ⌊đợt/3⌋` Lam Thạch, cứ `4` đợt `1` Mảnh + `1` Tinh Thạch Hồi Sinh.
+  - Rút lui lúc nghỉ không bị phạt; thua không tăng số đợt raid thường.
+- **Âm thanh & nhạc nền** (`AUDIO`): âm lượng chung `0.35`, nhạc `×0.8`; 5 bài: ngày `84 bpm`, đêm `64 bpm`, báo động `96 bpm`, chiến đấu `132 bpm`, Boss `144 bpm`.
+  - Nhạc chiến đấu khi đang raid hoặc có quái nhắm phe ta trong `14 m` quanh Trưởng làng; nhạc Boss khi Boss giao chiến trong `24 m`; hết giao tranh giữ nhạc chiến đấu thêm `8 s`; nhạc đêm khi độ tối ≥ `0.5`; chuyển bài chồng mờ `1.5 s`.
