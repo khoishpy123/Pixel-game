@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import {
   MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD, DAY_NIGHT,
-  PIXELS_PER_METER, NIGHT_LIGHTS, ZONE_ATMOSPHERE, ENV_MOTION,
+  PIXELS_PER_METER, NIGHT_LIGHTS, ZONE_ATMOSPHERE, ENV_MOTION, PATHS, ZONE_FLORA, DECOR,
 } from './config.js';
 import { dayLight, clockTime } from './daynight.js';
-import { lightSources, nearestSources, updateSharedSlots, flicker, breathe } from './lighting.js';
+import { lightSources, staticLightSources, nearestSources, updateSharedSlots, flicker, breathe } from './lighting.js';
 import { zoneGrade, wind, groundMistLevel } from './atmosphere.js';
 import { createAmbient, updateAmbient, setAmbientEnabled } from './ambient.js';
 import {
@@ -15,6 +15,7 @@ import {
 import { findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS, sectorCenter, sectorReach } from './state.js';
 import { footprintOf } from './economy.js';
 import { rockCells, GATES, gatePoint } from './terrain.js';
+import { pathDistance, decorPlacements, PATH_PHASE } from './decor.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -55,11 +56,13 @@ let slamCharge; // vòng đỏ trong lớn dần tới viền ngoài = lúc đ�
 let beamFan; // viền quạt cảnh báo tia quét Boss Cổ Thụ (nhấp nháy nhanh dần)
 let beamCharge; // quạt lốm đốm lớn dần tới viền = lúc quét
 let pingTimer = 0;
-let trees;
-let allTrees = []; // mọi cây sinh từ seed
-let treeItems = []; // cây đang hiện (trừ cây nằm trong chỗ đã xây công trình)
-let treeYaw = null;
-let treeBuildingsKey = '';
+// Cây theo vùng (sau 1.1) và tiểu cảnh: mỗi sprite 1 InstancedMesh — { name, mesh, all (rải từ seed / config),
+// items (đang hiện: trừ chỗ đã xây công trình), colored (có instanceColor) }
+const treeGroups = [];
+const decorGroups = [];
+let decorLights = []; // [{ id, x, z, light }] tiểu cảnh có đèn đang hiện (lighting.js › staticLightSources)
+let floraYaw = null;
+let floraBuildingsKey = '';
 let rockMeshes = []; // [{ mesh, items }] — tảng đá lớn/nhỏ của vành đá, vẽ gộp
 let rockYaw = null;
 let grassOn = true; // mức đồ họa Nhẹ (6E) tắt bụi cỏ
@@ -86,7 +89,8 @@ export function createWorld(scene, state) {
 
   // Mặt đất
   // Ô 0 (Thung Lũng) dùng bộ số của thế giới như trước M6 → cây mọc đúng chỗ cũ; ô vùng khác có seed riêng
-  const grounds = ZONE_ATMOSPHERE.zones.map((zz) => zz.ground);
+  // Ô cuối của atlas: đất nện của đường mòn (sau 1.1, seed riêng)
+  const grounds = [...ZONE_ATMOSPHERE.zones.map((zz) => zz.ground), PATHS.ground];
   const groundTex = createGroundAtlas(grounds.map((_, i) => (i === 0 ? rand : mulberry32(WORLD.seed + 101 * i))), grounds);
   ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), createGroundMaterial(groundTex));
   ground.rotation.x = -Math.PI / 2;
@@ -126,6 +130,7 @@ export function createWorld(scene, state) {
   createLightPools(scene);
   createAmbient(scene);
   placeTrees(rand);
+  placeDecor(scene);
   placeRocks();
   placeGrass(scene);
   createRaidArrows();
@@ -165,6 +170,7 @@ function placeTrees(rand) {
   const fixed = initialSpawns();
   const spots = fixed.filter((e) => ENTITIES[e.type].kind === 'pedestal');
   const nodes = fixed.filter((e) => ['node', 'cage', 'chest'].includes(ENTITIES[e.type].kind)); // điểm khai thác, mỏ, Lồng Giam, rương
+  let allTrees = []; // mọi cây sinh từ seed
   let tries = 0;
   while (allTrees.length < WORLD.treeCount && tries < WORLD.treeCount * 20) {
     tries++;
@@ -182,11 +188,52 @@ function placeTrees(rand) {
     if (nodes.some((n) => Math.hypot(x - n.x, z - n.z) < WORLD.treeClearAroundNodes)) continue;
     allTrees.push({ x, z, scale: 0.85 + rand() * 0.35 });
   }
-  // Dọn trống quanh hang Boss SAU khi rải (lọc trong vòng lặp sẽ làm lệch chuỗi ngẫu nhiên → đổi khu rừng của save cũ)
+  // Dọn trống quanh hang Boss và trên đường mòn SAU khi rải (lọc trong vòng lặp sẽ làm lệch chuỗi ngẫu nhiên → đổi khu rừng)
   allTrees = allTrees.filter((t) => BOSS_LAIRS.every((b) => Math.hypot(t.x - b.lair.x, t.z - b.lair.z) >= b.treeClearRadius));
-  treeItems = allTrees;
-  trees = createSpriteInstances('tree', allTrees.length);
-  worldScene.add(trees);
+  allTrees = allTrees.filter((t) => pathDistance(t.x, t.z) > WORLD.treeClearPath);
+  // Cây theo vùng: đổi sprite một phần cây + nhân màu từng cây (seed riêng, luôn rút 2 số mỗi cây → cách chia ổn định)
+  const frand = mulberry32(ZONE_FLORA.seed);
+  const byName = new Map([['tree', []]]);
+  for (const t of allTrees) {
+    const f = ZONE_FLORA.zones[zoneIndexAt(t.x, t.z)];
+    const swapped = f.sprite !== null && frand() < f.swap;
+    const jitter = 1 + (frand() * 2 - 1) * ZONE_FLORA.jitter;
+    t.color = new THREE.Color(swapped ? f.swapTint : f.tint).multiplyScalar(jitter);
+    const name = swapped ? f.sprite : 'tree';
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(t);
+  }
+  for (const [name, all] of byName) {
+    const mesh = createSpriteInstances(name, Math.max(1, all.length));
+    all.forEach((t, i) => mesh.setColorAt(i, t.color));
+    worldScene.add(mesh);
+    treeGroups.push({ name, mesh, all, items: all, colored: true });
+  }
+}
+
+function zoneIndexAt(x, z) {
+  const r = Math.hypot(x, z);
+  const i = ZONES.findIndex((zn) => r >= zn.inner && r < zn.outer);
+  return i < 0 ? ZONES.length - 1 : i; // 4 góc vuông của bản đồ thuộc vùng ngoài cùng
+}
+
+// ---------- Tiểu cảnh kể chuyện (sau 1.1): đèn lồng cửa ngõ, biển chỉ đường, xe goòng, rễ hắc ám ----------
+
+// Vật trang trí cố định (decor.js), không phải thực thể: mỗi sprite 1 InstancedMesh, không đổ bóng, không chọn được.
+// Nhóm gọn một chỗ (quanh hang Boss) bỏ vẽ khi ngoài khung nhìn (bao cầu tính lại khi đổi ma trận).
+function placeDecor(scene) {
+  const byName = new Map();
+  for (const d of decorPlacements()) {
+    if (!byName.has(d.sprite)) byName.set(d.sprite, []);
+    byName.get(d.sprite).push({ ...d, scale: DECOR.scales[d.sprite] ?? 1, light: DECOR.sprites[d.sprite]?.light });
+  }
+  for (const [name, all] of byName) {
+    const mesh = createSpriteInstances(name, all.length);
+    mesh.frustumCulled = true;
+    scene.add(mesh);
+    decorGroups.push({ name, mesh, all, items: all, colored: false });
+  }
+  decorLights = decorGroups.flatMap((g) => g.items.filter((it) => it.light));
 }
 
 // ---------- Vành đá quanh Vùng 0: tảng đá vẽ gộp (2 draw call), không đổ bóng ----------
@@ -241,7 +288,8 @@ function placeGrass(scene) {
     const z = Math.sin(a) * r;
     if (Math.abs(x) > MAP.halfSize - 1 || Math.abs(z) > MAP.halfSize - 1) continue;
     if (avoid.some((o) => Math.hypot(x - o.x, z - o.z) < o.r)) continue;
-    const zone = Math.max(0, ZONES.findIndex((zn) => r >= zn.inner && r < zn.outer));
+    if (pathDistance(x, z) < G.clearPath) continue; // đường mòn
+    const zone = zoneIndexAt(x, z);
     lists[flower ? 1 : 0].push({ x, z, scale, base: scale, tint: G.tints[zone] });
   }
   ['grassTuft', 'flowerTuft'].forEach((name, g) => {
@@ -358,24 +406,35 @@ function updateRaidArrows(state) {
   });
 }
 
-// Cây nằm trong chỗ đã xây công trình bị dọn đi (tính lại từ danh sách công trình, nên tải save cũng đúng).
-function updateTrees(state, yaw) {
+// Cây và tiểu cảnh nằm trong chỗ đã xây công trình bị dọn đi (tính lại từ danh sách công trình, nên tải save cũng đúng).
+function updateFlora(state, yaw) {
   const buildings = state.entities.filter((e) => ENTITIES[e.type].kind === 'building');
   const key = buildings.map((b) => b.id).join(',');
-  if (key !== treeBuildingsKey) {
-    treeBuildingsKey = key;
+  if (key !== floraBuildingsKey) {
+    floraBuildingsKey = key;
     const margin = 0.5;
-    treeItems = allTrees.filter((t) =>
-      !buildings.some((b) => {
-        const f = footprintOf(b.type, b.x, b.z);
-        return Math.abs(t.x - b.x) < f.w / 2 + margin && Math.abs(t.z - b.z) < f.h / 2 + margin;
-      }));
-    trees.count = treeItems.length;
-    treeYaw = null;
+    for (const g of [...treeGroups, ...decorGroups]) {
+      g.items = g.all.filter((t) =>
+        !buildings.some((b) => {
+          const f = footprintOf(b.type, b.x, b.z);
+          return Math.abs(t.x - b.x) < f.w / 2 + margin && Math.abs(t.z - b.z) < f.h / 2 + margin;
+        }));
+      g.mesh.count = g.items.length;
+      if (g.colored) {
+        g.items.forEach((t, i) => g.mesh.setColorAt(i, t.color));
+        if (g.mesh.instanceColor) g.mesh.instanceColor.needsUpdate = true;
+      }
+    }
+    decorLights = decorGroups.flatMap((g) => g.items.filter((it) => it.light));
+    floraYaw = null;
   }
-  if (yaw === treeYaw) return; // chỉ cập nhật ma trận khi camera xoay hoặc cây đổi
-  treeYaw = yaw;
-  setSpriteInstances(trees, treeItems, yaw);
+  if (yaw === floraYaw) return; // chỉ cập nhật ma trận khi camera xoay hoặc cây đổi
+  floraYaw = yaw;
+  for (const g of treeGroups) setSpriteInstances(g.mesh, g.items, yaw);
+  for (const g of decorGroups) {
+    setSpriteInstances(g.mesh, g.items, yaw);
+    g.mesh.boundingSphere = null; // three.js tính lại bao cầu (bỏ vẽ khi ngoài khung nhìn) theo ma trận mới
+  }
 }
 
 // ---------- Bóng mờ xem trước khi xây ----------
@@ -770,7 +829,7 @@ export function updateWorld(state, dt) {
 
   syncStructures(state);
   updateGlows(state, state.camera.yaw);
-  updateTrees(state, state.camera.yaw);
+  updateFlora(state, state.camera.yaw);
   updateRocks(state.camera.yaw);
   updateMotion(state);
   updateGrass(state, state.camera.yaw);
@@ -850,7 +909,12 @@ function createGroundMaterial(map) {
       uZoneBlend: { value: ZONE_ATMOSPHERE.groundBlendMeters },
       uGroundCells: { value: NIGHT_LIGHTS.poolCellsPerMeter },
       uTileMeters: { value: MAP.groundTileMeters },
-      uZoneCount: { value: ZONE_ATMOSPHERE.zones.length },
+      uAtlasCells: { value: ZONE_ATMOSPHERE.zones.length + 1 }, // + ô đất nện của đường mòn
+      // Đường mòn (sau 1.1) — cùng công thức với decor.js › pathDistance()
+      uPathA: { value: new THREE.Vector4(PATHS.plazaRadius, PATHS.halfWidth, PATHS.edge, RING.gateCenter) },
+      uPathB: { value: new THREE.Vector4(PATHS.start, PATHS.straightFrom, PATHS.fadeFrom, PATHS.end) },
+      uPathC: { value: new THREE.Vector4(PATHS.meander, PATHS.meanderWave, PATHS.endHalfWidth, PATH_PHASE) },
+      uGateDirs: { value: GATES.map((g) => new THREE.Vector4(g.dx, g.dz, g.lx, g.lz)) },
     });
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', 'varying vec2 vGroundWorld;\nvoid main() {')
@@ -864,8 +928,31 @@ uniform vec3 uZoneEdges;
 uniform float uZoneBlend;
 uniform float uGroundCells;
 uniform float uTileMeters;
-uniform float uZoneCount;
+uniform float uAtlasCells;
+uniform vec4 uPathA;
+uniform vec4 uPathB;
+uniform vec4 uPathC;
+uniform vec4 uGateDirs[4];
 const float GROUND_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+// Khoảng cách tới mép đường mòn (< 0 là trên đường); fade: 0 → 1 từ fadeFrom tới end (đường thưa dần)
+float pathDistance(vec2 p, out float fade) {
+  float d = length(p) - uPathA.x;
+  fade = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 g = uGateDirs[i];
+    float radial = dot(p, g.xy);
+    if (radial < uPathB.x || radial > uPathB.w) continue;
+    float taper = smoothstep(uPathB.x, uPathB.x + 3.0, radial) * (1.0 - smoothstep(uPathB.y - 4.0, uPathB.y, radial));
+    float lat = dot(p, g.zw) - uPathA.w - uPathC.x * taper * sin(radial * 6.2831853 / uPathC.y + float(i) * uPathC.w);
+    float t = clamp((radial - uPathB.z) / (uPathB.w - uPathB.z), 0.0, 1.0);
+    float di = abs(lat) - mix(uPathA.y, uPathC.z, t);
+    if (di < d) {
+      d = di;
+      fade = t;
+    }
+  }
+  return d;
+}
 void main() {`)
       // Chất đất theo vùng (M6, đợt 6B): chọn ô atlas theo bán kính; ranh giới vùng lệch theo lốm đốm Bayer của ô điểm ảnh
       // (dải uZoneBlend m) → chuyển chất đất kiểu pixel, không trộn mờ. Ô 0 lặp đúng như texture cũ (4 m mỗi ô).
@@ -877,8 +964,18 @@ void main() {`)
     float gr = length((gcell + 0.5) / uGroundCells);
     zone = step(uZoneEdges.x + gb * uZoneBlend, gr) + step(uZoneEdges.y + gb * uZoneBlend, gr) + step(uZoneEdges.z + gb * uZoneBlend, gr);
   }
+  // Đường mòn (sau 1.1): chỉ xét điểm gần 2 trục cửa hoặc gần Đài; mép đường lốm đốm Bayer, ra ngoài cửa thưa dần
+  vec2 pcell = floor(vGroundWorld * uGroundCells);
+  vec2 pp = (pcell + 0.5) / uGroundCells;
+  float reach = uPathA.y + uPathC.x + uPathA.z;
+  if (min(abs(pp.x - uPathA.w), abs(pp.y - uPathA.w)) < reach || length(pp) < uPathA.x + uPathA.z) {
+    float pb = (GROUND_BAYER[int(mod(pcell.x, 4.0)) + int(mod(pcell.y, 4.0)) * 4] + 0.5) / 16.0;
+    float fade;
+    float pd = pathDistance(pp, fade);
+    if (pd < (pb - 0.5) * uPathA.z && pb >= fade) zone = uAtlasCells - 1.0;
+  }
   vec2 tuv = fract(vec2(vGroundWorld.x, -vGroundWorld.y) / uTileMeters);
-  diffuseColor *= texture2D(map, vec2((zone + tuv.x) / uZoneCount, tuv.y));`);
+  diffuseColor *= texture2D(map, vec2((zone + tuv.x) / uAtlasCells, tuv.y));`);
   };
   material.customProgramCacheKey = () => 'ground-zones-no-point-lights';
   return material;
@@ -957,7 +1054,7 @@ function createLightPools(scene) {
 // được biên dịch ngay từ đầu, không biên dịch lúc đang chơi khi xây công trình đầu tiên.
 function createGlowInstances(scene) {
   const cap = NIGHT_LIGHTS.glowCapacity;
-  for (const def of Object.values(ENTITIES)) {
+  for (const def of [...Object.values(ENTITIES), ...Object.values(DECOR.sprites)]) {
     for (const g of def.glows ?? []) {
       if (g.sprite && !glowMeshes.has(g.sprite)) glowMeshes.set(g.sprite, createSpriteInstances(g.sprite, cap));
       if (!glowMeshes.has(g.glow)) glowMeshes.set(g.glow, createSpriteInstances(g.glow, cap, { glow: true }));
@@ -987,13 +1084,9 @@ function updateGlows(state, yaw) {
     counts.set(name, i + 1);
   };
   _gq.setFromAxisAngle(_gup, yaw);
-  for (const e of state.entities) {
-    const def = ENTITIES[e.type];
-    if (!def.glows) continue;
-    const parent = meshes.get(e.id)?.geometry.parameters;
-    if (!parent) continue;
-    _gpBase.set(e.x, 0, e.z);
-    const lit = NIGHT_LIGHTS.glowIntensity * flicker(e.id, worldTime, def.light?.flicker ?? 0);
+  const putAll = (def, id, x, z, parent) => {
+    _gpBase.set(x, 0, z);
+    const lit = NIGHT_LIGHTS.glowIntensity * flicker(id, worldTime, def.light?.flicker ?? 0);
     for (const g of def.glows) {
       const ox = g.x / PIXELS_PER_METER - parent.width / 2;
       const oy = parent.height - g.y / PIXELS_PER_METER;
@@ -1002,6 +1095,17 @@ function updateGlows(state, yaw) {
       const day = g.day ?? NIGHT_LIGHTS.glowDay;
       put(g.glow, ox, oy, SPRITE.weaponLayerOffset * 2, _gc.setScalar(day + (lit - day) * lampLevel));
     }
+  };
+  for (const e of state.entities) {
+    const def = ENTITIES[e.type];
+    if (!def.glows) continue;
+    const parent = meshes.get(e.id)?.geometry.parameters;
+    if (parent) putAll(def, e.id, e.x, e.z, parent);
+  }
+  for (const g of decorGroups) {
+    const def = DECOR.sprites[g.name];
+    if (!def?.glows) continue;
+    for (const it of g.items) putAll(def, it.id, it.x, it.z, g.mesh.geometry.parameters);
   }
   for (const [name, mesh] of glowMeshes) {
     const n = counts.get(name) ?? 0;
@@ -1017,6 +1121,7 @@ const _poolColor = new THREE.Color();
 const _poolQ = new THREE.Quaternion();
 function updateNightLights(state, dt) {
   const sources = lightSources(state, lampLevel, worldTime);
+  if (lampLevel > 0) sources.push(...staticLightSources(decorLights, lampLevel, worldTime));
   const { x, z } = state.chief;
   const pools = nearestSources(sources, x, z, NIGHT_LIGHTS.poolMax, { maxDistance: NIGHT_LIGHTS.poolRange });
   pools.forEach((s, i) => {

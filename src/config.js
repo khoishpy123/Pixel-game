@@ -444,6 +444,21 @@ export const AUDIO = {
       },
     },
   },
+  // Âm nền theo vùng (sau 1.1): tiếng ồn hồng qua 1 bộ lọc dải (freq Hz, q) + 1 nốt trầm (drone, droneHz), theo vùng Trưởng
+  // làng đứng (trọng số zoneWeights, chuyển dần trong glideSeconds). Cơn gió: biên độ dao động gust (0–1) với nhịp gustHz.
+  // Đi qua bus hiệu ứng (thanh trượt Hiệu ứng; phím M "tắt hết" thì tắt). Nhạc chiến đấu / báo động / Boss (musicMood)
+  // → nhỏ còn duck lần; ban đêm nhân nightMul. gain chỉnh để mỗi vùng nhỏ hơn nhạc nền ban ngày ~7–8 dB.
+  ambience: {
+    glideSeconds: 1.5,
+    duck: 0.35,
+    nightMul: 0.8,
+    zones: [
+      { freq: 420, q: 0.5, gain: 0.125, gustHz: 0.07, gust: 0.6, drone: 0, droneHz: 55 }, // Thung Lũng: gió nhẹ thoáng
+      { freq: 2400, q: 0.8, gain: 0.19, gustHz: 0.19, gust: 0.75, drone: 0, droneHz: 55 }, // Rừng Bóng Râm: lá xào xạc
+      { freq: 700, q: 7, gain: 0.45, gustHz: 0.05, gust: 0.5, drone: 0.012, droneHz: 73 }, // Hang Đá: gió rít vang hang
+      { freq: 200, q: 1.2, gain: 0.12, gustHz: 0.11, gust: 0.45, drone: 0.022, droneHz: 49 }, // Lõi Rừng Sương Tím: trầm rung
+    ],
+  },
 };
 
 export const UI = {
@@ -1199,7 +1214,7 @@ export const ENV_MOTION = {
   // (1 − squash) chiều cao, dựng lại sau recoverSeconds (3 bậc). tints[i]: màu nhân của vùng i.
   grass: {
     count: 900, radius: 72, flowerShare: 0.18, cellMeters: 2,
-    clearRocks: 1.2, clearNodes: 1.2, clearSpots: 1.5,
+    clearRocks: 1.2, clearNodes: 1.2, clearSpots: 1.5, clearPath: 0.3, // clearPath: m tính từ mép đường mòn (PATHS)
     pressRadius: 0.45, pressRange: 14, maxPressers: 24, recoverSeconds: 1.8, squash: 0.55,
     tints: [0xffffff, 0xb4d4a0, 0xd8c49a, 0xc4b0e0],
   },
@@ -1214,6 +1229,7 @@ export const WORLD = {
   treeClearRadius: 9, // khoảng trống quanh Đài Tinh Thạch Gốc
   treeClearAroundSpots: 7, // khoảng trống quanh Bệ Đá Cổ / trại quái
   treeClearAroundNodes: 2.5,
+  treeClearPath: 1.5, // m — không mọc cây cách mép đường mòn (PATHS) gần hơn chừng này
   // Thực thể cố định khi bắt đầu ván mới (trại quái + Bệ Đá Cổ của 12 khu sương do state.js sinh ra).
   // wander: bán kính quái đi lang thang quanh chỗ sinh ra.
   spawns: [
@@ -1242,5 +1258,70 @@ export const WORLD = {
     { id: 'stone-3', type: 'stoneNode', x: -6, z: -18 },
     { id: 'garden-1', type: 'mushroomGarden', x: -10, z: 15 },
     { id: 'garden-2', type: 'mushroomGarden', x: 20, z: -8 },
+  ],
+};
+
+// Đường mòn đất nện (sau 1.1): sân đất quanh Đài + 4 đường từ sân ra 4 cửa ngõ, ra ngoài cửa thì hẹp và thưa dần tới end.
+// world.js tô trong shader mặt đất (ô atlas riêng, mép ghép lốm đốm Bayer), decor.js › pathDistance() là bản JS cùng công
+// thức để cỏ / cây chừa đường. Đường đi dọc trục cửa (lệch ngang RING.gateCenter), uốn nhẹ meander m (bước sóng
+// meanderWave m) trong khoảng [start, straightFrom] rồi thẳng vào khe cửa. Chỉ là hình ảnh, không đổi đường đi của đơn vị.
+export const PATHS = {
+  plazaRadius: 4.5, // m — sân đất quanh Đài
+  halfWidth: 1.1, // m — nửa bề rộng đường
+  edge: 0.6, // m — dải lốm đốm ở mép đường
+  start: 3,
+  meander: 0.8,
+  meanderWave: 11,
+  straightFrom: 17, // m — từ đây ra tới cửa đường thẳng theo trục cửa
+  fadeFrom: 27, // m — ra ngoài cửa: hẹp và thưa dần (lốm đốm) tới end
+  end: 42,
+  endHalfWidth: 0.5,
+  ground: { base: '#806c46', tones: ['#715f3d', '#8c7650', '#97815c', '#786543'], specks: [['#b39c70', '#56472e', 26], ['#5f503a', '#433727', 10], ['#5f8541', '#44652f', 8]] },
+};
+
+// Cây theo vùng (sau 1.1): cây rải như cũ (cùng vị trí, cùng seed); mỗi vùng đổi tỉ lệ swap số cây sang sprite riêng
+// (Hang Đá: cột đá nhọn + cụm Lam Thạch; Lõi Rừng Sương Tím: cây khô thân xoắn + gai Hổ Phách), mọi cây nhân màu
+// (instanceColor, không thêm draw call) theo tint của vùng × lệch ngẫu nhiên ±jitter từng cây. Không vào save.
+export const ZONE_FLORA = {
+  seed: 0x7a3e, // seed riêng: không làm lệch cách rải cây / đá / cỏ
+  jitter: 0.08,
+  zones: [
+    { tint: 0xffffff, sprite: null, swap: 0 }, // Thung Lũng
+    { tint: 0xb0cca8, sprite: null, swap: 0 }, // Rừng Bóng Râm: cây cũ, tán tối và lạnh hơn
+    { tint: 0xc8bc9c, sprite: 'caveSpire', swap: 0.75, swapTint: 0xffffff }, // Hang Đá: cây còn lại ngả xám ô liu
+    { tint: 0xa898c8, sprite: 'twistedTree', swap: 1, swapTint: 0xffffff }, // Lõi Rừng Sương Tím: toàn cây khô (cây lá xanh nhân màu vẫn xanh)
+  ],
+};
+
+// Tiểu cảnh kể chuyện (sau 1.1): vật trang trí cố định — không phải thực thể (không vào state / save, không va chạm, không
+// chọn được, không đổ bóng). decor.js › decorPlacements() tính vị trí, world.js vẽ gộp mỗi sprite 1 InstancedMesh (nhóm
+// quanh hang Boss tự bỏ vẽ khi ngoài khung nhìn), dọn vật nằm trong chỗ đã xây công trình như cây.
+// sprites[tên]: light / glows như trường cùng tên của ENTITIES (đèn lồng sáng ban đêm, có vũng sáng mặt đất).
+export const DECOR = {
+  sprites: {
+    stoneLantern: { light: { color: 0xfbbf24, radius: 3.2, flicker: 0.2 }, glows: [{ glow: 'lanternGlow', x: 8.5, y: 18 }] },
+  },
+  scales: { minecart: 1.2, mineBeam: 1.2, darkRoots: 1.4, runeStone: 1.2 }, // phóng to cả sprite (mặc định 1)
+  // Đèn Lồng Đá Rêu: 2 chiếc 2 bên mỗi cửa (lệch ngang ±lateral m so với tâm cửa), phía trong vành đá
+  gateLanterns: { sprite: 'stoneLantern', radial: 20.5, lateral: 4.3 },
+  // Biển Chỉ Đường & Rào Gỗ Mục dọc đường mòn ra Vùng 1: mỗi cửa 1 chiếc ở mỗi bán kính, so le hai bên đường
+  signposts: { sprite: 'signpost', radial: [31, 38], lateral: 2.6 },
+  // Quanh hang Boss: dx, dz (m) tính từ hang, ngoài vùng đánh (đập đất 4 m, tia quét 9 m)
+  lairs: [
+    {
+      at: GOLEM.lair, // xe goòng hỏng, cột chống mỏ: báo khu nguy hiểm ở Hang Đá phía Bắc
+      items: [
+        { sprite: 'minecart', dx: 5, dz: 4.5 }, { sprite: 'mineBeam', dx: -5.5, dz: 4 }, { sprite: 'mineBeam', dx: 6.5, dz: -1.5 },
+        { sprite: 'minecart', dx: -6.5, dz: -2 }, { sprite: 'mineBeam', dx: 1.5, dz: 6.5 },
+      ],
+    },
+    {
+      at: ANCIENT_TREE.lair, // bia đá cổ, rễ hắc ám quanh bãi Cổ Thụ ở Lõi Rừng phía Nam
+      items: [
+        { sprite: 'darkRoots', dx: -7, dz: -7 }, { sprite: 'runeStone', dx: 0.5, dz: -10 }, { sprite: 'darkRoots', dx: 8, dz: -6 },
+        { sprite: 'darkRoots', dx: -10, dz: 1 }, { sprite: 'runeStone', dx: 10, dz: 2 }, { sprite: 'darkRoots', dx: 7.5, dz: 7 },
+        { sprite: 'darkRoots', dx: -7, dz: 7.5 },
+      ],
+    },
   ],
 };
