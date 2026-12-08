@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { S, newGame, entitiesOf, findNonFinite, addSoldiers, run, seedRandom } from './helpers.mjs';
 import { serialize, hydrate } from '../src/storage.js';
-import { SAVE_VERSION } from '../src/config.js';
+import { SAVE_VERSION, ENTITIES, WORLD } from '../src/config.js';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const saveOf = (s) => clone(serialize(s));
@@ -39,6 +39,23 @@ test('migrate không thêm Boss trùng nếu save đã có', () => {
   const back = hydrate(d);
   assert.equal(entitiesOf(back, 'stoneGolem').length, 1);
   assert.equal(entitiesOf(back, 'ancientTree').length, 1);
+});
+
+test('migrate v4 → v5: tính lại máu quái theo bảng mới, dời nhà Bọ lang thang', () => {
+  const d = saveOf(newGame());
+  d.saveVersion = 4;
+  const lord = d.entities.find((e) => e.type === 'beetleLord' && e.level === 1);
+  lord.maxHp = 180;
+  lord.hp = 90; // còn 50%
+  const beetle = d.entities.find((e) => e.id === 'beetle-2');
+  Object.assign(beetle, { homeX: -13, homeZ: -6 });
+  const back = hydrate(d);
+  const lord2 = back.entities.find((e) => e.id === lord.id);
+  assert.equal(lord2.maxHp, ENTITIES.beetleLord.maxHp);
+  assert.equal(lord2.hp, Math.round(ENTITIES.beetleLord.maxHp / 2));
+  const home = WORLD.spawns.find((s) => s.id === 'beetle-2');
+  const beetle2 = back.entities.find((e) => e.id === 'beetle-2');
+  assert.deepEqual([beetle2.homeX, beetle2.homeZ], [home.x, home.z]);
 });
 
 test('từ chối save của bản game mới hơn', () => {

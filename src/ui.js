@@ -482,7 +482,7 @@ function updateResources(state) {
     .join(' · ');
   const villagers = state.entities.filter((e) => e.type === 'villager');
   const idle = villagers.filter((v) => v.job === null).length;
-  const hauling = villagers.filter((v) => v.job === 'HAUL').length;
+  const hauling = villagers.filter((v) => v.job === 'HAUL' || v.job === 'DELIVER').length;
   const waiting = villagers.filter((v) => v.job === 'WAITING').length;
   const pop = `${populationOf(state)}/${capacityOf(state)}`;
   const soldiers = state.entities.filter(isSoldier);
@@ -696,6 +696,7 @@ function villagerStatus(state, v) {
   if (state.raidActive) return 'Fog Raid — trú ẩn quanh Đài';
   if (v.fleeing) return 'Bị tấn công — chạy về Đài nghỉ';
   if (v.job === 'WAITING') return 'Đang chờ chỗ ở (xây thêm Nhà Gỗ)';
+  if (v.job === 'DELIVER') return 'Nộp nốt chuyến hàng rồi nghỉ';
   if (v.job === 'HAUL') {
     const node = findEntity(state, v.nodeId);
     return `Khuân vác ${node ? ENTITIES[node.type].name : ''} · ${HAUL_PHASES[v.phase] ?? ''}`;

@@ -336,7 +336,7 @@ function assignWorker(state, node) {
   state.events.push({ type: 'workerAssigned', id: best.id, nodeId: node.id });
 }
 
-// Thôi việc: về nhàn rỗi, bỏ mẻ đang mang dở (nếu có).
+// Thôi việc: về nhàn rỗi, bỏ mẻ đang mang dở (nếu có — vd. điểm khai thác bị sương phủ lại).
 function stopWork(v) {
   Object.assign(v, { job: null, nodeId: null, phase: null, timer: 0, dropId: null, carryRes: null, carryAmount: 0 });
 }
@@ -344,9 +344,10 @@ function stopWork(v) {
 function unassignWorker(state, node) {
   const workers = workersAt(state, node.id);
   if (workers.length === 0) return;
-  // Ưu tiên rút người chưa mang hàng để đỡ mất mẻ
+  // Ưu tiên rút người chưa mang hàng; người đang mang hàng thì nộp nốt chuyến đó rồi mới nghỉ (không mất mẻ)
   const v = workers.find((w) => w.carryAmount === 0) ?? workers[workers.length - 1];
-  stopWork(v);
+  if (v.carryAmount > 0) Object.assign(v, { job: 'DELIVER', nodeId: null, phase: 'TO_DROP', timer: 0 });
+  else stopWork(v);
   state.events.push({ type: 'workerUnassigned', id: v.id, nodeId: node.id });
 }
 
@@ -384,20 +385,26 @@ function updateHaul(state, v, node, dt) {
     v.dropId = nearestDropOff(state, v)?.id ?? null;
     return;
   }
-  // TO_DROP: điểm tập kết bị mất (sau này phá công trình) thì tìm cái gần nhất khác
+  if (!deliverCarried(state, v, dt)) return;
+  v.phase = 'TO_NODE';
+}
+
+// Mang mẻ hàng về điểm tập kết gần nhất; true khi đã nộp xong.
+// Điểm tập kết bị mất (sau này phá công trình) thì tìm cái gần nhất khác.
+function deliverCarried(state, v, dt) {
   let drop = findEntity(state, v.dropId);
   if (!drop) {
     drop = nearestDropOff(state, v);
     v.dropId = drop?.id ?? null;
-    if (!drop) return;
+    if (!drop) return false;
   }
-  if (!walkTo(state, v, drop.x, drop.z, speed, dt, HAUL.dropReach[drop.type])) return;
+  if (!walkTo(state, v, drop.x, drop.z, ENTITIES.villager.moveSpeed, dt, HAUL.dropReach[drop.type])) return false;
   state.storage[v.carryRes] += v.carryAmount;
   state.events.push({ type: 'villagerDeposit', id: v.id, resource: v.carryRes, amount: v.carryAmount, x: v.x, z: v.z });
   v.carryRes = null;
   v.carryAmount = 0;
   v.dropId = null;
-  v.phase = 'TO_NODE';
+  return true;
 }
 
 // Bị quái đánh (combat.js bật fleeing): chạy về Đài, nghỉ hồi đầy máu rồi quay lại việc cũ.
@@ -475,6 +482,11 @@ function updateVillagers(state, dt) {
     }
     if (v.fleeing) {
       updateFlee(state, v, dt);
+      continue;
+    }
+    if (v.job === 'DELIVER') {
+      // Bị rút khỏi điểm khai thác khi đang mang hàng: nộp nốt rồi nhàn rỗi
+      if (deliverCarried(state, v, dt)) stopWork(v);
       continue;
     }
     if (v.job === 'HAUL') {
