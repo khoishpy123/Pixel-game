@@ -34,6 +34,28 @@ Tách từ `CLAUDE.md` mục 2 (mục đó giữ cây thư mục và các luật
   - `raid.js` nhân `nightPressureMul()` trong `pressureRate()` và đẩy sự kiện `nightfall` / `daybreak` (so buổi ở `time − dt` với `time`, nên không cần nhớ gì giữa các frame). `combat.js` nhân `nightMonsterDamageMul()` trong `monsterDmgMul()` (mọi đòn của quái).
   - Phím debug `F4` (`KEYBINDS.skipTime`, xử lý ở `main.js`) cộng thẳng `state.time` tới buổi kế tiếp.
 
+## Ánh sáng ban đêm (`lighting.js`, M6 đợt 6A)
+
+- `lighting.js` chỉ import `config.js`, gồm hàm thuần: `lightSources(state, lamp, time)` đọc trường `light` của `ENTITIES` (`color`, `radius`, `intensity`, `flicker`, `requires: { trường: giá trị }`, `tierColor: 'trường bậc'`, `ownLight`) → `[{ id, x, z, color, radius, strength, ownLight }]`; `nearestSources()` chọn nguồn gần nhất; `updateSharedSlots()` chuyển đèn dùng chung; `flicker()` (lửa nhảy bậc `NIGHT_LIGHTS.flickerHz`) và `breathe()` (tinh thể thở 3 bậc) lệch pha theo `idHash(id)`. Không giữ trạng thái, không mesh — thêm nguồn sáng mới chỉ cần khai báo `light` (và `glows` nếu có đèn lồng), không sửa code.
+- `lamp` = `nightFactor` (từ `dayLight()` mà `world.js` đã tính): `0` ban ngày → không có nguồn nào, mọi đèn tắt.
+- `world.js` mỗi frame (`updateNightLights`, `updateGlows`):
+  - **Vũng sáng mặt đất:** `poolMax` nguồn gần Trưởng làng (trong `poolRange`) → ma trận + `instanceColor` của 1 `InstancedMesh` phẳng ở `poolHeight`. Shader tự tính bậc + lốm đốm theo ô điểm ảnh thế giới, hòa "screen" (`CustomBlending`: `OneMinusDstColor`, `One`), `transparent` + không ghi chiều sâu → nằm dưới sương mù (sương đặc vẽ trước, che vũng).
+  - **Mặt cỏ không nhận đèn điểm:** `createGroundMaterial` thay chunk `lights_fragment_begin` bỏ khối `NUM_POINT_LIGHTS` (three.js thay chữ đó bằng số trước khi biên dịch nên không `#undef` được). Nâng phiên bản three.js mà chunk đổi thì `console.warn` và mặt cỏ trở lại nhận đèn điểm (không vỡ game).
+  - **Đèn dùng chung:** `NIGHT_LIGHTS.shared.count` `PointLight` tạo trong `createWorld`, gán qua `updateSharedSlots` cho nguồn gần nhất không có `ownLight` (Đài giữ `altarLight` riêng).
+  - **Đèn lồng / lửa lò:** mỗi tên sprite trong `glows` có 1 `InstancedMesh` tạo trong `createWorld` (khung: vật liệu sprite chung như cây; lớp phát sáng: `MeshBasicMaterial` + `instanceColor`), đặt theo billboard của công trình (`cameraYaw`) + lệch `SPRITE.weaponLayerOffset` về phía camera.
+  - Mọi `InstancedMesh` mới luôn vẽ ≥ 1 thể hiện (thể hiện cỡ 0 khi chưa có gì) để shader biên dịch lúc dựng thế giới.
+- `combat.js` chỉ đọc `breathe()` và `dayLight().glow` cho vũ khí (`applyEmissive`), chớp trắng vẫn ưu tiên.
+- Không có gì của phần này vào `state` → không đổi `SAVE_VERSION`.
+
+## Không khí theo vùng (`atmosphere.js`, `ambient.js`, M6 đợt 6B)
+
+- **Màu theo vùng:** `zoneWeights(r)` cho trọng số 4 vùng theo bán kính (trộn mượt trong `ZONE_ATMOSPHERE.blendMeters` quanh mỗi ranh giới). `zoneGrade(light, x, z)` nhân màu trời / nắng / đèn bán cầu của `dayLight()` với hệ số vùng và trả `fogDistance` (nhân tầm `scene.fog`). `world.js` gọi với vị trí Trưởng làng mỗi frame. Vùng 0 có hệ số trắng `0xffffff` → cảnh làng không đổi so với trước M6 (test canh).
+- **Mặt đất:** 1 atlas 4 ô (`createGroundAtlas` ở `sprites.js`), ô Vùng 0 vẽ bằng đúng bảng màu và chuỗi `rand` cũ của `world.js` (đổi thứ tự gọi `rand` là cây đổi chỗ). Shader mặt cỏ chọn ô theo bán kính, ranh giới ghép lốm đốm Bayer trong `groundBlendMeters`; điểm ở sâu trong Vùng 0 bỏ qua nhánh trộn.
+- **Gió:** `wind(time)` → hướng + cơn gió (`ZONE_ATMOSPHERE.wind`). `world.js` **cộng dồn** quãng trôi (`windDrift`) mỗi frame rồi đưa vào shader sương / sương sát đất / hạt, để gió đổi tốc độ không làm cả lớp nhảy chỗ.
+- **Sương chiến tranh:** thêm `uDrift`, lớp dải sương tím ở `FOG.wispHeight` (tính điểm trên mặt phẳng cao hơn theo tia nhìn → thị sai) và mép "thở" `FOG.breatheMeters`. Chỉ đổi phần hình ảnh; vùng nào bị sương che vẫn theo `isFogged()`.
+- **Sương sát đất (`ambient.js`):** mặt phẳng `ShaderMaterial` bám Trưởng làng ở `groundMist.height`, vệt dài theo hướng gió, `discard` theo Bayer, `#include <colorspace_fragment>` (thiếu dòng này sương tối sẫm). Mức sương `groundMistLevel(time)` (rạng sáng + ban đêm). Hết sương thì thu nhỏ mesh, **không** `visible = false` (để shader biên dịch lúc dựng thế giới).
+- **Hạt:** 1 `InstancedBufferGeometry` (atlas `motes` 8 ô), mỗi hạt có `aSeed`; chuyển động (rơi, trôi theo gió, bay lên, vòng đời) tính trong vertex shader từ `uTime` nên JS chỉ đặt vài uniform. Phần đầu là hạt môi trường quanh Trưởng làng (loại / mật độ theo vùng, bào tử Vùng 3 sáng ban đêm); phần sau là hạt của nguồn phát (`aEmitter`): khói từ trường `smoke {x, y, always}` (toạ độ pixel trên sprite, xoay theo `cameraYaw`), tàn lửa từ `embers`. Thuộc tính nguồn phát chỉ đẩy lên GPU khi danh sách nguồn / góc camera đổi.
+
 ## Đạn bay, đầu vào & lệnh
 
 - **Đạn bay là dữ liệu gameplay:** đòn đánh xa (Trưởng làng, Cung thủ, Pháp sư) tạo phần tử trong `state.projectiles`; sát thương tính khi đạn chạm mục tiêu, mục tiêu chết giữa đường thì đạn tan. `fx.js` chỉ vẽ đạn theo `state.projectiles`.

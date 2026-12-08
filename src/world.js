@@ -2,11 +2,15 @@
 import * as THREE from 'three';
 import {
   MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD, DAY_NIGHT,
+  PIXELS_PER_METER, NIGHT_LIGHTS, ZONE_ATMOSPHERE,
 } from './config.js';
 import { dayLight, clockTime } from './daynight.js';
+import { lightSources, nearestSources, updateSharedSlots, flicker, breathe } from './lighting.js';
+import { zoneGrade, wind, groundMistLevel } from './atmosphere.js';
+import { createAmbient, updateAmbient } from './ambient.js';
 import {
   createSpriteMesh, releaseSpriteMesh, createSpriteInstances, setSpriteInstances,
-  createGroundTexture, createGroundRing, createFootprintDecal, createGroundFan,
+  createGroundAtlas, createGroundRing, createFootprintDecal, createGroundFan,
 } from './sprites.js';
 import { findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS } from './state.js';
 import { footprintOf } from './economy.js';
@@ -33,6 +37,13 @@ let sun;
 let hemi;
 let altarLight; // PointLight cố định ở Đài, chỉ sáng về đêm (chỉ đổi intensity)
 let glowMul = 1; // hệ số phát sáng ban đêm cho Trụ Ánh Sáng, lõi Chòi Canh
+let lastLight = null; // ánh sáng ngày – đêm đã chỉnh màu vùng của frame này (updateDayNight)
+let lampLevel = 0; // 0 ban ngày → 1 đêm hẳn: đèn lồng, lửa lò, vũng sáng mặt đất, đèn dùng chung
+let worldTime = 0; // state.time của frame đang vẽ (nhấp nháy / thở)
+let lightPools; // InstancedMesh vũng sáng mặt đất (M6)
+const sharedLights = []; // PointLight dùng chung cho sprite (M6) — tạo 1 lần, chỉ đổi vị trí / intensity
+const sharedSlots = []; // [{ id, level }] — nguồn đang giữ mỗi đèn dùng chung (lighting.js › updateSharedSlots)
+const glowMeshes = new Map(); // tên sprite → InstancedMesh đèn lồng / lớp phát sáng (M6): mỗi loại 1 draw call cho cả làng
 let ground;
 let selectRing;
 let pingRing;
@@ -55,6 +66,7 @@ const raidArrows = []; // 4 Mũi Tên Đỏ ở 4 cửa (bật khi báo động 
 let ghostDecal;
 let ghostSprite = null;
 let fog;
+const windDrift = new THREE.Vector2(); // quãng gió đã thổi (m), cộng dồn mỗi frame — sương, sương sát đất, hạt bay dùng chung
 const fogClear = new Float32Array(12); // độ tan hiển thị của 12 khu (0 = sương dày, 1 = tan hết)
 const meshes = new Map(); // entityId → mesh công trình (mesh không bao giờ nằm trong state)
 
@@ -67,14 +79,10 @@ export function createWorld(scene, state) {
   scene.fog = new THREE.Fog(LIGHTING.fogColor, LIGHTING.fogNear, LIGHTING.fogFar);
 
   // Mặt đất
-  const groundTex = createGroundTexture(rand);
-  groundTex.wrapS = THREE.RepeatWrapping;
-  groundTex.wrapT = THREE.RepeatWrapping;
-  groundTex.repeat.set(size / MAP.groundTileMeters, size / MAP.groundTileMeters);
-  ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(size, size),
-    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, metalness: 0 }),
-  );
+  // Ô 0 (Thung Lũng) dùng bộ số của thế giới như trước M6 → cây mọc đúng chỗ cũ; ô vùng khác có seed riêng
+  const grounds = ZONE_ATMOSPHERE.zones.map((zz) => zz.ground);
+  const groundTex = createGroundAtlas(grounds.map((_, i) => (i === 0 ? rand : mulberry32(WORLD.seed + 101 * i))), grounds);
+  ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), createGroundMaterial(groundTex));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -89,6 +97,15 @@ export function createWorld(scene, state) {
   altarLight.position.set(altarSpot.x, al.height, altarSpot.z);
   altarLight.castShadow = false;
   scene.add(altarLight);
+  // Đèn dùng chung cho sprite (M6): số đèn cố định từ lúc dựng thế giới, ban ngày intensity = 0
+  const sh = NIGHT_LIGHTS.shared;
+  for (let i = 0; i < sh.count; i++) {
+    const light = new THREE.PointLight(0xffffff, 0, sh.distance, sh.decay);
+    light.castShadow = false;
+    sharedLights.push(light);
+    sharedSlots.push({ id: null, level: 0 });
+    scene.add(light);
+  }
   sun = new THREE.DirectionalLight(LIGHTING.sunColor, LIGHTING.sunIntensity);
   sun.castShadow = true;
   sun.shadow.mapSize.set(LIGHTING.shadowMapSize, LIGHTING.shadowMapSize);
@@ -99,6 +116,9 @@ export function createWorld(scene, state) {
   scene.add(sun, sun.target);
 
   syncStructures(state);
+  createGlowInstances(scene);
+  createLightPools(scene);
+  createAmbient(scene);
   placeTrees(rand);
   placeRocks();
   createRaidArrows();
@@ -331,7 +351,7 @@ function styleStructure(mesh, e) {
     const lit = e.tower === 'LIT';
     mesh.material.color.setHex(e.tower === 'OFF' ? 0x8a8a8a : 0xffffff);
     mesh.material.emissive.setHex(lit ? TOWER.litGlowColor : 0x000000);
-    mesh.material.emissiveIntensity = lit ? TOWER.litGlowIntensity * glowMul : 0;
+    mesh.material.emissiveIntensity = lit ? TOWER.litGlowIntensity * glowMul * breathe(e.id, worldTime, lampLevel) : 0;
   } else if (kind === 'node') {
     mesh.material.color.setHex(e.stock > 0 ? 0xffffff : 0x7a7a7a);
   } else if (e.type === 'fence') {
@@ -340,7 +360,7 @@ function styleStructure(mesh, e) {
     const core = mesh.children.find((c) => c.userData.role === 'core');
     const tier = WEAPON_TIERS[(e.coreTier ?? 1) - 1];
     core.material.emissive.setHex(tier.emissive ?? 0x000000);
-    core.material.emissiveIntensity = tier.emissive ? glowMul : 0;
+    core.material.emissiveIntensity = tier.emissive ? glowMul * breathe(e.id, worldTime, lampLevel) : 0;
   }
 }
 
@@ -399,6 +419,14 @@ const FOG_FRAGMENT = /* glsl */ `
   uniform vec3 uColorA;
   uniform vec3 uColorB;
   uniform vec3 uTint;
+  uniform vec2 uDrift;
+  uniform vec3 uWispColor;
+  uniform float uWispHeight;
+  uniform float uWispScale;
+  uniform float uWispDrift;
+  uniform float uBaseDrift;
+  uniform float uBreathe;
+  uniform float uBreatheSeconds;
   varying vec3 vWorld;
 
   const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -426,6 +454,8 @@ const FOG_FRAGMENT = /* glsl */ `
     // Lỗ nhìn quanh Trưởng làng, mép lởm chởm theo nhiễu
     float n = noise(g * 0.35 + uTime * 0.1);
     float d = length(g - uChief) + (n - 0.5) * uSoft;
+    d += sin(uTime * 6.2831853 / uBreatheSeconds + atan(g.y - uChief.y, g.x - uChief.x) * 3.0) * uBreathe; // mép "thở"
+
     density *= smoothstep(uVision - uSoft, uVision + uSoft, d);
 
     // Lốm đốm pixel (ô cố định trong thế giới)
@@ -434,9 +464,17 @@ const FOG_FRAGMENT = /* glsl */ `
     if (density <= (BAYER[bi] + 0.5) / 16.0) discard;
 
     // Mây tím trôi chậm, lượng tử hóa vài bậc cho hợp phong cách pixel
-    float m = noise(floor(vWorld.xz * uCells) / uCells * 0.08 + vec2(uTime * 0.02, uTime * 0.01));
+    // Lớp dưới: mây tím trôi chậm theo gió, lượng tử hóa vài bậc cho hợp phong cách pixel
+    float m = noise(floor(vWorld.xz * uCells) / uCells * 0.08 - uDrift * uBaseDrift * 0.08);
     m = floor(m * 4.0) / 3.0;
-    gl_FragColor = vec4(mix(uColorA, uColorB, m) * uTint, 1.0);
+    vec3 col = mix(uColorA, uColorB, m);
+    // Lớp trên (M6): điểm trên mặt phẳng ảo cao hơn theo cùng tia nhìn → lệch thị sai khi xoay / dời camera; trôi nhanh hơn
+    float tw = (cameraPosition.y - uWispHeight) / (cameraPosition.y - vWorld.y);
+    vec2 pw = cameraPosition.xz + (vWorld.xz - cameraPosition.xz) * tw;
+    float w = noise(floor(pw * uCells) / uCells * uWispScale - uDrift * uWispDrift * uWispScale);
+    w = floor(w * 4.0) / 3.0;
+    col = mix(col, uWispColor, w > 0.99 ? 0.55 : (w > 0.6 ? 0.2 : 0.0));
+    gl_FragColor = vec4(col * uTint, 1.0);
   }
 `;
 
@@ -459,6 +497,14 @@ function createFog(scene) {
       uColorA: { value: new THREE.Color(FOG.colorA) },
       uColorB: { value: new THREE.Color(FOG.colorB) },
       uTint: { value: new THREE.Color(0xffffff) }, // màu theo giờ trong ngày (đêm tối hơn)
+      uDrift: { value: windDrift }, // quãng gió đã thổi (m) — cộng dồn trong updateFog, không nhảy khi gió đổi
+      uWispColor: { value: new THREE.Color(FOG.wispColor) },
+      uWispHeight: { value: FOG.wispHeight },
+      uWispScale: { value: FOG.wispScale },
+      uWispDrift: { value: FOG.wispDrift },
+      uBaseDrift: { value: FOG.baseDrift },
+      uBreathe: { value: FOG.breatheMeters },
+      uBreatheSeconds: { value: FOG.breatheSeconds },
     },
   });
   fog = new THREE.Mesh(geometry, material);
@@ -471,6 +517,9 @@ function updateFog(state, dt) {
   const u = fog.material.uniforms;
   u.uChief.value.set(state.chief.x, state.chief.z);
   u.uTime.value = state.time;
+  const wnd = wind(state.time);
+  windDrift.x += wnd.x * dt;
+  windDrift.y += wnd.z * dt;
   // Khu có trụ sáng thì tan dần; trụ tắt (M4) thì sương phủ lại dần
   const step = dt / FOG.dissolveSeconds;
   for (const e of state.entities) {
@@ -496,14 +545,18 @@ export function updateWorld(state, dt) {
   const sin = Math.sin(state.camera.yaw);
   sun.position.set(x + o.x * cos + o.z * sin, o.y, z - o.x * sin + o.z * cos);
   sun.target.position.set(x, 0, z);
+  worldTime = state.time;
   updateDayNight(state);
+  updateNightLights(state, dt);
 
   syncStructures(state);
+  updateGlows(state, state.camera.yaw);
   updateTrees(state, state.camera.yaw);
   updateRocks(state.camera.yaw);
   updateRaidArrows(state);
   updateGhost(state);
   updateFog(state, dt);
+  updateAtmosphere(state);
   updateSelectRing(state);
   updatePriorityRing(state);
   updateAuraRing(state);
@@ -514,8 +567,9 @@ export function updateWorld(state, dt) {
 }
 
 // Chu kỳ ngày đêm: chỉ đổi màu / intensity của đèn có sẵn (không thêm, xóa đèn)
+// Màu ánh sáng ngày – đêm nhân thêm màu vùng Trưởng làng đang đứng (atmosphere.js, M6 đợt 6B).
 function updateDayNight(state) {
-  const l = dayLight(clockTime(state));
+  const l = zoneGrade(dayLight(clockTime(state)), state.chief.x, state.chief.z);
   sun.color.setHex(l.sunColor);
   sun.intensity = l.sunIntensity;
   hemi.color.setHex(l.hemiSky);
@@ -523,9 +577,253 @@ function updateDayNight(state) {
   hemi.intensity = l.hemiIntensity;
   worldScene.background.setHex(l.sky);
   worldScene.fog.color.setHex(l.sky);
+  worldScene.fog.near = LIGHTING.fogNear * l.fogDistance;
+  worldScene.fog.far = LIGHTING.fogFar * l.fogDistance;
   fog.material.uniforms.uTint.value.setHex(l.fogTint);
   altarLight.intensity = DAY_NIGHT.altarLight.intensity * l.altarLight;
   glowMul = l.glow;
+  lampLevel = l.night;
+  lastLight = l;
+}
+
+// Sương sát đất, hạt bay, khói / tàn lửa (ambient.js). Độ sáng hạt / sương xấp xỉ ánh sáng môi trường lên sprite
+// (đèn trời + nắng đã chỉnh màu vùng) vì shader hạt không tự chịu ánh sáng.
+const _amb = new THREE.Color();
+const _ambSun = new THREE.Color();
+const _mistColor = new THREE.Color();
+function updateAtmosphere(state) {
+  const l = lastLight;
+  const a = ZONE_ATMOSPHERE.ambientLight;
+  _amb.setHex(l.hemiSky).multiplyScalar(l.hemiIntensity * a.hemi);
+  _amb.add(_ambSun.setHex(l.sunColor).multiplyScalar(l.sunIntensity * a.sun));
+  _amb.r = Math.min(1, _amb.r);
+  _amb.g = Math.min(1, _amb.g);
+  _amb.b = Math.min(1, _amb.b);
+  _mistColor.setHex(ZONE_ATMOSPHERE.groundMist.color).multiply(_amb);
+  const time = clockTime(state);
+  updateAmbient(state, {
+    time: state.time,
+    yaw: state.camera.yaw,
+    drift: windDrift,
+    windDir: wind(state.time),
+    mistLevel: groundMistLevel(time),
+    night: lampLevel,
+    smoke: Math.min(1, lampLevel * 2),
+    ambient: _amb,
+    mistColor: _mistColor,
+    meshSize: (e) => meshes.get(e.id)?.geometry.parameters,
+  });
+}
+
+// ---------- Ánh sáng ban đêm (M6, đợt 6A) ----------
+
+// Mặt cỏ: đèn điểm không chiếu lên mặt cỏ (bỏ khối đèn điểm khỏi shader này) — vũng sáng pixel thay cho chúng, nên Đài /
+// đèn dùng chung chỉ hắt sáng sprite và mặt đất không có vùng sáng gradient mượt lệch phong cách.
+const POINT_LIGHTS_BLOCK = '#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )';
+function createGroundMaterial(map) {
+  const material = new THREE.MeshStandardMaterial({ map, roughness: 1, metalness: 0 });
+  if (!THREE.ShaderChunk.lights_fragment_begin.includes(POINT_LIGHTS_BLOCK)) console.warn('Mặt cỏ: không tìm thấy khối đèn điểm trong shader three.js');
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      uZoneEdges: { value: new THREE.Vector3(ZONES[1].inner, ZONES[2].inner, ZONES[3].inner) },
+      uZoneBlend: { value: ZONE_ATMOSPHERE.groundBlendMeters },
+      uGroundCells: { value: NIGHT_LIGHTS.poolCellsPerMeter },
+      uTileMeters: { value: MAP.groundTileMeters },
+      uZoneCount: { value: ZONE_ATMOSPHERE.zones.length },
+    });
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying vec2 vGroundWorld;\nvoid main() {')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    // three.js thay chữ NUM_POINT_LIGHTS bằng số đèn trước khi biên dịch nên không #undef được — tắt cả khối
+    const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.replace(POINT_LIGHTS_BLOCK, '#if 0 // mặt cỏ: vũng sáng thay đèn điểm');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_fragment_begin>', lightsBegin)
+      .replace('void main() {', `varying vec2 vGroundWorld;
+uniform vec3 uZoneEdges;
+uniform float uZoneBlend;
+uniform float uGroundCells;
+uniform float uTileMeters;
+uniform float uZoneCount;
+const float GROUND_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+void main() {`)
+      // Chất đất theo vùng (M6, đợt 6B): chọn ô atlas theo bán kính; ranh giới vùng lệch theo lốm đốm Bayer của ô điểm ảnh
+      // (dải uZoneBlend m) → chuyển chất đất kiểu pixel, không trộn mờ. Ô 0 lặp đúng như texture cũ (4 m mỗi ô).
+      .replace('#include <map_fragment>', `
+  float zone = 0.0;
+  if (length(vGroundWorld) > uZoneEdges.x - uZoneBlend) { // Vùng 0 (phần lớn màn hình trong làng) bỏ qua phép tính ranh giới
+    vec2 gcell = floor(vGroundWorld * uGroundCells);
+    float gb = (GROUND_BAYER[int(mod(gcell.x, 4.0)) + int(mod(gcell.y, 4.0)) * 4] + 0.5) / 16.0 - 0.5;
+    float gr = length((gcell + 0.5) / uGroundCells);
+    zone = step(uZoneEdges.x + gb * uZoneBlend, gr) + step(uZoneEdges.y + gb * uZoneBlend, gr) + step(uZoneEdges.z + gb * uZoneBlend, gr);
+  }
+  vec2 tuv = fract(vec2(vGroundWorld.x, -vGroundWorld.y) / uTileMeters);
+  diffuseColor *= texture2D(map, vec2((zone + tuv.x) / uZoneCount, tuv.y));`);
+  };
+  material.customProgramCacheKey = () => 'ground-zones-no-point-lights';
+  return material;
+}
+
+// Vũng sáng mặt đất: mỗi nguồn 1 thể hiện của InstancedMesh hình vuông nằm phẳng (1 draw call cho mọi nguồn), shader
+// tô theo bậc cứng NIGHT_LIGHTS.poolBands, mép mỗi bậc ghép lốm đốm Bayer 4×4 theo ô điểm ảnh mặt cỏ (không gradient mờ).
+// Hòa màu kiểu "screen" (src × (1 − dst) + dst): chỉ làm sáng lên, chồng nhiều vũng không cháy trắng. Chỉ tô điểm ảnh
+// trong vũng nên giá phụ thuộc diện tích sáng, không phải số nguồn × cả màn hình.
+const POOL_VERTEX = /* glsl */ `
+  varying vec2 vWorld;
+  varying vec3 vCenterRadius;
+  varying vec3 vColor;
+  void main() {
+    vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vWorld = w.xz;
+    vec4 c = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+    vCenterRadius = vec3(c.xz, length(instanceMatrix[0].xyz));
+    vColor = instanceColor;
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }
+`;
+const POOL_FRAGMENT = /* glsl */ `
+  uniform float uBands;
+  uniform float uEdge;
+  uniform float uCells;
+  varying vec2 vWorld;
+  varying vec3 vCenterRadius;
+  varying vec3 vColor;
+  const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+  void main() {
+    vec2 cell = floor(vWorld * uCells);
+    vec2 p = (cell + 0.5) / uCells; // tâm ô điểm ảnh: cả ô cùng một bậc
+    float v = 1.0 - length(p - vCenterRadius.xy) / vCenterRadius.z;
+    if (v <= 0.0) discard;
+    float b = (BAYER[int(mod(cell.x, 4.0)) + int(mod(cell.y, 4.0)) * 4] + 0.5) / 16.0;
+    float x = v * uBands;
+    // Bậc k (1..bands) sáng k / bands; dải mép dưới của mỗi bậc (rộng uEdge) rơi lốm đốm xuống bậc thấp hơn
+    float f = clamp((uEdge - fract(x)) / uEdge, 0.0, 1.0);
+    float level = (floor(x) + 1.0 - step(b, f)) / uBands;
+    if (level <= 0.0) discard;
+    gl_FragColor = vec4(vColor * level, 1.0);
+  }
+`;
+function createLightPools(scene) {
+  const geometry = new THREE.PlaneGeometry(2, 2);
+  geometry.rotateX(-Math.PI / 2);
+  const material = new THREE.ShaderMaterial({
+    vertexShader: POOL_VERTEX,
+    fragmentShader: POOL_FRAGMENT,
+    uniforms: {
+      uBands: { value: NIGHT_LIGHTS.poolBands },
+      uEdge: { value: NIGHT_LIGHTS.poolEdge },
+      uCells: { value: NIGHT_LIGHTS.poolCellsPerMeter },
+    },
+    transparent: true, // vẽ sau vật đặc (mặt cỏ đã có trong bộ đệm màu để hòa); không ghi chiều sâu
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneMinusDstColorFactor,
+    blendDst: THREE.OneFactor,
+  });
+  lightPools = new THREE.InstancedMesh(geometry, material, NIGHT_LIGHTS.poolMax);
+  lightPools.setColorAt(0, new THREE.Color(0, 0, 0)); // instanceColor có sẵn → shader biên dịch ngay lúc dựng thế giới
+  lightPools.position.y = NIGHT_LIGHTS.poolHeight;
+  lightPools.frustumCulled = false;
+  lightPools.castShadow = false;
+  lightPools.receiveShadow = false;
+  lightPools.renderOrder = -1; // trước sprite có hòa màu khác (nếu có), sau vật đặc
+  scene.add(lightPools);
+}
+
+// Đèn lồng, lửa lò (trường glows của ENTITIES): gộp mọi công trình vào 1 InstancedMesh cho mỗi sprite — khung (g.sprite)
+// chịu ánh sáng như cây, lớp phát sáng (g.glow) là MeshBasicMaterial + instanceColor (không chịu ánh sáng, sáng theo đêm,
+// nhấp nháy theo nguồn). Tạo đủ chỗ (NIGHT_LIGHTS.glowCapacity) lúc dựng thế giới và luôn vẽ ≥ 1 thể hiện để shader
+// được biên dịch ngay từ đầu, không biên dịch lúc đang chơi khi xây công trình đầu tiên.
+function createGlowInstances(scene) {
+  const cap = NIGHT_LIGHTS.glowCapacity;
+  for (const def of Object.values(ENTITIES)) {
+    for (const g of def.glows ?? []) {
+      if (g.sprite && !glowMeshes.has(g.sprite)) glowMeshes.set(g.sprite, createSpriteInstances(g.sprite, cap));
+      if (!glowMeshes.has(g.glow)) glowMeshes.set(g.glow, createSpriteInstances(g.glow, cap, { glow: true }));
+    }
+  }
+  for (const mesh of glowMeshes.values()) scene.add(mesh);
+}
+
+const _gm = new THREE.Matrix4();
+const _gq = new THREE.Quaternion();
+const _gp = new THREE.Vector3();
+const _gs = new THREE.Vector3(1, 1, 1);
+const _gzero = new THREE.Vector3(0, 0, 0);
+const _gc = new THREE.Color();
+const _gup = new THREE.Vector3(0, 1, 0);
+const _gpBase = new THREE.Vector3();
+function updateGlows(state, yaw) {
+  const counts = new Map();
+  const put = (name, x, y, layer, color) => {
+    const mesh = glowMeshes.get(name);
+    const i = counts.get(name) ?? 0;
+    if (i >= mesh.instanceMatrix.count) return;
+    // Billboard như sprite cha: trục ngang của sprite = (cos yaw, 0, −sin yaw), pháp tuyến về camera = (sin yaw, 0, cos yaw)
+    _gp.set(x * Math.cos(yaw) + layer * Math.sin(yaw), y, -x * Math.sin(yaw) + layer * Math.cos(yaw));
+    mesh.setMatrixAt(i, _gm.compose(_gp.add(_gpBase), _gq, _gs));
+    if (color) mesh.setColorAt(i, color);
+    counts.set(name, i + 1);
+  };
+  _gq.setFromAxisAngle(_gup, yaw);
+  for (const e of state.entities) {
+    const def = ENTITIES[e.type];
+    if (!def.glows) continue;
+    const parent = meshes.get(e.id)?.geometry.parameters;
+    if (!parent) continue;
+    _gpBase.set(e.x, 0, e.z);
+    const lit = NIGHT_LIGHTS.glowIntensity * flicker(e.id, worldTime, def.light?.flicker ?? 0);
+    for (const g of def.glows) {
+      const ox = g.x / PIXELS_PER_METER - parent.width / 2;
+      const oy = parent.height - g.y / PIXELS_PER_METER;
+      if (g.sprite) put(g.sprite, ox, oy, SPRITE.weaponLayerOffset);
+      // Ban ngày: độ sáng g.day (kính đèn lồng tắt tối hơn, lửa lò vẫn cháy); đêm: sáng NIGHT_LIGHTS.glowIntensity × nhấp nháy
+      const day = g.day ?? NIGHT_LIGHTS.glowDay;
+      put(g.glow, ox, oy, SPRITE.weaponLayerOffset * 2, _gc.setScalar(day + (lit - day) * lampLevel));
+    }
+  }
+  for (const [name, mesh] of glowMeshes) {
+    const n = counts.get(name) ?? 0;
+    if (n === 0) mesh.setMatrixAt(0, _gm.compose(_gzero, _gq, _gzero)); // giữ 1 thể hiện cỡ 0 (shader đã biên dịch sẵn)
+    mesh.count = Math.max(1, n);
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+}
+
+// Mỗi frame: gom nguồn sáng (lighting.js), đưa poolMax nguồn gần nhất vào shader mặt cỏ, gán đèn dùng chung cho nguồn gần nhất.
+const _poolColor = new THREE.Color();
+const _poolQ = new THREE.Quaternion();
+function updateNightLights(state, dt) {
+  const sources = lightSources(state, lampLevel, worldTime);
+  const { x, z } = state.chief;
+  const pools = nearestSources(sources, x, z, NIGHT_LIGHTS.poolMax, { maxDistance: NIGHT_LIGHTS.poolRange });
+  pools.forEach((s, i) => {
+    _gp.set(s.x, 0, s.z);
+    _gs.setScalar(s.radius);
+    lightPools.setMatrixAt(i, _gm.compose(_gp, _poolQ, _gs));
+    lightPools.setColorAt(i, _poolColor.setHex(s.color).multiplyScalar(s.strength * NIGHT_LIGHTS.poolIntensity));
+  });
+  if (pools.length === 0) lightPools.setMatrixAt(0, _gm.compose(_gzero, _poolQ, _gzero)); // 1 thể hiện cỡ 0
+  lightPools.count = Math.max(1, pools.length);
+  lightPools.instanceMatrix.needsUpdate = true;
+  lightPools.instanceColor.needsUpdate = true;
+  _gs.set(1, 1, 1);
+
+  const sh = NIGHT_LIGHTS.shared;
+  const wanted = nearestSources(sources, x, z, sh.count, { maxDistance: sh.distance * 2, skipOwn: true });
+  updateSharedSlots(sharedSlots, wanted.map((s) => s.id), dt, sh.fadeSeconds);
+  sharedSlots.forEach((slot, i) => {
+    const light = sharedLights[i];
+    const s = slot.id !== null && sources.find((it) => it.id === slot.id);
+    if (!s) {
+      light.intensity = 0;
+      return;
+    }
+    light.position.set(s.x, sh.height, s.z);
+    light.color.copy(_poolColor.setHex(s.color));
+    light.intensity = sh.intensity * s.strength * slot.level;
+  });
 }
 
 // Boss gồng tia quét: viền quạt nhấp nháy nhanh dần; quạt lốm đốm lớn dần từ tâm tới viền = lúc quét.

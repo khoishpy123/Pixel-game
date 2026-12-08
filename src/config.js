@@ -95,6 +95,14 @@ export const FOG = {
   dissolveSeconds: 1.5, // thời gian sương tan khi thắp trụ
   colorA: 0x2e1f4d,
   colorB: 0x6b4fa0,
+  // M6 (đợt 6B): lớp mây mỏng thứ hai trên cao (lệch thị sai khi xoay camera), trôi theo gió chung
+  wispColor: 0xa48fd0,
+  wispHeight: 8.5, // m — mặt phẳng ảo của lớp mây trên (cao hơn mặt sương thật)
+  wispScale: 0.11, // độ to cụm mây trên (càng nhỏ cụm càng to)
+  wispDrift: 1.8, // lớp trên trôi nhanh hơn lớp dưới chừng này lần
+  baseDrift: 0.35, // lớp dưới trôi theo gió chậm hơn gió thật
+  breatheMeters: 0.5, // mép lỗ nhìn quanh Trưởng làng "thở" ra vào chừng này (nhỏ hơn edgeSoftness, isFogged vẫn khớp)
+  breatheSeconds: 5,
 };
 
 // Vành đá tự nhiên quanh Vùng 0 + 4 cửa ngõ (M4). Ô lưới BUILD.gridSize là đá nếu tâm ô cách Đài trong [bandInner, bandOuter)
@@ -864,13 +872,19 @@ export const ENTITIES = {
     kind: 'chief', name: 'Trưởng Làng', role: 'Chỉ huy', faction: 'ally',
     maxHp: CHIEF.maxHp, sprite: 'chief', weapon: 'staff', ringSize: 1.4, attackStyle: 'bolt',
   },
+// light: nguồn sáng ban đêm (M6, lighting.js) — color, radius (m, vũng sáng mặt đất), flicker (0–1, nhấp nháy kiểu lửa),
+// requires (chỉ sáng khi trường thực thể khớp), tierColor (màu theo bậc ở trường này), ownLight (đã có PointLight riêng).
+// glows: đèn lồng / lửa phát sáng ban đêm — sprite (khung, chịu ánh sáng, tùy chọn) + glow (lớp phát sáng), đáy-giữa đặt ở
+// pixel (x, y) của sprite cha; day: độ sáng lớp phát sáng ban ngày (mặc định NIGHT_LIGHTS.glowDay). world.js gộp theo sprite.
   altar: {
     kind: 'structure', name: 'Đài Tinh Thạch Gốc', role: 'Công trình lõi', faction: 'ally',
     maxHp: 1000, sprite: 'altar', ringSize: 3.4,
+    light: { color: 0x7dd3fc, radius: 8, intensity: 1.1, ownLight: true },
   },
   pedestal: {
     kind: 'pedestal', name: 'Bệ Đá Cổ', role: 'Nơi dựng Trụ Ánh Sáng', faction: 'ally',
     sprite: 'pedestal', litSprite: 'tower', ringSize: 3.2,
+    light: { color: 0x22d3ee, radius: 7, requires: { tower: 'LIT' } },
   },
   // noShadow: vật thể nhỏ không đổ bóng (CLAUDE.md §3.5) — điểm khai thác, mỏ, lồng, rương, Hàng Rào
   woodNode: {
@@ -906,14 +920,19 @@ export const ENTITIES = {
   house: {
     kind: 'building', name: 'Nhà Gỗ Dân Làng', role: 'Nhà ở · +4 dân', faction: 'ally',
     sprite: 'house', ringSize: 2.2,
+    light: { color: 0xfbbf24, radius: 3.5, flicker: 0.2 }, glows: [{ sprite: 'lantern', glow: 'lanternGlow', x: 9, y: 31 }],
+    smoke: { x: 22, y: 1 }, // ống khói: khói bếp chiều tối / ban đêm (M6, ambient.js)
   },
   forge: {
     kind: 'building', name: 'Lò Rèn Tinh Thạch', role: 'Rèn trang bị & vật phẩm', faction: 'ally',
     sprite: 'forge', ringSize: 3.6,
+    light: { color: 0xfb923c, radius: 5, intensity: 1.2, flicker: 0.3 }, glows: [{ glow: 'forgeFire', x: 32, y: 56, day: 1 }],
+    smoke: { x: 47, y: 1, always: true }, embers: { x: 32, y: 44 }, // lò luôn đỏ lửa: khói cả ngày + tàn lửa
   },
   trainingCamp: {
     kind: 'building', name: 'Trại Huấn Luyện', role: 'Chiêu mộ & nâng Sao', faction: 'ally',
     sprite: 'trainingCamp', ringSize: 3.6,
+    light: { color: 0xfbbf24, radius: 4.5, flicker: 0.2 }, glows: [{ sprite: 'lantern', glow: 'lanternGlow', x: 38, y: 33 }],
   },
   chest: {
     kind: 'chest', name: 'Rương Chiến Lợi Phẩm', role: 'Mở sau khi dọn sạch trại', faction: 'ally',
@@ -932,10 +951,12 @@ export const ENTITIES = {
   watchtower: {
     kind: 'building', name: 'Chòi Canh Tinh Thể', role: 'Phòng thủ · tự bắn quái', faction: 'ally',
     sprite: 'watchtower', core: 'towerCore', ringSize: 2, attackStyle: 'beam',
+    light: { color: 0xa7f3d0, radius: 4, tierColor: 'coreTier' }, glows: [{ sprite: 'lantern', glow: 'lanternGlow', x: 27, y: 21 }],
   },
   storehouse: {
     kind: 'building', name: 'Trại Khai Thác & Kho', role: 'Điểm tập kết tài nguyên', faction: 'ally',
     sprite: 'storehouse', ringSize: 3.6,
+    light: { color: 0xfbbf24, radius: 4.5, flicker: 0.2 }, glows: [{ sprite: 'lantern', glow: 'lanternGlow', x: 43, y: 39 }],
   },
   villager: {
     kind: 'villager', name: 'Dân Làng', role: 'Dân hậu phương', faction: 'ally',
@@ -1050,6 +1071,74 @@ export const DAY_NIGHT = {
   // Hiệu ứng gameplay ban đêm (TẠM), nhân theo night (0 → 1)
   nightPressureMul: 1.5, // Áp Lực Sương đầy nhanh hơn 50% khi đêm hẳn
   nightMonsterDamageMul: 1.2, // quái gây thêm 20% sát thương khi đêm hẳn (đòn thường, đập đất, tia quét)
+};
+
+// Ánh sáng ban đêm (M6, đợt 6A — lighting.js / world.js). Bật theo nightFactor (0 ngày → 1 đêm hẳn).
+// Vũng sáng mặt đất: tối đa poolMax nguồn gần Trưởng làng nhất (1 InstancedMesh), tô theo poolBands bậc cứng; mép mỗi bậc
+// rộng poolEdge (0–1 của 1 bậc) ghép lốm đốm Bayer 4×4, ô lốm đốm poolCellsPerMeter (= điểm ảnh mặt cỏ). Màu hòa kiểu
+// "screen" lên mặt cỏ, tính trong không gian màu màn hình (sRGB): poolIntensity là độ sáng thêm ở tâm vũng.
+// shared: PointLight dùng chung cho sprite — tạo 1 lần, gán cho nguồn gần nhất, chỉ đổi vị trí / intensity (CLAUDE.md 3.5).
+export const NIGHT_LIGHTS = {
+  poolMax: 24,
+  poolRange: 30, // m — chỉ xét nguồn có vũng sáng chạm vòng này quanh Trưởng làng
+  poolBands: 3,
+  poolEdge: 0.35,
+  poolCellsPerMeter: 16,
+  poolIntensity: 0.32,
+  poolHeight: 0.012, // m — nằm ngay trên mặt cỏ, dưới decal (y = 0.02)
+  shared: { count: 3, intensity: 22, distance: 7, decay: 1.5, height: 2.2, fadeSeconds: 0.6 },
+  flickerHz: 8, // lửa / đèn lồng đổi bậc sáng 8 lần mỗi giây
+  breathe: { seconds: 3.2, amount: 0.25, steps: 3 }, // tinh thể "thở": ±25%, 3 bậc mỗi nửa chu kỳ
+  glowIntensity: 1.5, // độ sáng lớp phát sáng (đèn lồng, lửa lò) lúc đêm hẳn — nhân màu texture, MeshBasicMaterial
+  glowDay: 0.6, // độ sáng kính đèn lồng ban ngày (đèn tắt); lửa lò khai báo day: 1 trong glows
+  glowCapacity: 32, // số thể hiện tối đa mỗi sprite đèn lồng / lửa (InstancedMesh tạo 1 lần lúc dựng thế giới)
+  weaponGlowShare: 0.4, // vũ khí chỉ nhận 40% phần tăng sáng ban đêm (glow 2.5 → 1.6) để không lóa
+};
+
+// Không khí từng vùng (M6, đợt 6B — atmosphere.js / world.js / ambient.js). zones[i] = vùng i của ZONES.
+// sky / sun / hemiSky / hemiGround: hệ số nhân màu (0xffffff = giữ nguyên) chồng lên màu ngày – đêm, theo vùng Trưởng
+// làng đang đứng (chuyển dần trong dải blendMeters quanh ranh giới). fogDistance: nhân khoảng cách sương chân trời
+// (scene.fog) — rừng sâu nhìn gần hơn. ground: dải 4 tông mặt đất + đốm (đá, lá rụng, bào tử) của vùng.
+export const ZONE_ATMOSPHERE = {
+  blendMeters: 10,
+  groundBlendMeters: 3, // ranh giới chất đất giữa 2 vùng: dải lốm đốm rộng chừng này (m)
+  zones: [
+    { // Thung Lũng — giữ nguyên như trước M6
+      sky: 0xffffff, sun: 0xffffff, hemiSky: 0xffffff, hemiGround: 0xffffff, fogDistance: 1,
+      ground: { base: '#4a6b33', tones: ['#3f5e2b', '#55783a', '#5f8541', '#44652f'], specks: [['#7aa552', '#3a5527', 18]] },
+      motes: null,
+    },
+    { // Rừng Bóng Râm — lục thẫm, lá rụng
+      sky: 0xa8c8a0, sun: 0xe8f0d0, hemiSky: 0xc0dcb0, hemiGround: 0xa8c098, fogDistance: 0.85,
+      ground: { base: '#3b5a2c', tones: ['#33502a', '#466b33', '#4f733a', '#38552a'], specks: [['#a8743f', '#5b3a1e', 14], ['#c2410c', '#5b3a1e', 6], ['#6b9a45', '#2c4420', 10]] },
+      motes: 'leaf',
+    },
+    { // Hang Đá — xám cam, sỏi
+      sky: 0xe6cdb4, sun: 0xffe8cc, hemiSky: 0xe8d8c8, hemiGround: 0xd8c0a8, fogDistance: 0.9,
+      ground: { base: '#5b5446', tones: ['#4e483c', '#6a6252', '#756c5a', '#544d40'], specks: [['#9c9482', '#3a352c', 22], ['#5f7a3a', '#3a4a24', 6]] },
+      motes: 'dust',
+    },
+    { // Lõi Rừng Sương Tím — tím lạnh, rêu tím, bào tử
+      sky: 0xc8b4e0, sun: 0xe8e0ff, hemiSky: 0xd8ccf0, hemiGround: 0xc8b8d8, fogDistance: 0.7,
+      ground: { base: '#413c4a', tones: ['#383342', '#4a4456', '#534b60', '#3c3746'], specks: [['#7c6a9a', '#2c2838', 16], ['#d8b4fe', '#4c3a70', 5]] },
+      motes: 'spore',
+    },
+  ],
+  // Hạt bay (ambient.js): count hạt trong hộp box (m: rộng x, cao y, sâu z) quanh Trưởng làng, neo theo thế giới (gió
+  // thổi, Trưởng làng đi thì hạt cuộn vòng trong hộp). density[i]: tỉ lệ hạt hiện ở vùng i (loại hạt theo zones[i].motes).
+  motes: { count: 140, box: [36, 6, 36], density: [0, 0.55, 0.45, 0.6], size: 0.5 },
+  // Khói / tàn lửa từ công trình khai báo smoke / embers (pixel trên sprite cha): mỗi nguồn perEmitter hạt, sống life giây
+  emitters: { max: 16, smoke: { perEmitter: 6, life: 4.5, rise: 2.6, drift: 1.1 }, embers: { perEmitter: 5, life: 1.3, rise: 1.4, spread: 0.5 } },
+  // Sương sát đất: tam giác theo giờ trong ngày [bắt đầu, dày nhất, hết] quanh bình minh; ban đêm mức night × nightFactor
+  // Vệt sương = đường đồng mức của nhiễu (rộng band), kéo dài stretch lần theo hướng gió; ô lốm đốm cellsPerMeter
+  groundMist: {
+    dawn: [0.1, 0.2, 0.32], night: 0.45, height: 0.25, size: 90, cellsPerMeter: 8, maxDensity: 0.5,
+    color: 0xe2e8f0, scale: 0.07, stretch: 3, band: 0.11,
+  },
+  // Độ sáng hạt bay / sương sát đất (shader không chịu ánh sáng): màu đèn trời × hemi + màu nắng × sun
+  ambientLight: { hemi: 0.5, sun: 0.22 },
+  // Gió chung: hướng angle (rad, từ trục +x), tốc độ base lúc lặng → gust lúc cơn gió mạnh nhất, chu kỳ gustSeconds
+  wind: { angle: 0.6, base: 0.4, gust: 1.6, gustSeconds: 14 },
 };
 
 export const WORLD = {

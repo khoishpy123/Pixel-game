@@ -3,10 +3,12 @@
 import {
   CHIEF, MAP, ENTITIES, SQUAD, MONSTER, LOOT, SPRITE, FX, PROJECTILES, AURA, HORN, HEAL,
   ZONE_MONSTERS, CULLING, HAUL, RESOURCE_ICONS, PATROL, COMBAT, RAID, RING, FENCE, WATCHTOWER, WEAPON_TIERS,
+  NIGHT_LIGHTS,
 } from './config.js';
 import { stepToward, slideMove, pushOutOfRock, GATES, gatePoint, outsideGateDistance } from './terrain.js';
 import { createSpriteMesh, releaseSpriteMesh } from './sprites.js';
-import { nightMonsterDamageMul, clockTime } from './daynight.js';
+import { nightMonsterDamageMul, clockTime, dayLight } from './daynight.js';
+import { breathe } from './lighting.js';
 import {
   findEntity, maxHpOf, isFogged, damageOf, weaponTierInfo, rollLoot, armorOf, breakthrough, rangeOf, critChanceOf,
   removeEntity, freshBossFields, bossWindingUp, addEntity, newId,
@@ -1231,7 +1233,8 @@ function readAnimationEvents(state) {
 }
 
 // Chớp trắng thân + vũ khí; hết chớp thì trả vũ khí về màu phát sáng theo bậc.
-function applyEmissive(state, mesh, e, flashing) {
+// weaponGlow: hệ số phát sáng vũ khí theo giờ (ban đêm sáng hơn, NIGHT_LIGHTS.weaponGlowShare), nhân nhịp "thở" theo id.
+function applyEmissive(state, mesh, e, flashing, weaponGlow = { mul: 1, night: 0 }) {
   const shielded = (e.shield ?? 0) > 0;
   mesh.material.emissive.setHex(flashing ? 0xffffff : shielded ? FX.shieldTint : 0x000000);
   mesh.material.emissiveIntensity = flashing ? 1 : FX.shieldTintIntensity;
@@ -1240,7 +1243,7 @@ function applyEmissive(state, mesh, e, flashing) {
   const tierColor = weaponTierInfo(state, e).emissive;
   weapon.userData.baseEmissive = tierColor ?? 0x000000;
   weapon.material.emissive.setHex(flashing ? 0xffffff : weapon.userData.baseEmissive);
-  weapon.material.emissiveIntensity = 1;
+  weapon.material.emissiveIntensity = flashing ? 1 : weaponGlow.mul * breathe(e.id, state.time, weaponGlow.night);
 }
 
 // Dân đang mang hàng về điểm tập kết: hiện icon nguyên liệu trên đầu (mỗi loại tạo 1 lần rồi dùng lại).
@@ -1264,6 +1267,8 @@ function updateCarryIcon(mesh, e) {
 export function syncUnitMeshes(state, gameDt = 0, realDt = 0) {
   syncUnitLifecycle(state);
   readAnimationEvents(state);
+  const light = dayLight(clockTime(state));
+  const weaponGlow = { mul: 1 + (light.glow - 1) * NIGHT_LIGHTS.weaponGlowShare, night: light.night };
   for (const e of [state.chief, ...state.entities]) {
     const mesh = meshes.get(e.id);
     if (!mesh) continue;
@@ -1301,7 +1306,7 @@ export function syncUnitMeshes(state, gameDt = 0, realDt = 0) {
     }
     const flashing = (ud.flash ?? 0) > 0;
     ud.flash = Math.max(0, (ud.flash ?? 0) - realDt);
-    applyEmissive(state, mesh, e, flashing);
+    applyEmissive(state, mesh, e, flashing, weaponGlow);
     if (kindOf(e) === 'villager') updateCarryIcon(mesh, e);
 
     mesh.position.set(e.x + ox, e.moving ? Math.abs(Math.sin(phase)) * SPRITE.bobHeight : 0, e.z + oz);
