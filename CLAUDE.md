@@ -134,18 +134,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
 
 Claude **không tự quyết** các điểm trong `docs/decisions.md` (kèm chi tiết và số đo thử); hỏi người dùng khi bắt đầu làm tính năng liên quan, chốt xong thì cập nhật luật vào `docs/gameplay.md` và xóa điểm đó khỏi **cả** `docs/decisions.md` lẫn danh sách tên ở `CLAUDE.md` mục 6. Các điểm đang mở:
 
-- Chỉ số chiến đấu tạm (lính, quái, Đài, đội hình, Hào Quang, Tù Và, quái trại theo vùng).
-- Chi phí & số làng tạm (`BUILD`, `ENTITIES`: nhà, kho, Vườn Nấm).
-- Số tạm đợt 2B (dân làng, khuân vác, mỏ, lồng).
-- Luật nhỏ Claude tự đặt ở đợt 2B (rút dân mất mẻ; quái thôi nhắm dân chạy về Đài).
-- Vị trí nhà Bọ lang thang Vùng 0 gần điểm khai thác.
-- Số tạm đợt 3C (Giáp quái, khiêu khích, kháng choáng Boss, kỹ năng đột phá Sao).
-- Số tạm đợt 3B (Trại Huấn Luyện, Sao, Áo Choàng, tuần tra).
-- Luật nhỏ Claude tự đặt ở đợt 3B (tuần tra, đồ rơi vào kho, tự xếp đội khi nâng Áo Choàng…).
-- Số tạm đợt 3A (Lò Rèn, bậc vũ khí, Tinh Thạch Hồi Sinh, Rương).
-- Luật nhỏ Claude tự đặt ở đợt 3A (mở rương, rèn từ xa, công thức Tinh Thạch).
-- Số tạm Boss Cổ Thụ Hắc Ám (chỉ số, tia quét, gọi bọ, rơi đồ, hiệu ứng lúc hạ).
-- Tên & nhãn tạm (Kiếm Sĩ, Cung Thủ, Pháp Sư, Bọ Chúa Rêu, nhãn vai trò).
+- (Không còn điểm mở — mọi số TẠM đã chốt ngày 2026-12-08.)
 
 ---
 

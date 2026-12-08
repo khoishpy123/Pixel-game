@@ -153,7 +153,7 @@ export function createEntity(spawn) {
     Object.assign(e, {
       facing: 1,
       moving: false,
-      // job: null = nhàn rỗi | 'WAITING' = chờ có chỗ ở (dân số đầy) | 'HAUL' = khuân vác ở điểm nodeId
+      // job: null = nhàn rỗi | 'WAITING' = chờ có chỗ ở (dân số đầy) | 'HAUL' = khuân vác ở điểm nodeId | 'DELIVER' = vừa bị rút, nộp nốt mẻ đang mang rồi nhàn rỗi
       job: spawn.job ?? null,
       targetX: null, // điểm đi loanh quanh khi nhàn rỗi
       targetZ: null,
