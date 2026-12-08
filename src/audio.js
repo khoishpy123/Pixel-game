@@ -4,6 +4,7 @@
 // Chọn bài bằng musicMood(state) — hàm thuần, test được trong Node.
 import { AUDIO, ENTITIES } from './config.js';
 import { nightFactor } from './daynight.js';
+import { zoneWeights } from './atmosphere.js';
 
 let ctx = null;
 let master = null;
@@ -410,10 +411,92 @@ function scheduleStep(song, step, t, stepDur) {
   if (song.hat?.steps.includes(s)) noise({ duration: 0.03, peak: song.hat.volume, filterType: 'highpass', from: 7000, at: t, out });
 }
 
-// Gọi mỗi frame từ main.js (sau mô phỏng). dt: giây thật.
+// ---------- Âm nền theo vùng (sau 1.1) ----------
+
+const AMBIENCE_KEYS = ['q', 'gain', 'gustHz', 'gust', 'drone', 'droneHz'];
+
+// Thông số âm nền nên có lúc này (hàm thuần, test được trong Node): trộn theo trọng số vùng Trưởng làng đứng (tần số lọc
+// trộn theo thang log), nhỏ lại khi nhạc là báo động / chiến đấu / Boss và về đêm.
+export function ambienceTarget(state, mood) {
+  const A = AUDIO.ambience;
+  const w = zoneWeights(Math.hypot(state.chief.x, state.chief.z));
+  const out = { freq: 0 };
+  for (const k of AMBIENCE_KEYS) out[k] = 0;
+  let logFreq = 0;
+  w.forEach((wi, i) => {
+    const z = A.zones[i];
+    logFreq += wi * Math.log(z.freq);
+    for (const k of AMBIENCE_KEYS) out[k] += wi * z[k];
+  });
+  out.freq = Math.exp(logFreq);
+  const level = (MOOD_RANK[mood] >= MOOD_RANK.alarm ? A.duck : 1) * (1 + (A.nightMul - 1) * nightFactor(state.time));
+  out.gain *= level;
+  out.drone *= level;
+  return out;
+}
+
+// Đồ thị âm nền (tạo 1 lần khi AudioContext mở): tiếng ồn hồng lặp → lọc dải → gain (cơn gió: dao động LFO cộng vào gain)
+// → bus hiệu ứng; nốt trầm sine → gain riêng → bus hiệu ứng. Mỗi frame chỉ đặt đích mới cho các tham số (trượt dần).
+let ambience = null;
+
+function createAmbience() {
+  const len = ctx.sampleRate * 4;
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  // tiếng ồn hồng (bộ lọc Paul Kellet rút gọn): êm như gió nhưng vẫn đủ năng lượng ở dải cao cho tiếng lá xào xạc
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+  for (let i = 0; i < len; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99765 * b0 + white * 0.099046;
+    b1 = 0.963 * b1 + white * 0.2965164;
+    b2 = 0.57 * b2 + white * 1.0526913;
+    data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.25;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  const amp = ctx.createGain();
+  amp.gain.value = 0;
+  const lfo = ctx.createOscillator();
+  const lfoDepth = ctx.createGain();
+  lfoDepth.gain.value = 0;
+  lfo.connect(lfoDepth).connect(amp.gain);
+  src.connect(filter).connect(amp).connect(sfxBus);
+  const drone = ctx.createOscillator();
+  const droneAmp = ctx.createGain();
+  droneAmp.gain.value = 0;
+  drone.connect(droneAmp).connect(sfxBus);
+  src.start();
+  lfo.start();
+  drone.start();
+  return { filter, amp, lfo, lfoDepth, drone, droneAmp };
+}
+
+function updateAmbience(state, mood) {
+  if (!ambience) ambience = createAmbience();
+  const a = ambienceTarget(state, mood);
+  const t = ctx.currentTime;
+  const tc = AUDIO.ambience.glideSeconds / 3;
+  const set = (param, value) => param.setTargetAtTime(value, t, tc);
+  set(ambience.filter.frequency, a.freq);
+  set(ambience.filter.Q, a.q);
+  set(ambience.amp.gain, a.gain * (1 - a.gust / 2)); // cộng LFO ±gain·gust/2 → dao động trong [gain·(1 − gust), gain]
+  set(ambience.lfoDepth.gain, (a.gain * a.gust) / 2);
+  set(ambience.lfo.frequency, a.gustHz);
+  set(ambience.droneAmp.gain, a.drone);
+  set(ambience.drone.frequency, a.droneHz);
+}
+
+// Gọi mỗi frame từ main.js (sau mô phỏng). dt: giây thật. Cập nhật cả âm nền theo vùng (đi qua bus hiệu ứng nên vẫn
+// nghe khi tắt nhạc bằng phím M, tắt khi "tắt hết").
 export function updateMusic(state, dt) {
   if (!isAudioReady()) return;
   const mood = nextMood(music.hold, musicMood(state), dt);
+  updateAmbience(state, mood);
   if (mode !== 'all') {
     music.mood = null; // bật lại nhạc thì vào bài mới từ đầu
     return;

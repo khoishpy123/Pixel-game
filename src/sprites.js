@@ -297,6 +297,33 @@ function crystal(p, cx, y0, y1, halfAt, [dark, base, light, white]) {
   p.px(cx - 1, y0 + 3, light);
 }
 
+// Măng đá / cột đá nhọn: thon từ đáy (nửa bề rộng baseHalf) lên đỉnh nhọn ở y0; mặt trái tối, mép phải sáng, vân lớp đá.
+function spire(p, cx, y0, y1, baseHalf, [dark, shade, base, light]) {
+  for (let y = y0; y <= y1; y++) {
+    const half = Math.max(0.6, baseHalf * Math.pow((y - y0) / (y1 - y0), 0.6));
+    const x0 = Math.round(cx - half);
+    const w = Math.max(1, Math.round(cx + half) - x0);
+    p.rect(x0, y, w, 1, (y - y0) % 7 === 6 ? shade : base);
+    p.rect(x0, y, Math.max(1, Math.round(w * 0.35)), 1, (y - y0) % 7 === 6 ? dark : shade);
+    if (w > 2) p.px(x0 + w - 1, y, light);
+  }
+}
+
+// Cành cây khô 2 px theo các điểm [[x, y], …]: nét dưới tối, nét trên sáng.
+function branch(p, points, [, shade, base]) {
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [ax, ay] = points[i];
+    const [bx, by] = points[i + 1];
+    const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
+    for (let k = 0; k <= n; k++) {
+      const x = Math.round(ax + ((bx - ax) * k) / n);
+      const y = Math.round(ay + ((by - ay) * k) / n);
+      p.px(x, y, base);
+      p.px(x, y + 1, shade);
+    }
+  }
+}
+
 // Lá cỏ cho bụi cỏ: blades = [[x gốc, cao, nghiêng (−1 trái / 0 / 1 phải)]], gốc ở hàng 9; nắng từ phải → mép phải sáng.
 function grassBlades(p, blades) {
   const c = ['#2c4420', '#3a5a26', '#7aa552', '#b5dd7a'];
@@ -907,6 +934,223 @@ const SPRITES = {
       p.orb(24, 15, 8, 5, leaf);
       p.pts([[33, 14], [34, 15], [36, 20], [28, 9], [38, 27], [26, 22]], '#86c06c');
       p.pts([[12, 30], [16, 37], [22, 34], [9, 26]], leaf[1]);
+    },
+  },
+  // ----- Cây theo vùng (sau 1.1, ZONE_FLORA): vẽ gộp bằng InstancedMesh như cây thường, nhân màu từng cây -----
+  // Hang Đá: cột đá nhọn (măng đá) có cụm Lam Thạch mọc ở chân, đá tông ấm như mặt đất Hang Đá
+  caveSpire: {
+    w: 32,
+    h: 52,
+    draw(p) {
+      const stone = ['#292524', '#57534e', '#78716c', '#a8a29e'];
+      spire(p, 8, 26, 50, 6, ['#292524', '#44403c', '#57534e', '#78716c']); // măng đá nhỏ phía sau, tối hơn
+      spire(p, 17, 3, 50, 10, stone);
+      p.rect(6, 50, 22, 2, stone[1]); // chân đá loe ra
+      p.rect(8, 50, 16, 1, stone[2]);
+      // rêu và vết nứt
+      p.pts([[13, 22], [12, 23], [13, 30], [12, 31], [11, 40], [12, 41], [7, 36], [8, 33]], '#4d7c3a');
+      p.pts([[13, 21], [12, 39]], '#84cc16');
+      p.pts([[19, 14], [19, 15], [18, 16], [20, 26], [21, 27], [21, 28]], stone[0]);
+      // cụm Lam Thạch ở chân phải
+      const blue = ['#0284c7', '#38bdf8', '#7dd3fc', '#e0f2fe'];
+      crystal(p, 25, 36, 51, (y) => (y <= 41 ? (y - 35) * 0.6 : 3.2), blue);
+      crystal(p, 29, 42, 51, (y) => (y <= 45 ? (y - 41) * 0.6 : 2.2), blue);
+      crystal(p, 21, 44, 51, (y) => (y <= 46 ? (y - 43) * 0.7 : 1.8), blue);
+      p.pts([[27, 34], [31, 40], [23, 42]], '#bae6fd'); // lấp lánh
+    },
+  },
+  // Lõi Rừng Sương Tím: cây khô thân xoắn, tán lá tím thưa, gai Hổ Phách mọc ở gốc
+  twistedTree: {
+    w: 44,
+    h: 60,
+    sway: { fromRow: 30, px: 1 }, // cành khô lắc nhẹ hơn cây có lá
+    draw(p) {
+      const bark = ['#1c1210', '#2e1f1a', '#44302a', '#5e463b'];
+      const leaf = ['#1e0b45', '#3b1a6b', '#5b2a8c', '#8b5cc4'];
+      // rễ bò
+      p.rect(9, 57, 25, 2, bark[1]);
+      p.rect(12, 56, 18, 1, bark[2]);
+      p.pts([[7, 58], [8, 58], [34, 58], [35, 58], [36, 59]], bark[1]);
+      // thân xoắn: lệch theo sin, thon dần lên trên, vân vỏ chạy chéo
+      for (let y = 56; y >= 26; y--) {
+        const k = 56 - y;
+        const cx = 21 + Math.round(2.2 * Math.sin(k / 6));
+        const hw = Math.round(3.4 - k * 0.06);
+        p.rect(cx - hw, y, hw * 2, 1, bark[2]);
+        p.px(cx - hw, y, bark[1]);
+        p.px(cx + hw - 1, y, bark[3]);
+        p.px(cx - hw + ((k >> 1) % (hw * 2)), y, bark[1]);
+      }
+      // cành khô
+      branch(p, [[20, 30], [15, 25], [11, 20], [8, 15]], bark);
+      branch(p, [[22, 28], [27, 22], [31, 17], [35, 12]], bark);
+      branch(p, [[21, 27], [22, 20], [24, 12], [24, 8]], bark);
+      branch(p, [[23, 38], [29, 35], [33, 33]], bark);
+      // tán lá tím thưa: mỗi chùm vài cụm nhỏ lệch nhau, rủ xuống ở mép (không tròn đều)
+      for (const [cx, cy, s] of [[9, 14, 1], [35, 11, 1.1], [24, 8, 0.9], [33, 31, 0.6], [15, 22, 0.55]]) {
+        p.orb(cx - 3 * s, cy + 1, 4 * s, 3 * s, leaf);
+        p.orb(cx + 3 * s, cy + 1.5, 4 * s, 2.6 * s, leaf);
+        p.orb(cx, cy - 1, 4.5 * s, 3 * s, leaf);
+        p.pts([[Math.round(cx - 5 * s), Math.round(cy + 3 * s)], [Math.round(cx + 5 * s), Math.round(cy + 3 * s)]], leaf[1]);
+      }
+      p.pts([[11, 11], [37, 8], [26, 6], [35, 29]], '#c4b5fd');
+      // bào tử phát sáng rủ xuống
+      for (const [x, y, h] of [[6, 18, 4], [31, 15, 5], [38, 15, 3]]) {
+        p.rect(x, y, 1, h, leaf[1]);
+        p.px(x, y + h, '#e879f9');
+      }
+      // gai Hổ Phách ở gốc
+      const amber = ['#b45309', '#f59e0b', '#fcd34d', '#fffbeb'];
+      crystal(p, 31, 46, 58, (y) => (y <= 50 ? (y - 45) * 0.55 : 2.6), amber);
+      crystal(p, 35, 51, 58, (y) => (y <= 53 ? (y - 50) * 0.6 : 1.8), amber);
+      crystal(p, 11, 50, 58, (y) => (y <= 53 ? (y - 49) * 0.55 : 2), amber);
+    },
+  },
+  // ----- Tiểu cảnh kể chuyện (sau 1.1, DECOR): vật trang trí cố định, không đổ bóng, không chọn được -----
+  // Đèn Lồng Đá Rêu ở 2 bên cửa ngõ: ô cửa sổ (cột 7–9, hàng 10–14) để trống cho lớp phát sáng lanternGlow
+  stoneLantern: {
+    w: 17,
+    h: 28,
+    draw(p) {
+      const stone = ['#292524', '#57534e', '#78716c', '#a8a29e'];
+      p.block(2, 24, 13, 4, stone, { top: true }); // đế
+      p.block(6, 16, 5, 8, stone); // trụ
+      p.rect(4, 15, 9, 1, stone[1]);
+      p.block(3, 9, 11, 6, stone); // hộp đèn
+      p.rect(7, 10, 3, 5, '#1c1917'); // cửa sổ (kính sáng vẽ đè bằng lớp phát sáng)
+      p.rect(1, 7, 15, 2, stone[1]); // mái
+      p.rect(1, 7, 15, 1, stone[2]);
+      p.px(15, 7, stone[3]);
+      p.rect(4, 5, 9, 2, stone[2]);
+      p.rect(4, 5, 3, 2, stone[1]);
+      p.px(12, 5, stone[3]);
+      p.rect(8, 2, 2, 3, stone[2]); // núm mái
+      p.px(9, 2, stone[3]);
+      // rêu
+      p.pts([[1, 7], [2, 7], [3, 7], [4, 6], [5, 5], [13, 8], [2, 24], [3, 24], [6, 18], [6, 19], [12, 25]], '#4d7c3a');
+      p.pts([[2, 6], [4, 5], [3, 23]], '#84cc16');
+    },
+  },
+  // Biển Chỉ Đường & Rào Gỗ Mục: dấu tích người khai hoang cũ dọc đường mòn ra Vùng 1
+  signpost: {
+    w: 26,
+    h: 30,
+    draw(p) {
+      const wood = ['#292018', '#4a3b2c', '#6b5a45', '#8c7a60']; // gỗ cũ bạc màu
+      // rào gỗ mục: 2 cọc, 1 thanh ngang gãy chéo
+      p.block(1, 21, 2, 9, wood);
+      p.block(7, 23, 2, 7, wood);
+      p.rect(1, 23, 8, 1, wood[2]);
+      p.rect(1, 24, 8, 1, wood[1]);
+      p.pts([[3, 27], [4, 26], [5, 26], [6, 25]], wood[1]);
+      // cột biển
+      p.block(12, 4, 3, 26, wood);
+      p.rect(11, 28, 5, 2, wood[1]);
+      // tấm chỉ phải (mũi nhọn) và tấm chỉ trái
+      p.block(15, 7, 8, 4, wood, { top: true });
+      p.pts([[23, 8], [23, 9], [24, 9]], wood[2]);
+      p.block(4, 13, 8, 4, wood, { top: true });
+      p.pts([[3, 14], [3, 15], [2, 15]], wood[1]);
+      // chữ khắc mờ
+      p.pts([[17, 9], [18, 9], [20, 9], [21, 8]], wood[0]);
+      p.pts([[6, 15], [7, 14], [9, 15]], wood[0]);
+      // rêu, cỏ quấn chân
+      p.pts([[12, 4], [13, 4], [15, 7], [4, 13], [12, 27], [13, 26], [1, 21]], '#4d7c3a');
+      p.pts([[13, 3], [11, 27]], '#84cc16');
+    },
+  },
+  // Xe goòng hỏng (quanh hang Golem): thùng gỗ đai sắt chở Lam Thạch, 1 bánh vỡ, đoạn ray dưới
+  minecart: {
+    w: 28,
+    h: 22,
+    draw(p) {
+      const wood = ['#2a170c', '#4a2d18', '#6b4226', '#8b5a2b'];
+      const iron = ['#1c1917', '#292524', '#44403c', '#78716c'];
+      // ray + tà vẹt
+      p.rect(0, 21, 28, 1, iron[2]);
+      for (const x of [2, 10, 18, 25]) p.rect(x, 20, 2, 1, wood[1]);
+      // hàng chở: đá xám + Lam Thạch
+      p.orb(10, 6, 5, 3, ['#292524', '#57534e', '#78716c', '#a8a29e']);
+      p.orb(18, 6, 4, 3, ['#292524', '#57534e', '#78716c', '#a8a29e']);
+      crystal(p, 14, 1, 7, (y) => (y <= 3 ? y * 0.7 : 2), ['#0284c7', '#38bdf8', '#7dd3fc', '#e0f2fe']);
+      crystal(p, 21, 3, 7, (y) => (y <= 5 ? (y - 2) * 0.7 : 1.5), ['#0284c7', '#38bdf8', '#7dd3fc', '#e0f2fe']);
+      // thùng: miệng rộng, đáy hẹp, ván ngang
+      for (let y = 7; y <= 15; y++) {
+        const inset = Math.round((y - 7) * 0.3);
+        p.rect(3 + inset, y, 22 - inset * 2, 1, (y - 7) % 3 === 2 ? wood[1] : wood[2]);
+        p.px(3 + inset, y, wood[1]);
+        p.px(24 - inset, y, wood[3]);
+      }
+      p.rect(3, 7, 22, 1, wood[3]);
+      p.rect(6, 9, 1, 6, iron[2]); // đai sắt
+      p.rect(20, 9, 1, 6, iron[2]);
+      p.px(20, 9, iron[3]);
+      // bánh trái còn, bánh phải vỡ nằm lệch
+      p.orb(9, 17, 3, 3, iron);
+      p.px(9, 17, iron[3]);
+      p.rect(17, 18, 5, 2, iron[1]);
+      p.pts([[22, 17], [23, 18]], iron[2]);
+      p.pts([[4, 16], [24, 15]], '#4d7c3a');
+    },
+  },
+  // Cột chống mỏ: khung gỗ 2 cột + xà ngang, 1 cột nứt, đá vụn dưới chân
+  mineBeam: {
+    w: 26,
+    h: 34,
+    draw(p) {
+      const wood = ['#2a170c', '#4a2d18', '#6b4226', '#8b5a2b'];
+      p.block(3, 8, 4, 26, wood);
+      p.block(19, 8, 4, 26, wood);
+      p.block(1, 4, 24, 4, wood, { top: true });
+      p.pts([[1, 4], [24, 4]], wood[1]);
+      // thanh chéo giằng
+      for (let k = 0; k < 9; k++) p.rect(7 + k, 9 + k, 2, 1, k % 3 === 2 ? wood[1] : wood[2]);
+      // cột phải nứt
+      p.pts([[20, 18], [21, 19], [20, 20], [21, 21], [22, 22]], wood[0]);
+      // đá vụn
+      p.orb(13, 30, 4, 3, ['#292524', '#57534e', '#78716c', '#a8a29e']);
+      p.orb(24, 31, 2, 2, ['#292524', '#57534e', '#78716c', '#a8a29e']);
+      p.pts([[3, 8], [4, 8], [21, 5], [22, 5], [11, 28]], '#4d7c3a');
+    },
+  },
+  // Rễ hắc ám quanh bãi Cổ Thụ: rễ đen tím trồi lên thành vòm, đốm sương tím phát sáng
+  darkRoots: {
+    w: 34,
+    h: 20,
+    draw(p) {
+      const bark = ['#1a1020', '#3b2440', '#5a3a5e', '#7d5a80']; // gỗ đen ngả tím, sáng hơn nền đất tím để đọc rõ
+      for (const [x0, x1, h, t] of [[1, 18, 12, 3], [12, 32, 16, 3], [22, 33, 8, 2], [5, 14, 6, 2]]) {
+        for (let x = x0; x <= x1; x++) {
+          const y = Math.round(19 - h * Math.sin((Math.PI * (x - x0)) / (x1 - x0)));
+          p.rect(x, y, 1, t, bark[2]);
+          p.px(x, y, x > (x0 + x1) / 2 ? bark[3] : bark[2]); // mặt trên: sáng bên phải
+          p.px(x, y + t - 1, bark[1]);
+        }
+      }
+      p.rect(0, 19, 34, 1, bark[1]);
+      p.pts([[8, 8], [20, 4], [27, 13], [14, 15], [30, 16], [3, 16], [17, 6]], '#a855f7');
+      p.pts([[9, 7], [21, 3], [28, 12], [4, 15]], '#f0abfc');
+    },
+  },
+  // Bia Đá Cổ: phiến đá đứng đầu tròn, khắc chữ cổ phát sáng tím mờ, rêu chân
+  runeStone: {
+    w: 18,
+    h: 30,
+    draw(p) {
+      const stone = ['#1e1b24', '#3f3a4a', '#57506a', '#7a7290'];
+      p.block(1, 27, 16, 3, stone, { top: true });
+      p.block(3, 8, 12, 19, stone);
+      p.orb(9, 9, 6, 5, stone, (x, y) => y <= 9);
+      p.rect(6, 4, 7, 1, stone[3]);
+      // vết nứt + mảnh mẻ
+      p.pts([[5, 12], [6, 13], [6, 14], [7, 15]], stone[0]);
+      p.clear(14, 8, 1, 3);
+      // chữ cổ
+      for (const [x, y] of [[8, 11], [10, 11], [9, 12], [8, 14], [9, 14], [10, 15], [8, 17], [10, 17], [9, 18], [9, 20], [8, 21], [10, 22]]) p.px(x, y, '#c084fc');
+      p.pts([[9, 12], [9, 18]], '#f5d0fe');
+      // rêu tím
+      p.pts([[3, 25], [4, 26], [5, 26], [13, 24], [14, 25], [3, 21], [2, 27]], '#5b3a8a');
+      p.pts([[4, 25], [14, 24]], '#a78bfa');
     },
   },
   altar: {

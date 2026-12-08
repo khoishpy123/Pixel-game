@@ -61,17 +61,28 @@ export function lightSources(state, lamp, time = state.time) {
   for (const e of state.entities) {
     const light = ENTITIES[e.type]?.light;
     if (!light || e.status === 'DEAD' || !meetsRequires(e, light.requires)) continue;
-    out.push({
-      id: e.id,
-      x: e.x,
-      z: e.z,
-      color: lightColor(e, light),
-      radius: light.radius,
-      strength: lamp * (light.intensity ?? 1) * flicker(e.id, time, light.flicker ?? 0),
-      ownLight: !!light.ownLight,
-    });
+    out.push(source(e.id, e.x, e.z, lightColor(e, light), light, lamp, time));
   }
   return out;
+}
+
+// Nguồn sáng của vật trang trí cố định (tiểu cảnh, sau 1.1 — không phải thực thể): items = [{ id, x, z, light }],
+// light cùng dạng trường `light` của ENTITIES (không dùng requires / tierColor). Cùng dạng kết quả với lightSources().
+export function staticLightSources(items, lamp, time) {
+  if (!(lamp > 0)) return [];
+  return items.map((it) => source(it.id, it.x, it.z, it.light.color, it.light, lamp, time));
+}
+
+function source(id, x, z, color, light, lamp, time) {
+  return {
+    id,
+    x,
+    z,
+    color,
+    radius: light.radius,
+    strength: lamp * (light.intensity ?? 1) * flicker(id, time, light.flicker ?? 0),
+    ownLight: !!light.ownLight,
+  };
 }
 
 // n nguồn gần (x, z) nhất trong bán kính maxDistance (tính tới mép vũng sáng). skipOwn: bỏ nguồn đã có đèn riêng (Đài).

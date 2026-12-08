@@ -4,12 +4,18 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 
 ## Chưa phát hành
 
-Chỉ đổi phần nhìn của sương, không đổi luật chơi, không đổi save.
+Chỉ đổi phần nhìn và âm nền, không đổi luật chơi, không đổi save.
 
 ### Sương mù
 - Thắp Trụ Ánh Sáng: sóng sáng tròn lan từ chân trụ đẩy sương ra hết khu trong 1,2 giây; Soft-Fail tắt trụ thì sương tràn ngược vào trong 1 giây.
 - Bệ Đá Cổ chưa thắp hiện đốm sáng xanh lam lốm đốm xuyên qua sương, gợi hướng khám phá.
 - Mép sương lốm đốm mịn hơn, tối dần về phía trong (viền chạng vạng); mép sương ở ranh Vùng 0 hết cắt thẳng.
+
+### Làm đẹp theo vùng
+- Đường mòn đất nện từ sân Đài ra 4 cửa ngõ, ra ngoài cửa thì hẹp và thưa dần vào Rừng Bóng Râm; cỏ và cây chừa đường.
+- Cây theo vùng: Rừng Bóng Râm tán tối hơn, Hang Đá thành cột đá nhọn có cụm Lam Thạch, Lõi Rừng Sương Tím thành cây khô thân xoắn lá tím với gai Hổ Phách; mỗi cây lệch màu một chút.
+- Tiểu cảnh: Đèn Lồng Đá Rêu hai bên mỗi cửa (sáng ban đêm, có vũng sáng), Biển Chỉ Đường và rào gỗ mục dọc đường ra Vùng 1, xe goòng hỏng và cột chống mỏ quanh hang Golem, rễ hắc ám và Bia Đá Cổ quanh bãi Cổ Thụ.
+- Âm nền theo vùng: gió nhẹ ở Thung Lũng, lá xào xạc trong Rừng Bóng Râm, gió rít ở Hang Đá, tiếng trầm rung ở Lõi Rừng; nhỏ lại khi đánh nhau, báo động, gặp Boss và về đêm. Theo thanh âm lượng Hiệu ứng, phím M "tắt hết" thì tắt.
 
 ## 1.1.0 — 2026-12-08
 
