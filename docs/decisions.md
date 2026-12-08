@@ -8,4 +8,7 @@ Claude **không tự quyết** các điểm dưới đây; hỏi người dùng 
   - Luật nhỏ Claude tự đặt: hiệu ứng đêm tăng dần theo độ tối (hoàng hôn / bình minh được nửa vời), áp cho cả quái raid lẫn quái trại và Boss; ngày đếm tăng lúc bình minh.
   - Chưa thử cân bằng: đêm có thể trùng đúng lúc raid → raid khó hơn đáng kể. Cần chơi thử xem có nên giảm `+20%` hay chỉ áp cho quái raid.
 
+- [ ] **Số tạm âm thanh & nhạc nền** (`AUDIO` trong `config.js`) — chốt bằng tai? Âm lượng chung `0.35`, nhạc `×0.8`; 5 bài: ngày `84 bpm` (Rê trưởng ngũ cung), đêm `64 bpm` (La thứ, thưa), báo động `96 bpm` (trống trầm), chiến đấu `132 bpm`, Boss `144 bpm`. Mẫu thu thử mỗi bài 9 giây ở `audio/nhac-*.mp3` trong thư mục chung của dự án.
+  - Luật nhỏ Claude tự đặt: nhạc chiến đấu khi đang raid hoặc có quái đang nhắm phe ta trong `14 m` quanh Trưởng làng; nhạc Boss khi Boss giao chiến trong `24 m`; hết giao tranh giữ nhạc chiến đấu thêm `8 s`; nhạc đêm khi độ tối ≥ `0.5`. Chuyển bài chồng mờ `1.5 s`.
+
 Các số TẠM cũ khác đã chốt ngày 2026-12-08, xem `docs/gameplay.md` › «Chỉ số & luật đã chốt (2026-12-08)»; số đo thử cũ còn trong lịch sử git của file này.

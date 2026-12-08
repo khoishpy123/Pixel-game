@@ -161,6 +161,7 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - `Space`: Kích hoạt **Tù Và Triệu Tập** (kéo toàn đội lùi ngay về sát Trưởng làng + tạo lớp khiên hấp thụ sát thương cho **cả lính lẫn Trưởng làng**).
   - `Q` / `E` hoặc giữ `Chuột giữa` kéo: Xoay góc camera. `Con lăn chuột`: Zoom.
   - `Chuột trái` vào công trình / mỏ tài nguyên: Tương tác xây dựng, thu hoạch hoặc mở bảng nâng cấp.
+  - `M`: đổi chế độ âm thanh, xoay vòng *bật cả nhạc nền và hiệu ứng → tắt nhạc nền → tắt hết* (nhớ cho lần mở sau).
   - Phím tắt khai báo tập trung trong `config.js` (bảng `KEYBINDS`), không rải rác trong code.
   - Phím debug: `F3` bảng thông số (FPS, draw call, giờ trong ngày), `F4` tua giờ tới buổi kế tiếp.
 

@@ -24,6 +24,7 @@ export const KEYBINDS = {
   debug: ['F3'],
   skipTime: ['F4'], // debug: tua tới buổi kế tiếp của chu kỳ ngày đêm
   build: ['KeyB'], // mở/đóng bảng xây dựng
+  audio: ['KeyM'], // đổi chế độ âm thanh: tất cả → tắt nhạc → tắt hết
   cancel: ['Escape'], // hủy chế độ đặt công trình
 };
 
@@ -243,9 +244,73 @@ export const PROJECTILES = {
   },
 };
 
+// Âm thanh (audio.js): hiệu ứng tổng hợp + nhạc nền theo trạng thái. Số âm lượng, nhịp, vùng nghe là số TẠM (chỉnh bằng tai).
 export const AUDIO = {
   masterVolume: 0.35,
+  sfxVolume: 1, // nhân thêm cho hiệu ứng
+  musicVolume: 0.8, // nhân thêm cho nhạc nền
   minIntervalMs: 35, // cùng 1 loại âm không phát dày hơn mức này
+  modes: ['all', 'sfx', 'off'], // phím M xoay vòng: tất cả → chỉ hiệu ứng (tắt nhạc) → tắt hết
+  modeStorageKey: 'lrtt-audio-mode', // chỉ ghi khi bấm M (không ghi trong vòng lặp)
+  // Tiếng đào / chặt khi Trưởng làng kênh khai thác, và tiếng dân khai thác ở gần
+  harvestTapSeconds: 0.45,
+  gatherTapSeconds: 0.9,
+  gatherHearRange: 12, // m — dân khai thác xa hơn mức này thì không nghe
+  music: {
+    lookahead: 0.2, // giây lên lịch nốt trước
+    fadeSeconds: 1.5, // chuyển bài: bài cũ tắt dần, bài mới lên dần
+    battleRange: 14, // m — quái đang nhắm phe ta trong tầm này quanh Trưởng làng → nhạc chiến đấu
+    bossRange: 24, // m — Boss đang giao chiến trong tầm này → nhạc Boss
+    battleHoldSeconds: 8, // hết giao tranh vẫn giữ nhạc chiến đấu thêm chừng này (tránh đổi bài liên tục)
+    nightThreshold: 0.5, // nightFactor ≥ mức này → nhạc đêm
+    // Mỗi bài: nhịp, nốt gốc (MIDI), thang âm & vòng hợp âm (bán cung so với gốc, 1 hợp âm / ô nhịp),
+    // các lớp nhạc cụ; bước = nốt móc kép (16 bước / ô nhịp)
+    moods: {
+      day: {
+        bpm: 84, root: 50, scale: [0, 2, 4, 7, 9],
+        chords: [[0, 4, 7], [-3, 0, 4], [-5, -1, 2], [-7, -3, 0]],
+        pad: { wave: 'triangle', volume: 0.1, cutoff: 1400 },
+        bass: { wave: 'sine', volume: 0.32, steps: [0, 10] },
+        lead: { wave: 'triangle', volume: 0.14, density: 0.4, octave: 24, release: 0.5, steps: [0, 2, 4, 6, 8, 10, 12, 14] },
+        hat: { volume: 0.03, steps: [4, 12] },
+      },
+      night: {
+        bpm: 64, root: 45, scale: [0, 3, 5, 7, 10],
+        chords: [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]],
+        pad: { wave: 'sine', volume: 0.14, cutoff: 800 },
+        bass: { wave: 'sine', volume: 0.26, steps: [0] },
+        lead: { wave: 'sine', volume: 0.12, density: 0.22, octave: 24, release: 1.4, steps: [0, 4, 6, 8, 12] },
+      },
+      alarm: {
+        bpm: 96, root: 38, scale: [0, 1, 3, 5, 7, 8, 10],
+        chords: [[0, 3, 7], [0, 3, 7], [1, 5, 8], [0, 3, 7]],
+        pad: { wave: 'sawtooth', volume: 0.08, cutoff: 500 },
+        bass: { wave: 'sawtooth', volume: 0.2, cutoff: 380, steps: [0, 3, 6, 8, 11, 14] },
+        kick: { volume: 0.8, steps: [0, 8] },
+        lead: { wave: 'square', volume: 0.05, density: 0.15, octave: 24, release: 0.3, cutoff: 1200, steps: [0, 4, 8, 12] },
+      },
+      battle: {
+        bpm: 132, root: 45, scale: [0, 2, 3, 5, 7, 8, 10],
+        chords: [[0, 3, 7], [-4, 0, 3], [-2, 2, 5], [-5, -1, 2]],
+        pad: { wave: 'square', volume: 0.05, cutoff: 900 },
+        bass: { wave: 'sawtooth', volume: 0.18, cutoff: 650, steps: [0, 2, 4, 6, 8, 10, 12, 14] },
+        lead: { wave: 'square', volume: 0.06, arp: true, octave: 12, release: 0.12, cutoff: 2200, steps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+        kick: { volume: 0.9, steps: [0, 4, 8, 12] },
+        snare: { volume: 0.24, steps: [4, 12] },
+        hat: { volume: 0.04, steps: [2, 6, 10, 14] },
+      },
+      boss: {
+        bpm: 144, root: 40, scale: [0, 1, 3, 5, 7, 8, 10],
+        chords: [[0, 3, 7], [1, 4, 8], [0, 3, 7], [-1, 2, 5]],
+        pad: { wave: 'sawtooth', volume: 0.08, cutoff: 700 },
+        bass: { wave: 'sawtooth', volume: 0.2, cutoff: 500, steps: [0, 1, 3, 4, 6, 8, 9, 11, 12, 14] },
+        lead: { wave: 'sawtooth', volume: 0.07, density: 0.35, octave: 24, release: 0.18, cutoff: 1600, steps: [0, 2, 3, 6, 8, 10, 11, 14] },
+        kick: { volume: 1, steps: [0, 3, 6, 8, 11, 14] },
+        snare: { volume: 0.28, steps: [4, 12] },
+        hat: { volume: 0.04, steps: [1, 3, 5, 7, 9, 11, 13, 15] },
+      },
+    },
+  },
 };
 
 export const UI = {
