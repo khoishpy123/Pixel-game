@@ -2,8 +2,11 @@
 // Chỉ đọc state.events / state.projectiles — không đổi gameplay. Mesh tạo một lần rồi dùng lại.
 import * as THREE from 'three';
 import { FX, PIXEL_FX, PROJECTILES, ENTITIES, SELECTION, RESOURCE_ICONS, WEAPON_TIERS, AUDIO } from './config.js';
-import { findEntity } from './state.js';
-import { applyPixelRules, createSpriteMesh, createGroundRing } from './sprites.js';
+import { findEntity, weaponTierInfo } from './state.js';
+import { clockTime, nightFactor } from './daynight.js';
+import {
+  applyPixelRules, createSpriteMesh, createGroundRing, createScarDecal, createFxBillboard, createSpriteInstances, getTexture,
+} from './sprites.js';
 import { playSound } from './audio.js';
 import { isBloomActive } from './quality.js';
 import { initPixelFx, spawnPixelFx, updatePixelFx, updateFireflies } from './pixelfx.js';
@@ -17,6 +20,14 @@ const particles = [];
 const projectileMeshes = [];
 const loot = Object.fromEntries(Object.keys(RESOURCE_ICONS).map((res) => [res, []]));
 const shockwave = { mesh: null, t: 0 };
+const trails = []; // vệt chém / đâm (FX.slashTrail)
+const scars = { crack: [], scorch: [] }; // vết chiến trường (FX.scars), mỗi loại pool vết
+const debris = []; // mảnh ván Hàng Rào vỡ (FX.debris)
+const emoteMeshes = {}; // loại → InstancedMesh bong bóng biểu cảm (FX.emotes)
+const emoteTimers = new Map(); // id thực thể → { kind, t } bong bóng có hạn giờ (chấm than, tim)
+const fleeingSeen = new Set(); // dân đang chạy trốn đã hiện chấm than (để chỉ bật lúc bắt đầu chạy)
+let trailCursor = 0;
+let debrisCursor = 0;
 const workTimers = { chief: 0, villagers: 0 }; // nhịp tiếng đào / chặt
 let numberCursor = 0;
 let particleCursor = 0;
@@ -87,6 +98,40 @@ export function initFx(scene) {
   shockwave.mesh = createGroundRing({ size: 64, thickness: 3 });
   shockwave.mesh.material.color.setHex(SELECTION.colors.aura);
   scene.add(shockwave.mesh);
+
+  // Vệt chém / đâm: mỗi ô material riêng (màu theo bậc), cùng 1 plane 24×24 px; đổi khung bằng material.map
+  const firstTrail = Object.values(FX.slashTrail.swings)[0].sprite;
+  for (const sw of Object.values(FX.slashTrail.swings)) for (let f = 0; f < 3; f++) getTexture(sw.sprite + f); // nướng sẵn
+  for (let i = 0; i < FX.slashTrail.pool; i++) {
+    const mesh = createFxBillboard(firstTrail + '0');
+    scene.add(mesh);
+    trails.push({ mesh, t: 0, frames: null, color: 0xffffff });
+  }
+
+  // Vết chiến trường: mỗi loại pool vết dùng lại (decal mặt đất, tan lốm đốm)
+  for (const kind of Object.keys(scars)) {
+    for (let i = 0; i < FX.scars.pool; i++) {
+      const mesh = createScarDecal(FX.scars[kind].sprite);
+      scene.add(mesh);
+      scars[kind].push({ mesh, t: 0 });
+    }
+  }
+
+  // Mảnh ván Hàng Rào vỡ (sprite chịu ánh sáng, material dùng chung)
+  for (let i = 0; i < FX.debris.pool; i++) {
+    const mesh = createSpriteMesh('debrisPlank', { castShadow: false, unique: false });
+    mesh.visible = false;
+    scene.add(mesh);
+    debris.push({ mesh, active: false, t: 0, vx: 0, vy: 0, vz: 0, spin: 0, resting: false });
+  }
+
+  // Bong bóng biểu cảm: mỗi loại 1 InstancedMesh không chịu ánh sáng (đọc rõ cả ban đêm); ẩn khi không có ai
+  for (const [kind, sprite] of Object.entries(FX.emotes.sprites)) {
+    const mesh = createSpriteInstances(sprite, FX.emotes.pool, { glow: true });
+    mesh.visible = false;
+    scene.add(mesh);
+    emoteMeshes[kind] = mesh;
+  }
 
   // Đồ rơi (sprite tài nguyên)
   for (const [res, sprite] of Object.entries(RESOURCE_ICONS)) {
@@ -226,12 +271,100 @@ function spawnLoot(resource, count, x, z) {
   }
 }
 
+// Vệt chém / đâm của lính cận chiến khai báo swing có trong FX.slashTrail.swings: billboard đè lên mục tiêu (kéo về phía
+// camera), lật theo hướng đòn trên màn hình, màu theo bậc vũ khí của binh chủng.
+function spawnTrail(state, source, target) {
+  const cfg = FX.slashTrail;
+  const sw = cfg.swings[ENTITIES[source.type].swing];
+  if (!sw || Math.hypot(source.x - state.chief.x, source.z - state.chief.z) > cfg.maxDistance) return;
+  const slot = trails[trailCursor];
+  trailCursor = (trailCursor + 1) % trails.length;
+  const yaw = state.camera.yaw;
+  const flip = blowFlip(state, source, target);
+  const side = flip ? -1 : 1; // hướng đòn trên màn hình: phải = +1
+  // trục ngang màn hình (cos yaw, 0, −sin yaw); pháp tuyến về camera (sin yaw, 0, cos yaw)
+  const back = -side * sw.back;
+  const scale = ENTITIES[target.type].scale ?? 1;
+  slot.mesh.position.set(
+    target.x + Math.cos(yaw) * back + Math.sin(yaw) * cfg.towardCamera,
+    sw.height * scale,
+    target.z - Math.sin(yaw) * back + Math.cos(yaw) * cfg.towardCamera,
+  );
+  slot.mesh.rotation.y = yaw;
+  slot.mesh.scale.set(flip ? -sw.size : sw.size, sw.size, sw.size);
+  slot.frames = sw.sprite;
+  slot.color = weaponTierInfo(state, source).trail ?? 0xffffff;
+  slot.t = 0;
+  slot.mesh.material.map = getTexture(sw.sprite + '0');
+  slot.mesh.visible = true;
+}
+
+// Vết chiến trường: lấy ô cũ nhất của loại, đặt phẳng tại điểm nổ (rotY: hướng quạt), độ tan về 0
+function spawnScar(kind, x, z, size, rotY = 0) {
+  const slot = scars[kind].reduce((a, b) => (!a.mesh.visible ? a : !b.mesh.visible ? b : a.t >= b.t ? a : b));
+  slot.t = 0;
+  slot.mesh.position.set(x, SELECTION.decalY - 0.005, z);
+  slot.mesh.rotation.y = rotY;
+  slot.mesh.scale.setScalar(size);
+  slot.mesh.material.userData.dissolve.value = 0;
+  slot.mesh.visible = true;
+}
+
+function between([a, b]) {
+  return a + Math.random() * (b - a);
+}
+
+// Mảnh ván văng ra quanh Hàng Rào vỡ: nảy, xoay từng nấc 90° (giữ ô pixel vuông), nằm lại rồi nhấp nháy tắt
+function spawnDebris(x, z) {
+  const D = FX.debris;
+  const n = Math.round(between(D.count));
+  for (let i = 0; i < n; i++) {
+    const p = debris[debrisCursor];
+    debrisCursor = (debrisCursor + 1) % debris.length;
+    const a = Math.random() * Math.PI * 2;
+    const sp = between(D.speed);
+    p.vx = Math.cos(a) * sp;
+    p.vz = Math.sin(a) * sp;
+    p.vy = between(D.up);
+    p.t = 0;
+    p.spin = Math.random() * 4;
+    p.resting = false;
+    p.active = true;
+    p.mesh.position.set(x + Math.cos(a) * 0.6, 0.5, z + Math.sin(a) * 0.6);
+    p.mesh.rotation.z = 0;
+    p.mesh.visible = true;
+  }
+}
+
+function setEmote(id, kind) {
+  const cur = emoteTimers.get(id);
+  if (cur) {
+    cur.kind = kind;
+    cur.t = 0;
+  } else {
+    emoteTimers.set(id, { kind, t: 0 });
+  }
+}
+
+// Dân + lính còn sống cùng hiện 1 bong bóng (báo động raid, thắng raid)
+function emoteVillage(state, kind) {
+  for (const e of state.entities) {
+    const k = ENTITIES[e.type].kind;
+    if ((k === 'villager' || k === 'soldier') && e.status === 'ALIVE') setEmote(e.id, kind);
+  }
+}
+
 // ---------- Đọc sự kiện ----------
 
 export function handleFxEvents(state) {
   for (const ev of state.events) {
     if (ev.type === 'attack') {
       playSound(ev.style === 'melee' ? 'swing' : ev.style); // bolt (gậy) / arrow (cung) / orb (phép)
+      if (ev.style === 'melee') {
+        const source = findEntity(state, ev.sourceId);
+        const target = findEntity(state, ev.targetId);
+        if (source && target) spawnTrail(state, source, target);
+      }
     } else if (ev.type === 'damage') {
       const target = findEntity(state, ev.targetId);
       if (!target) continue;
@@ -262,6 +395,7 @@ export function handleFxEvents(state) {
         }
       }
       burst(ev.x, ev.z, ['#57534e', '#a8a29e', '#4d7c0f'], 14, 0.4);
+      spawnScar('crack', ev.x, ev.z, FX.scars.crack.size, Math.random() * Math.PI * 2);
       if (nearChief(state, ev)) {
         requestHitStop(FX.hitStopSeconds);
         if (slam) requestShake(slam.shake);
@@ -281,6 +415,8 @@ export function handleFxEvents(state) {
           const r = 1 + Math.random() * (beam.length - 1);
           spawnParticle(ev.x + Math.cos(a) * r, 0.5, ev.z + Math.sin(a) * r, i % 2 ? '#e879f9' : '#7c3aed');
         }
+        // vết cháy tím hình quạt theo hướng quét (texture quạt hướng về −z, viền vẽ cách mép 2 px)
+        spawnScar('scorch', ev.x, ev.z, beam.length * 2 * (64 / 62), Math.atan2(-ev.dirX, -ev.dirZ));
       }
       if (nearChief(state, ev)) {
         if (beam) requestShake(beam.shake);
@@ -304,6 +440,7 @@ export function handleFxEvents(state) {
       if (death && nearChief(state, ev)) requestShake(death.shake);
     } else if (ev.type === 'fenceBroken') {
       burst(ev.x, ev.z, ['#7c4a21', '#a8a29e', '#d6a565', '#57534e'], 22, 1);
+      spawnDebris(ev.x, ev.z);
       requestShake(FX.faintShake);
       playSound('crash');
     } else if (ev.type === 'coreUpgraded') {
@@ -408,9 +545,11 @@ export function handleFxEvents(state) {
       if (e) sparkle(e.x, e.z, FX.sparkleBurst);
       playSound('revive');
     } else if (ev.type === 'raidAlarm' || ev.type === 'raidStart') {
+      if (ev.type === 'raidAlarm') emoteVillage(state, 'alert');
       requestShake(FX.hornShake);
       playSound(ev.type === 'raidAlarm' ? 'alarm' : 'horn');
     } else if (ev.type === 'raidWon' || ev.type === 'challengeWaveWon') {
+      emoteVillage(state, 'heart');
       for (let i = 0; i < 3; i++) sparkle(ev.x, ev.z, FX.sparkleBurst);
       burst(ev.x, ev.z, ['#4c1d95', '#f0abfc', '#e2e8f0'], 16, 0.6);
       playSound('revive');
@@ -485,6 +624,11 @@ export function updateFx(state, gameDt, realDt) {
       shockwave.mesh.material.visible = u < 0.7 || Math.floor(u * 30) % 2 === 0;
     }
   }
+
+  updateTrails(state, gameDt);
+  updateScars(gameDt);
+  updateDebris(gameDt, yaw);
+  updateEmotes(state, gameDt, realDt);
 
   // Số sát thương: bật lên rồi bay lên, hết giờ thì ẩn
   for (const n of numbers) {
@@ -568,5 +712,134 @@ export function updateFx(state, gameDt, realDt) {
       pos.z += (dz / d) * step;
       pos.y = 0.5;
     }
+  }
+}
+
+// Vệt chém / đâm: 3 khung đều nhau trong FX.slashTrail.seconds (đứng hình khi hit-stop), màu × bloom khi hậu kỳ bật
+function updateTrails(state, gameDt) {
+  const cfg = FX.slashTrail;
+  const bloom = isBloomActive() ? cfg.bloom : 1;
+  for (const tr of trails) {
+    if (!tr.mesh.visible) continue;
+    tr.t += gameDt;
+    if (tr.t >= cfg.seconds) {
+      tr.mesh.visible = false;
+      continue;
+    }
+    const f = Math.min(2, Math.floor((tr.t / cfg.seconds) * 3));
+    tr.mesh.material.map = getTexture(tr.frames + f);
+    tr.mesh.material.color.setHex(tr.color).multiplyScalar(bloom);
+    tr.mesh.rotation.y = state.camera.yaw;
+  }
+}
+
+// Vết chiến trường: giữ nguyên, rồi tan lốm đốm Bayer trong dissolveSeconds cuối
+function updateScars(gameDt) {
+  const { seconds, dissolveSeconds } = FX.scars;
+  for (const list of Object.values(scars)) {
+    for (const sc of list) {
+      if (!sc.mesh.visible) continue;
+      sc.t += gameDt;
+      if (sc.t >= seconds) {
+        sc.mesh.visible = false;
+        continue;
+      }
+      sc.mesh.material.userData.dissolve.value = Math.max(0, (sc.t - (seconds - dissolveSeconds)) / dissolveSeconds);
+    }
+  }
+}
+
+// Mảnh ván: rơi theo trọng lực, chạm đất thì nảy (bounce) + trượt chậm lại (friction), hết đà thì nằm; xoay từng nấc
+// 90° khi còn bay; 25% thời gian cuối nhấp nháy rồi tắt (không mờ alpha)
+function updateDebris(gameDt, yaw) {
+  const D = FX.debris;
+  for (const p of debris) {
+    if (!p.active) continue;
+    p.t += gameDt;
+    if (p.t >= D.seconds) {
+      p.active = false;
+      p.mesh.visible = false;
+      continue;
+    }
+    const pos = p.mesh.position;
+    if (!p.resting) {
+      p.vy -= D.gravity * gameDt;
+      pos.x += p.vx * gameDt;
+      pos.y += p.vy * gameDt;
+      pos.z += p.vz * gameDt;
+      p.spin += gameDt * 14;
+      if (pos.y <= 0) {
+        pos.y = 0;
+        p.vy = -p.vy * D.bounce;
+        p.vx *= D.friction;
+        p.vz *= D.friction;
+        if (p.vy < 1) p.resting = true;
+      }
+      p.mesh.rotation.z = p.resting ? 0 : (Math.floor(p.spin) % 4) * (Math.PI / 2);
+    }
+    p.mesh.rotation.y = yaw;
+    p.mesh.visible = p.t < D.seconds * 0.75 || Math.floor(p.t * 20) % 2 === 0;
+  }
+}
+
+// Bong bóng biểu cảm: chấm than / tim có hạn giờ (sự kiện), Zzz trên dân nhàn rỗi đang đứng nghỉ khi đêm; mỗi người
+// tối đa 1 bong bóng (có hạn giờ ưu tiên). Nảy lên lúc hiện, nhún nhẹ; Zzz trôi lên chậm rồi lặp lại.
+const _em = new THREE.Matrix4();
+const _eq = new THREE.Quaternion();
+const _ep = new THREE.Vector3();
+const _es = new THREE.Vector3();
+const _eup = new THREE.Vector3(0, 1, 0);
+const emoteCounts = { alert: 0, heart: 0, sleep: 0 };
+function putEmote(kind, e, rise, scale) {
+  const mesh = emoteMeshes[kind];
+  const i = emoteCounts[kind];
+  if (i >= FX.emotes.pool) return;
+  const unit = ENTITIES[e.type].scale ?? 1;
+  _ep.set(e.x, FX.emotes.height * unit + rise, e.z);
+  _es.setScalar(FX.emotes.scale * scale);
+  mesh.setMatrixAt(i, _em.compose(_ep, _eq, _es));
+  emoteCounts[kind] = i + 1;
+}
+
+function updateEmotes(state, gameDt, realDt) {
+  const E = FX.emotes;
+  for (const k in emoteCounts) emoteCounts[k] = 0;
+  _eq.setFromAxisAngle(_eup, state.camera.yaw);
+  // dân bắt đầu chạy trốn (bị quái đánh) → chấm than
+  for (const e of state.entities) {
+    if (ENTITIES[e.type].kind !== 'villager') continue;
+    if (e.fleeing && e.status === 'ALIVE') {
+      if (!fleeingSeen.has(e.id)) {
+        fleeingSeen.add(e.id);
+        setEmote(e.id, 'alert');
+      }
+    } else {
+      fleeingSeen.delete(e.id);
+    }
+  }
+  for (const [id, em] of emoteTimers) {
+    em.t += realDt;
+    const e = findEntity(state, id);
+    if (!e || e.status !== 'ALIVE' || em.t >= E.seconds) {
+      emoteTimers.delete(id);
+      continue;
+    }
+    const pop = em.t < E.popSeconds ? 0.4 + (em.t / E.popSeconds) * 0.8 : 1 + Math.max(0, 0.2 - (em.t - E.popSeconds) * 2);
+    putEmote(em.kind, e, Math.abs(Math.sin(em.t * 6)) * E.bob, pop);
+  }
+  if (!state.raidActive && nightFactor(clockTime(state)) >= E.sleepNight) {
+    for (const e of state.entities) {
+      if (ENTITIES[e.type].kind !== 'villager' || e.status !== 'ALIVE' || emoteTimers.has(e.id)) continue;
+      if (e.job !== null || e.fleeing || e.moving || !(e.wanderWait > 0)) continue;
+      const phase = (state.time * 0.5 + (e.x + e.z) * 0.13) % 1; // Zzz trôi lên, lệch nhịp từng người
+      putEmote('sleep', e, phase * E.sleepRise, 0.8 + phase * 0.2);
+    }
+  }
+  for (const [kind, mesh] of Object.entries(emoteMeshes)) {
+    const n = emoteCounts[kind];
+    mesh.visible = n > 0;
+    if (n === 0) continue;
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
   }
 }

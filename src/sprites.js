@@ -1,6 +1,6 @@
 // Bộ tạo Procedural Pixel Canvas + mesh billboard (tuân thủ CLAUDE.md mục 3).
 import * as THREE from 'three';
-import { PIXELS_PER_METER, ENV_MOTION, ANIM, GRAPHICS } from './config.js';
+import { PIXELS_PER_METER, ENV_MOTION, ANIM, GRAPHICS, FX } from './config.js';
 
 const OUTLINE = [22, 26, 34, 255];
 
@@ -1601,17 +1601,105 @@ const SPRITES = {
       p.pts([[4, 53], [20, 52], [40, 53], [58, 52], [14, 13]], '#84cc16');
     },
   },
+  // Vườn Nấm theo lượng còn lại (ENTITIES.mushroomGarden.stockSprites): mầm → nấm vừa → cụm nấm chín (đốm mũ phát sáng)
+  mushroomSprout: {
+    w: 32,
+    h: 24,
+    draw(p) {
+      mushroomBed(p);
+      for (const [x, y] of [[8, 16], [15, 15], [22, 16], [26, 18], [12, 18], [19, 18]]) {
+        p.rect(x, y, 1, 2, '#d6d3d1');
+        p.rect(x - 1, y - 1, 2, 1, '#b91c1c');
+        p.px(x, y - 1, '#ef4444');
+      }
+      p.pts([[5, 17], [6, 16], [28, 17], [17, 19]], '#65a30d'); // lá rêu non
+    },
+  },
+  mushroomGrowing: {
+    w: 32,
+    h: 24,
+    draw(p) {
+      mushroomBed(p);
+      for (const [x, y, cap] of [[9, 12, MUSH_RED], [16, 10, MUSH_RED], [23, 12, MUSH_ORANGE], [13, 15, MUSH_ORANGE], [20, 15, MUSH_RED]]) {
+        mushroom(p, x, y, 2.5, 2, 3, cap);
+      }
+      p.pts([[5, 17], [28, 17], [19, 19]], '#65a30d');
+    },
+  },
   mushroomGarden: {
     w: 32,
     h: 24,
     draw(p) {
-      p.ellipse(16, 19, 15, 5, '#3f2a17'); // luống đất
-      p.ellipse(16, 18.5, 13, 4, '#57412a');
-      for (const [x, y, c] of [[7, 12, '#dc2626'], [14, 10, '#b91c1c'], [21, 12, '#dc2626'], [26, 15, '#ea580c'], [11, 15, '#ea580c']]) {
-        p.rect(x, y + 2, 2, 4, '#f5f5f4');
-        p.ellipse(x + 1, y + 1.5, 3, 2, c, (xx, yy) => yy <= y + 2);
-        p.px(x, y, '#fef2f2');
+      mushroomBed(p);
+      for (const [x, y, cap] of [[8, 9, MUSH_RED], [16, 6, MUSH_RED], [24, 9, MUSH_ORANGE], [12, 13, MUSH_ORANGE], [21, 13, MUSH_RED]]) {
+        mushroom(p, x, y, 3.5, 3, 4, cap, true);
       }
+    },
+  },
+
+  // ----- Hiệu ứng vẽ sẵn (fx.js) -----
+  emoteAlert: {
+    w: 16,
+    h: 16,
+    draw(p) {
+      bubble(p);
+      p.rect(7, 3, 2, 4, '#ef4444');
+      p.px(8, 3, '#fca5a5');
+      p.rect(7, 6, 2, 1, '#b91c1c');
+      p.rect(7, 8, 2, 2, '#ef4444');
+      p.px(7, 9, '#b91c1c');
+    },
+  },
+  emoteHeart: {
+    w: 16,
+    h: 16,
+    draw(p) {
+      bubble(p);
+      const rows = ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'];
+      rows.forEach((row, j) => [...row].forEach((ch, i) => ch === 'X' && p.px(5 + i, 3 + j, i < 2 || j >= 3 ? '#be123c' : '#f43f5e')));
+      p.pts([[9, 4], [10, 4], [9, 5]], '#fecdd3');
+    },
+  },
+  emoteSleep: {
+    w: 16,
+    h: 16,
+    draw(p) {
+      const big = ['XXXXX', '...X.', '..X..', '.X...', 'XXXXX'];
+      big.forEach((row, j) => [...row].forEach((ch, i) => ch === 'X' && p.px(2 + i, 9 + j, j === 4 || i === 0 ? '#60a5fa' : '#dbeafe')));
+      const small = ['XXX', '.X.', 'XXX'];
+      small.forEach((row, j) => [...row].forEach((ch, i) => ch === 'X' && p.px(9 + i, 4 + j, j === 2 ? '#60a5fa' : '#dbeafe')));
+      p.px(13, 1, '#dbeafe');
+    },
+  },
+  trailArc0: { w: 24, h: 24, noOutline: true, draw: (p) => trailArc(p, 0) },
+  trailArc1: { w: 24, h: 24, noOutline: true, draw: (p) => trailArc(p, 1) },
+  trailArc2: { w: 24, h: 24, noOutline: true, draw: (p) => trailArc(p, 2) },
+  trailStab0: { w: 24, h: 24, noOutline: true, draw: (p) => trailStab(p, 0) },
+  trailStab1: { w: 24, h: 24, noOutline: true, draw: (p) => trailStab(p, 1) },
+  trailStab2: { w: 24, h: 24, noOutline: true, draw: (p) => trailStab(p, 2) },
+  // Mảnh ván gỗ vụn khi Hàng Rào vỡ
+  debrisPlank: {
+    w: 10,
+    h: 6,
+    draw(p) {
+      p.block(1, 1, 8, 3, ['#3f2a17', '#7c4a21', '#a8713a', '#d6a565']);
+      p.px(4, 2, '#5b3a1e'); // vân gỗ
+      p.clear(8, 3);
+    },
+  },
+  // Vết chiến trường (decal mặt đất, createScarDecal): không viền, tự vẽ mép tối / sáng
+  scarCrack: { w: 96, h: 96, noOutline: true, draw: scarCrack },
+  scarScorch: { w: 128, h: 128, noOutline: true, draw: (p) => scarScorch(p, 128, FX.scars.scorch.angleDeg) },
+  // Tia lửa búa gõ đe Lò Rèn (lớp phát sáng chồng khung 64×56 của forge, chỉ chớp theo nhịp — ENTITIES.forge.glows.pulse)
+  anvilSpark: {
+    w: 64,
+    h: 56,
+    noOutline: true,
+    draw(p) {
+      p.rect(8, 46, 10, 1, '#fde68a'); // mặt đe lóe sáng
+      p.pts([[13, 45], [12, 45], [14, 45], [13, 44]], '#fffbeb');
+      p.pts([[11, 43], [16, 43], [10, 41], [17, 41], [15, 39], [19, 44], [8, 44]], '#fde047');
+      p.pts([[9, 39], [12, 38], [18, 38], [20, 41], [6, 42], [21, 45]], '#fb923c');
     },
   },
 
@@ -1645,6 +1733,179 @@ const SPRITES = {
     },
   },
 };
+
+// Vườn Nấm: luống đất (nắng từ phải → mép phải sáng) và một cây nấm: mũ nửa elip [tối, bóng, nền, sáng], thân ngà.
+// spots = true: đốm trắng trên mũ phát sáng nhẹ khi hậu kỳ bật (nấm chín, sẵn sàng thu hoạch).
+const MUSH_RED = ['#7f1d1d', '#b91c1c', '#dc2626', '#f87171'];
+const MUSH_ORANGE = ['#7c2d12', '#c2410c', '#ea580c', '#fb923c'];
+function mushroomBed(p) {
+  p.ellipse(16, 19, 15, 5, '#3f2a17');
+  p.ellipse(16.5, 18.5, 13, 4, '#57412a');
+  p.ellipse(19, 18, 8, 2.2, '#6b4f33');
+  p.pts([[6, 20], [12, 21], [24, 21], [9, 18]], '#2a1b0e');
+}
+function mushroom(p, cx, top, rx, ry, stemH, [dark, shade, base, light], spots = false) {
+  const capY = Math.round(top + ry); // hàng ngay dưới mũ
+  p.rect(cx - 1, capY, 2, stemH, '#e7e5e4');
+  p.rect(cx - 1, capY, 1, stemH, '#a8a29e');
+  p.rect(cx - 1, capY, 2, 1, '#78716c'); // bóng mũ đổ xuống thân
+  const cap = (x, y) => y < capY;
+  p.ellipse(cx, capY, rx + 0.5, ry + 0.6, shade, cap);
+  p.ellipse(cx + 0.5, capY - 0.4, rx, ry, base, cap);
+  p.ellipse(cx + rx * 0.45, capY - ry * 0.6, rx * 0.45, ry * 0.4, light, cap);
+  p.rect(Math.round(cx - rx), capY - 1, Math.round(rx), 1, dark); // vành dưới mũ bên trái khuất nắng
+  if (spots) {
+    p.glow(() => {
+      p.pts([[cx, capY - Math.round(ry) - 0], [cx + 2, capY - 2], [cx - 2, capY - 2]], '#fef9c3');
+    });
+  }
+}
+
+// ---------- Hiệu ứng vẽ sẵn (fx.js / world.js): bong bóng biểu cảm, vệt chém, mảnh vụn, vết chiến trường ----------
+
+// Bong bóng nói 16×16: nền trắng ngà, bóng trái-dưới, đuôi trái-dưới chỉ xuống đầu nhân vật
+function bubble(p) {
+  p.rect(2, 1, 12, 10, '#f1f5f9');
+  p.rect(2, 2, 1, 8, '#cbd5e1');
+  p.rect(3, 10, 10, 1, '#cbd5e1');
+  p.rect(13, 2, 1, 8, '#ffffff');
+  p.clear(2, 1);
+  p.clear(13, 1);
+  p.clear(2, 10);
+  p.clear(13, 10);
+  p.rect(5, 11, 3, 1, '#cbd5e1');
+  p.rect(5, 12, 2, 1, '#cbd5e1');
+  p.px(5, 13, '#94a3b8');
+}
+
+// Vệt chém cong (đòn chém): cung tròn quét từ trên xuống bên phải; đầu cung (mép đang chém) dày, đuôi mảnh lốm đốm.
+// frame 0 → 2: đang vung, trọn vệt, tàn. Trắng để fx.js nhân màu theo bậc vũ khí.
+function trailArc(p, frame) {
+  const [from, to] = [[-80, -15], [-80, 75], [10, 75]][frame];
+  const cx = 5;
+  const cy = 12;
+  const outer = 11.5;
+  for (let y = 0; y < 24; y++) {
+    for (let x = 0; x < 24; x++) {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      const r = Math.hypot(dx, dy);
+      const a = (Math.atan2(dy, dx) * 180) / Math.PI;
+      if (a < from || a > to) continue;
+      const u = (a - from) / (to - from); // 0 đuôi → 1 đầu
+      const thick = frame === 2 ? 1 + u * 2 : 1.5 + u * 4.5;
+      if (r > outer || r < outer - thick) continue;
+      if (u < 0.35 && (x + y) % 2 === 1) continue; // đuôi lốm đốm (không mờ alpha)
+      p.px(x, y, r > outer - 1.2 ? '#ffffff' : '#d4d4d8');
+    }
+  }
+}
+
+// Vệt đâm (đòn giáo): luồng thẳng sang phải giữa khung 24×24 (cùng cỡ vệt chém), mũi sáng nhọn; tàn thành vạch đứt.
+function trailStab(p, frame) {
+  if (frame === 0) {
+    p.rect(3, 11, 9, 2, '#d4d4d8');
+    p.rect(8, 11, 4, 2, '#ffffff');
+    p.px(12, 11, '#ffffff');
+  } else if (frame === 1) {
+    for (let x = 1; x < 9; x += 2) p.px(x, 12, '#d4d4d8');
+    p.rect(9, 11, 11, 2, '#d4d4d8');
+    p.rect(13, 11, 7, 1, '#ffffff');
+    p.rect(20, 10, 2, 4, '#ffffff');
+    p.rect(22, 11, 1, 2, '#ffffff');
+    p.pts([[16, 9], [18, 14]], '#d4d4d8');
+  } else {
+    for (let x = 9; x < 22; x += 3) p.rect(x, 11 + (x % 2), 2, 1, '#d4d4d8');
+    p.px(22, 11, '#ffffff');
+  }
+}
+
+// Bộ số giả ngẫu nhiên cố định cho hình vẽ (vết nứt, vết cháy luôn giống nhau)
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Vết nứt đá sau cú đập đất (nhìn từ trên xuống): hố lõm có gờ đá vỡ, vài đường nứt răng cưa tỏa ra và rẽ nhánh,
+// mép nứt hắt sáng phía phải (nắng từ phải).
+function scarCrack(p) {
+  const rand = seeded(7);
+  const c = 48;
+  const crack = (x, y, a, len, w) => {
+    for (let k = 0; k < len; k++) {
+      a += (rand() - 0.5) * 0.9;
+      x += Math.cos(a);
+      y += Math.sin(a);
+      const ww = k < len * 0.35 ? w : 1;
+      p.rect(Math.round(x), Math.round(y), ww, ww, '#1c1917');
+      p.px(Math.round(x) + ww, Math.round(y), '#57534e');
+      if (k > 4 && k < len - 4 && rand() < 0.07 && len > 10) crack(x, y, a + (rand() < 0.5 ? -1 : 1) * 0.9, len * 0.4, 1);
+    }
+  };
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + rand() * 0.6;
+    crack(c + Math.cos(a) * 6, c + Math.sin(a) * 5, a, 14 + rand() * 18, 2);
+  }
+  // hố giữa: gờ đá sáng phải / tối trái, lòng hố tối
+  p.ellipse(c, c, 9, 7.5, '#57534e');
+  p.ellipse(c + 1, c - 0.5, 8, 6.5, '#78716c');
+  p.ellipse(c - 0.5, c + 0.5, 6.5, 5, '#44403c');
+  p.ellipse(c - 1, c + 1, 4.5, 3.5, '#292524');
+  p.pts([[c + 6, c - 4], [c + 7, c - 2], [c + 4, c - 5]], '#a8a29e');
+  for (let i = 0; i < 10; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = 10 + rand() * 6;
+    const x = Math.round(c + Math.cos(a) * r);
+    const y = Math.round(c + Math.sin(a) * r * 0.85);
+    p.rect(x, y, 2, 1, '#78716c'); // đá vụn văng ra
+    p.px(x + 1, y, '#a8a29e');
+  }
+}
+
+// Vết cháy tím sau tia quét (nhìn từ trên xuống): quạt hướng lên trên texture, tâm ở giữa (như createGroundFan).
+// Các vệt cháy tỏa theo tia từ gốc ra mép quạt (lõi tối, mép tím), đứt quãng; vài tàn tím sáng (bắt Bloom).
+function scarScorch(p, w, angleDeg) {
+  const rand = seeded(11);
+  const c = w / 2;
+  const half = (angleDeg * Math.PI) / 360;
+  const rays = 11;
+  for (let i = 0; i < rays; i++) {
+    let a = -half * 0.9 + (i / (rays - 1)) * half * 1.8 + (rand() - 0.5) * 0.08;
+    let r = 4 + rand() * 6;
+    const end = c * (0.55 + rand() * 0.4);
+    while (r < end) {
+      a += (rand() - 0.5) * 0.03;
+      const x = Math.round(c + Math.sin(a) * r);
+      const y = Math.round(c - Math.cos(a) * r);
+      const thick = r < end * 0.6 && rand() < 0.7;
+      if (rand() < 0.88) {
+        p.px(x, y, '#1e1030');
+        if (thick) p.px(x + 1, y, '#3b0764');
+        if (rand() < 0.25) p.px(x - 1, y, '#581c87');
+      }
+      r += 1;
+    }
+  }
+  // sém lốm đốm quanh gốc quạt
+  for (let i = 0; i < 70; i++) {
+    const a = (rand() * 2 - 1) * half;
+    const r = 3 + rand() * rand() * c * 0.5;
+    p.px(Math.round(c + Math.sin(a) * r), Math.round(c - Math.cos(a) * r), i % 3 ? '#2e1065' : '#4c1d95');
+  }
+  for (let i = 0; i < 22; i++) {
+    const a = (rand() * 2 - 1) * half * 0.85;
+    const r = 8 + rand() * (c * 0.8);
+    const x = Math.round(c + Math.sin(a) * r);
+    const y = Math.round(c - Math.cos(a) * r);
+    p.glow(() => p.px(x, y, i % 3 ? '#a855f7' : '#e9d5ff'));
+  }
+}
 
 // Rương (Chiến Lợi Phẩm / Sương Mù), c: bảng màu
 function drawChest(p, c) {
@@ -2292,6 +2553,54 @@ export function createGroundRing({ size = 32, thickness = 3 } = {}) {
   const geometry = new THREE.PlaneGeometry(1, 1);
   geometry.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.visible = false;
+  return mesh;
+}
+
+// Vết chiến trường (decal mặt đất, sau 1.2): plane 1×1 m nằm phẳng (fx.js đặt scale), ảnh vẽ sẵn của sprite name, tan
+// biến theo lốm đốm Bayer 4×4 trên ô pixel của ảnh qua material.userData.dissolve (0 → 1) — không mờ alpha.
+// Mọi vết dùng chung 1 chương trình shader (customProgramCacheKey cố định), mỗi vết material riêng (độ tan riêng).
+const SCAR_FRAGMENT = /* glsl */ `
+#include <map_fragment>
+#ifdef USE_MAP
+  float scarX = floor(vMapUv.x * uScarSize.x);
+  float scarY = floor((1.0 - vMapUv.y) * uScarSize.y);
+  if (SCAR_BAYER[int(mod(scarY, 4.0)) * 4 + int(mod(scarX, 4.0))] < uScarDissolve * 16.0) discard;
+#endif
+`;
+export function createScarDecal(name) {
+  const def = SPRITES[name];
+  const material = new THREE.MeshBasicMaterial({
+    map: getTexture(name),
+    alphaTest: 0.5,
+    transparent: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1, // dưới vòng cảnh báo (-2) và khung xây (-3)
+    polygonOffsetUnits: -1,
+  });
+  const own = { uScarSize: { value: new THREE.Vector2(def.w, def.h) }, uScarDissolve: { value: 0 } };
+  material.userData.dissolve = own.uScarDissolve;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, own);
+    shader.fragmentShader =
+      'uniform vec2 uScarSize;\nuniform float uScarDissolve;\n' +
+      'const float SCAR_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', SCAR_FRAGMENT);
+  };
+  material.customProgramCacheKey = () => 'scar-dissolve';
+  const geometry = new THREE.PlaneGeometry(1, 1);
+  geometry.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.visible = false;
+  return mesh;
+}
+
+// Billboard hiệu ứng vẽ sẵn không chịu ánh sáng (vệt chém): MeshBasicMaterial + alphaTest, material riêng để nhân màu;
+// tâm plane ở giữa (fx.js đặt độ cao). Đổi khung bằng material.map = getTexture(tên khung).
+export function createFxBillboard(name) {
+  const { w, h } = SPRITES[name];
+  const material = new THREE.MeshBasicMaterial({ map: getTexture(name), alphaTest: 0.5, transparent: false });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w / PIXELS_PER_METER, h / PIXELS_PER_METER), material);
   mesh.visible = false;
   return mesh;
 }

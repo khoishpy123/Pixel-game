@@ -12,6 +12,14 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 - Thắp Trụ Ánh Sáng: mép trong sóng sáng có viền đốm lam ngọc phát sáng (tỏa quầng khi bật Bloom).
 - Ban đêm: sương ngả sắc chàm, hiện vân năng lượng tím hồng mảnh trôi theo gió, sáng lên rồi tắt dần.
 
+### Cảm giác đánh & làng sống
+- Thổi Tù Và hoặc Golem đập đất: cỏ quanh đó rạp xuống thành vòng lan ra.
+- Vệ Binh / Kiếm Sĩ đánh trúng hiện vệt đâm / vệt chém pixel, màu theo bậc vũ khí (Gỗ Sồi trắng ngà, Đồng Đỏ cam, Lam Thạch ngọc, Hổ Phách vàng). Bị đẩy lùi thì bẹt người rồi nảy lại.
+- Cú đập của Golem để lại vết nứt đá, tia quét của Cổ Thụ để lại vết cháy tím; vết tan lốm đốm sau 15 giây.
+- Hàng Rào vỡ văng ra mảnh ván nảy trên mặt đất.
+- Bong bóng trên đầu: chấm than khi báo động raid hoặc dân bị đánh, tim khi thắng raid, Zzz trên dân đứng nghỉ ban đêm.
+- Đe Lò Rèn chớp sáng, tóe lửa theo nhịp búa; Vườn Nấm có 3 hình theo lượng nấm còn lại (mầm → nấm vừa → cụm chín phát sáng).
+
 ### Giao diện
 - HUD: khung nền tối, viền sáng mảnh sau chữ nổi trên bản đồ (tên game, tài nguyên, Áp Lực Sương, Tù Và, dòng phím, thanh kênh, trạng thái lưu), chữ rõ cả ban đêm, khi có bloom và ở mép tilt-shift.
 
