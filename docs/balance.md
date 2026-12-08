@@ -18,7 +18,15 @@ Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân b
 - **Audit vòng 2 (mô phỏng, Trưởng làng đứng yên, mỗi cấu hình 2 lần):** luật cũ (cấp theo đợt) — 2 lính 1★ thua đợt 3 cả 6/6; 6 lính 3★ bậc 2 + 4 Chòi Canh thua đợt 5–6 cả 4/4; 8 lính 5★ bậc 3 + 4 chòi bậc 3 thắng đợt 5–8 cả 6/6. Luật mới — đợt 3 chỉ thắp Vùng 1 với 2 lính 1★: 1 thắng 1 thua (sát nút); đợt 5 thắp tới Vùng 2 với 6 lính 3★ + 4 chòi: thắng 2/2. Chưa thử: đợt raid ngay sau khi thắp trụ Vùng 2 / Vùng 3 đầu tiên (độ khó nhảy bậc ở đó).
 - **Audit vòng 3 (D6, mô phỏng, Trưởng làng đứng ở Đài, 3 seed mỗi ô):** đo theo tiến trình trước khi đổi luật — 2 lính 1★ đợt 3: thắng nhưng Đài còn tới `23%`; vừa thắp trụ V3 đầu tiên (8 lính 4★ bậc 3 + 4 chòi bậc 3, quái V3): chết `2–8/8` lính, có lần Đài còn `9%`; các mốc khác dễ (Đài ≥ `97%`).
 - **Đã chốt ở D6: cần ≥ `2` trụ sáng mới tính vùng** (`RAID.levelMinLitTowers`). Đo lại: vừa thắp trụ V3 đầu tiên → quái V2, thắng dễ, chết `0`; đủ 2 trụ V2 (6 lính 3★ bậc 2 + 4 chòi bậc 2, quái V2) → thắng, chết `0–2`, Đài ≥ `99%`; đủ 2 trụ V3 (8 lính 4★ bậc 3 + 4 chòi bậc 3, quái V3, đợt 7–8) → **vẫn rất khó**: chết `3–8/8`, Đài còn `1–11%`, **thua 1/6**; 10 lính 5★ bậc 4 → thắng, Đài ≥ `93%`. Đợt 3 đầu game (Đài còn `23%`) không đổi.
-  - **Để sau:** luật ≥ 2 trụ chỉ dời bước nhảy độ khó V3 muộn đi một trụ, chưa làm nó dịu hơn. Chạy lại với thời gian phớt lờ `0 s` cho số gần như y hệt → độ khó ở đây do chỉ số quái V3, không do luật chống thả diều. Xem lại chỉ số quái V3 khi chốt điểm «Chỉ số chiến đấu tạm» (`docs/decisions.md`).
+  - Luật ≥ 2 trụ chỉ dời bước nhảy độ khó V3 muộn đi một trụ, chưa làm nó dịu hơn. Chạy lại với thời gian phớt lờ `0 s` cho số gần như y hệt → độ khó ở đây do chỉ số quái V3, không do luật chống thả diều.
+- **Cân bằng lại raid Vùng 3 (2026-12):** quái V3 `x2.3` máu / `x1.8` sát thương (`ZONE_MONSTERS[3]`, chốt cùng «Chỉ số chiến đấu tạm») + raid cấp V3 tối đa `3` Bọ Chúa (`RAID.lordCapByLevel`, số tạm — chỉ đợt 8+ bớt 1 con). Mô phỏng (Trưởng làng đứng cạnh Đài, 4 chòi ở `(±6, ±6)`, không rào, đợt 7–8, 8 seed):
+  | Đội (quái V3) | Trước | Chỉ hạ chỉ số | Hạ chỉ số + trần Bọ Chúa |
+  |---|---|---|---|
+  | 8 lính 4★ bậc 3 + 4 chòi bậc 3 | thắng `10/16`, chết TB `7.4/8`, Đài ≥ `20%` | thắng `16/16`, chết TB `3.7`, Đài ≥ `33%` | thắng `16/16`, chết TB `2.1` (`0–5`), Đài `100%` |
+  | 8 lính 3★ bậc 3 + 4 chòi bậc 3 | thắng `5/16`, chết `8/8` | thắng `14/16`, chết TB `5.9` | thắng `16/16`, chết TB `4.6`, Đài ≥ `80%` |
+  | 6 lính 3★ bậc 2 + 4 chòi bậc 2 (đồ V2) | thua `16/16` | thua `16/16` | thua `16/16` |
+  | 10 lính 5★ bậc 4 + 4 chòi bậc 4 | thắng, chết `0` | thắng, chết `0` | thắng, chết `0` |
+  - Kết quả dao động mạnh theo seed; mô phỏng không đo thả diều / Hàng Rào — cần thử tay.
 
 ## Mục tiêu của quái Fog Raid (thả diều)
 
