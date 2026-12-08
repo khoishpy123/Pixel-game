@@ -4,10 +4,25 @@ import { PIXELS_PER_METER } from './config.js';
 
 const OUTLINE = [22, 26, 34, 255];
 
+// ---------- Màu ----------
+// Đổi màu hex ↔ [r,g,b] và pha màu, để mỗi chất liệu có dải sáng–tối lệch sắc (bóng ngả lạnh, sáng ngả ấm).
+function rgbOf(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function hexOf([r, g, b]) {
+  return '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+}
+function mixHex(a, b, t) {
+  const A = rgbOf(a);
+  const B = rgbOf(b);
+  return hexOf(A.map((v, i) => v + (B[i] - v) * t));
+}
+
 // ---------- Vẽ pixel ----------
 
 function painter(ctx) {
-  return {
+  const p = {
     rect(x, y, w, h, color) {
       ctx.fillStyle = color;
       ctx.fillRect(x, y, w, h);
@@ -15,6 +30,14 @@ function painter(ctx) {
     px(x, y, color) {
       ctx.fillStyle = color;
       ctx.fillRect(x, y, 1, 1);
+    },
+    clear(x, y, w = 1, h = 1) {
+      ctx.clearRect(x, y, w, h);
+    },
+    // Vẽ nhiều điểm cùng màu: [[x, y], …]
+    pts(list, color) {
+      ctx.fillStyle = color;
+      for (const [x, y] of list) ctx.fillRect(x, y, 1, 1);
     },
     ellipse(cx, cy, rx, ry, color, clip = null) {
       ctx.fillStyle = color;
@@ -26,10 +49,30 @@ function painter(ctx) {
         }
       }
     },
+    // Khối có đổ bóng theo nắng (nắng chiếu từ phải-trước, khớp LIGHTING.sunOffset):
+    // ramp = [tối, bóng, nền, sáng] → cột trái + hàng đáy tối, cột phải sáng.
+    block(x, y, w, h, ramp, { top = false } = {}) {
+      const [dark, shade, base, light] = ramp;
+      p.rect(x, y, w, h, base);
+      p.rect(x, y, 1, h, shade);
+      p.rect(x, y + h - 1, w, 1, dark ?? shade);
+      if (w > 2) p.rect(x + w - 1, y, 1, h - 1, light);
+      if (top) p.rect(x + 1, y, w - 2, 1, light);
+    },
+    // Elip có khối: nền, nửa trái-dưới tối, đốm sáng trên-phải
+    orb(cx, cy, rx, ry, ramp, clip = null) {
+      const [dark, shade, base, light] = ramp;
+      p.ellipse(cx, cy, rx, ry, shade, clip);
+      p.ellipse(cx + rx * 0.12, cy - ry * 0.1, rx * 0.88, ry * 0.86, base, clip);
+      p.ellipse(cx + rx * 0.3, cy - ry * 0.35, rx * 0.38, ry * 0.32, light, clip);
+      if (dark) p.ellipse(cx, cy, rx, ry, dark, (x, y) => (!clip || clip(x, y)) && y + 0.5 > cy + ry * 0.8);
+    },
   };
+  return p;
 }
 
-// Viền tối 1 px quanh mọi pixel đặc — cho cảm giác pixel art rõ nét.
+// Viền 1 px quanh mọi pixel đặc. Viền "chọn màu": lấy màu đặc tối nhất kế bên, kéo về rất tối
+// (pha với OUTLINE) — viền vải đỏ ngả nâu đỏ, viền lá ngả xanh đen… nhìn mềm và rõ khối hơn viền đen đồng loạt.
 function addOutline(ctx, w, h) {
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
@@ -38,29 +81,161 @@ function addOutline(ctx, w, h) {
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (solid(x, y)) continue;
-      if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) marks.push(y * w + x);
+      let best = -1;
+      let bestL = Infinity;
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+        if (!solid(nx, ny)) continue;
+        const i = (ny * w + nx) * 4;
+        const l = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+        if (l < bestL) {
+          bestL = l;
+          best = i;
+        }
+      }
+      if (best >= 0) marks.push([y * w + x, best]);
     }
   }
-  for (const i of marks) d.set(OUTLINE, i * 4);
+  const out = [];
+  for (const [i, n] of marks) {
+    const k = 0.32; // giữ ~1/3 sắc của pixel kề, phần còn lại là màu viền gốc
+    out.push([i, [0, 1, 2].map((c) => Math.round(OUTLINE[c] * (1 - k) + d[n + c] * k * 0.55))]);
+  }
+  for (const [i, c] of out) d.set([...c, 255], i * 4);
   ctx.putImageData(img, 0, 0);
 }
 
-// Khung người chung cho binh chủng: chân, thân, tay, đầu.
-const SKIN = '#f1c27d';
-const EYE = '#1f2937';
-function humanoid(p, { tunic, shade, legs, belt, robe = false }) {
-  const bodyH = robe ? 13 : 11;
-  p.rect(12, 27, 3, 4, legs);
-  p.rect(17, 27, 3, 4, legs);
-  p.rect(11, 16, 10, bodyH, tunic);
-  p.rect(11, 16, 2, bodyH, shade);
+// ---------- Khung người chung (32×32, chân chạm đáy, nhìn thẳng, nắng từ phải) ----------
+// Đầu to kiểu chibi để đọc rõ ở tầm nhìn xa. Tay phải nắm ở (23–25, 20–22): sprite vũ khí có cán ở x = 24
+// vẽ đè lên nắm tay → trông như đang cầm.
+const SKIN = ['#8a5a3c', '#cf9465', '#f1c27d', '#ffdcaa'];
+const EYE = '#1b1f2e';
+
+function face(p, { eyes = true, skin = SKIN } = {}) {
+  // đầu 10×9, bo 4 góc
+  p.rect(11, 6, 10, 9, skin[2]);
+  p.rect(11, 6, 1, 9, skin[1]);
+  p.rect(12, 14, 8, 1, skin[1]);
+  p.rect(20, 7, 1, 6, skin[3]);
+  for (const [x, y] of [[11, 6], [20, 6], [11, 14], [20, 14]]) p.clear(x, y);
+  if (eyes) {
+    p.rect(13, 10, 1, 2, EYE);
+    p.rect(18, 10, 1, 2, EYE);
+    p.px(14, 12, mixHex(skin[2], '#e8706a', 0.35)); // má hồng
+    p.px(17, 12, mixHex(skin[2], '#e8706a', 0.35));
+    p.px(16, 13, skin[1]); // miệng
+  }
+}
+
+function humanoid(p, { tunic, pants, boots, belt, buckle = '#facc15', robe = false, skin = SKIN, grip = true }) {
+  // giày
+  p.rect(12, 29, 3, 3, boots[1]);
+  p.rect(17, 29, 3, 3, boots[2]);
+  p.rect(12, 31, 3, 1, boots[0]);
+  p.rect(17, 31, 3, 1, boots[0]);
+  p.px(19, 29, boots[3]);
+  if (!robe) {
+    // quần
+    p.rect(12, 25, 3, 4, pants[1]);
+    p.rect(17, 25, 3, 4, pants[2]);
+    p.px(19, 25, pants[3]);
+    p.rect(12, 25, 8, 1, pants[0]);
+  }
+  // thân áo
+  const bottom = robe ? 29 : 25;
+  p.rect(11, 15, 10, bottom - 15, tunic[2]);
+  p.rect(11, 15, 2, bottom - 15, tunic[1]);
+  p.rect(20, 16, 1, bottom - 17, tunic[3]);
+  p.rect(11, bottom - 1, 10, 1, tunic[0]);
+  p.rect(13, 15, 6, 1, tunic[1]); // bóng dưới cằm
+  if (robe) p.rect(15, 23, 1, 5, tunic[1]); // nếp áo dài
+  // thắt lưng + khóa
   p.rect(11, 22, 10, 1, belt);
-  p.rect(9, 17, 2, 6, shade);
-  p.rect(21, 17, 2, 4, tunic);
-  p.rect(21, 21, 2, 2, SKIN);
-  p.rect(12, 9, 8, 7, SKIN);
-  p.px(14, 12, EYE);
-  p.px(17, 12, EYE);
+  p.px(16, 22, buckle);
+  // tay trái (phía bóng)
+  p.rect(9, 16, 2, 6, tunic[1]);
+  p.rect(9, 16, 1, 6, tunic[0]);
+  p.rect(9, 22, 2, 2, skin[1]);
+  // tay phải: nắm tay cầm vũ khí, hoặc buông xuôi (dân làng)
+  p.rect(21, 16, 2, 4, tunic[2]);
+  p.px(22, 16, tunic[3]);
+  if (grip) {
+    p.rect(23, 20, 3, 3, skin[2]);
+    p.rect(23, 22, 3, 1, skin[1]);
+    p.px(25, 20, skin[3]);
+    p.rect(21, 20, 2, 2, tunic[1]);
+  } else {
+    p.rect(21, 20, 2, 2, tunic[2]);
+    p.rect(21, 22, 2, 2, skin[2]);
+    p.px(22, 22, skin[3]);
+  }
+  face(p, { skin });
+}
+
+// ---------- Công trình: mái, tường ván, tường đá (nắng từ phải) ----------
+// Mái lợp nhìn từ trước: hàng ngói/tranh so le, phần trái tối (lốm đốm chuyển sang nền), mép phải sáng,
+// hàng hiên dưới cùng đổ bóng. halfAt(y) = nửa bề rộng mái ở hàng y.
+function roof(p, cx, y0, y1, halfAt, ramp) {
+  const [dark, shade, base, light] = ramp;
+  for (let y = y0; y <= y1; y++) {
+    const half = Math.round(halfAt(y));
+    const x0 = cx - half;
+    const w = half * 2;
+    const row = (y - y0) % 3;
+    p.rect(x0, y, w, 1, row === 2 ? shade : base);
+    const cut = x0 + Math.round(w * 0.3);
+    p.rect(x0, y, cut - x0, 1, row === 2 ? dark : shade);
+    if ((y & 1) === 0) p.px(cut, y, row === 2 ? dark : shade); // mép chuyển lốm đốm
+    p.px(x0 + w - 1, y, light);
+    if (row === 1) for (let x = x0 + 2 + ((y >> 1) % 2) * 2; x < x0 + w - 2; x += 4) p.px(x, y, x < cut ? dark : shade);
+  }
+  const h1 = Math.round(halfAt(y1));
+  p.rect(cx - h1, y1, h1 * 2, 1, dark);
+}
+
+// Tường ván ngang: đường nối ván mỗi `step` px, đầu ván so le, cột góc tối trái / sáng phải.
+function planks(p, x, y, w, h, ramp, step = 5) {
+  const [dark, shade, base, light] = ramp;
+  p.rect(x, y, w, h, base);
+  for (let yy = y + step - 1; yy < y + h; yy += step) {
+    p.rect(x, yy, w, 1, shade);
+    const off = ((yy - y) / step) % 2 ? 7 : 3;
+    for (let xx = x + off; xx < x + w - 2; xx += 11) p.px(xx, yy - 2, shade);
+  }
+  for (let yy = y + 1; yy < y + h; yy += step) p.rect(x + w - 6, yy, 4, 1, light);
+  p.rect(x, y, 2, h, dark);
+  p.rect(x + w - 2, y, 2, h, light);
+  p.rect(x, y, w, 1, dark); // bóng mái hắt xuống
+}
+
+// Tường đá xếp: viên so le, mỗi viên có mép trên sáng.
+function stoneWall(p, x, y, w, h, ramp, brickW = 8, brickH = 6) {
+  const [dark, shade, base, light] = ramp;
+  p.rect(x, y, w, h, base);
+  for (let yy = y, r = 0; yy < y + h; yy += brickH + 1, r++) {
+    if (yy + brickH < y + h) p.rect(x, yy + brickH, w, 1, shade);
+    const off = r % 2 ? brickW >> 1 : 0;
+    for (let xx = x + off - (off ? brickW + 1 : 0); xx < x + w; xx += brickW + 1) {
+      if (xx + brickW < x + w - 1) p.rect(xx + brickW, yy, 1, Math.min(brickH, y + h - yy), shade);
+      const l0 = Math.max(x + 2, xx + 1);
+      const l1 = Math.min(x + w - 1, xx + brickW - 1);
+      if (l1 > l0) p.rect(l0, yy, l1 - l0, 1, light);
+    }
+  }
+  p.rect(x, y, 2, h, dark);
+  p.rect(x + w - 1, y, 1, h, light);
+}
+
+// Tinh thể 2 mặt: mặt trái tối, mặt phải sáng, sống giữa trắng. halfAt(y) = nửa bề rộng.
+function crystal(p, cx, y0, y1, halfAt, [dark, base, light, white]) {
+  for (let y = y0; y <= y1; y++) {
+    const half = Math.max(1, Math.round(halfAt(y)));
+    p.rect(cx - half, y, half, 1, dark);
+    p.rect(cx, y, half, 1, base);
+    p.px(cx + half - 1, y, light);
+  }
+  const mid = Math.round((y0 + y1) * 0.45);
+  p.rect(cx, y0 + 2, 1, mid - y0, white);
+  p.px(cx - 1, y0 + 3, light);
 }
 
 const SPRITES = {
@@ -69,29 +244,38 @@ const SPRITES = {
     h: 32,
     draw(p) {
       // (gậy tinh thể là sprite vũ khí riêng: 'staff')
-      // chân
-      p.rect(12, 28, 3, 3, '#3b2a1a');
-      p.rect(17, 28, 3, 3, '#3b2a1a');
-      // áo choàng
-      p.rect(10, 16, 12, 12, '#4d7c3a');
-      p.rect(10, 16, 3, 12, '#3a5f2c');
-      p.rect(10, 22, 12, 1, '#a16207');
-      p.rect(8, 17, 2, 7, '#3a5f2c');
-      p.rect(22, 17, 2, 4, '#4d7c3a');
-      p.rect(23, 20, 2, 2, '#f1c27d');
-      // mặt + râu
-      p.rect(12, 8, 8, 7, '#f1c27d');
-      p.px(14, 11, '#1f2937');
-      p.px(17, 11, '#1f2937');
-      p.rect(12, 13, 8, 5, '#e5e7eb');
-      p.rect(13, 18, 6, 2, '#e5e7eb');
-      p.rect(14, 20, 4, 1, '#d1d5db');
-      // mũ trùm
-      p.rect(11, 5, 10, 4, '#3a5f2c');
-      p.rect(13, 3, 6, 2, '#3a5f2c');
-      p.rect(10, 7, 2, 7, '#3a5f2c');
-      p.rect(20, 7, 2, 7, '#3a5f2c');
-      p.rect(13, 4, 3, 1, '#5b8f45');
+      const robe = ['#1f3a1c', '#3a5f2c', '#4d7c3a', '#6a9a4c'];
+      const beard = ['#8b93a1', '#c4cad4', '#e5e7eb', '#ffffff'];
+      humanoid(p, { tunic: robe, boots: ['#1c120a', '#3b2a1a', '#4f3822', '#6b4c2e'], belt: '#c9a227', buckle: '#2dd4bf', robe: true });
+      // mũ trùm: đỉnh, hai vạt, chóp rủ về sau
+      p.rect(11, 3, 10, 4, robe[2]);
+      p.rect(12, 2, 8, 1, robe[2]);
+      p.rect(11, 3, 2, 4, robe[1]);
+      p.rect(17, 2, 3, 1, robe[3]);
+      p.rect(10, 5, 2, 11, robe[1]);
+      p.rect(20, 5, 2, 10, robe[2]);
+      p.rect(21, 6, 1, 8, robe[3]);
+      p.pts([[9, 4], [8, 5], [9, 5]], robe[1]);
+      p.rect(12, 6, 8, 1, robe[0]); // mép mũ đổ bóng lên trán
+      // lông mày bạc rậm
+      p.rect(12, 9, 3, 1, beard[2]);
+      p.rect(17, 9, 3, 1, beard[2]);
+      // râu dài: rộng ở má, thuôn xuống ngực
+      p.rect(12, 12, 8, 3, beard[2]);
+      p.rect(12, 15, 8, 3, beard[2]);
+      p.rect(13, 18, 6, 2, beard[2]);
+      p.rect(14, 20, 4, 1, beard[1]);
+      p.rect(15, 21, 2, 1, beard[1]);
+      p.rect(12, 12, 1, 6, beard[1]);
+      p.rect(13, 18, 1, 2, beard[1]);
+      p.rect(14, 15, 1, 3, beard[1]); // lọn râu
+      p.rect(17, 14, 1, 3, beard[3]);
+      p.px(19, 13, beard[3]);
+      p.rect(14, 12, 4, 1, beard[3]); // ria
+      p.px(16, 13, '#9a6a4a'); // miệng
+      // dây chuyền tinh thể trên ngực áo (lộ dưới râu)
+      p.px(12, 20, '#c9a227');
+      p.px(19, 20, '#c9a227');
     },
   },
   // ----- 4 binh chủng (thân không cầm vũ khí — vũ khí là sprite con riêng) -----
@@ -99,148 +283,277 @@ const SPRITES = {
     w: 32,
     h: 32,
     draw(p) {
-      humanoid(p, { tunic: '#3b6ea5', shade: '#2f5785', legs: '#374151', belt: '#78350f' });
-      p.rect(12, 17, 8, 5, '#9ca3af');
-      p.rect(12, 17, 8, 1, '#d1d5db');
-      // mũ sắt + chùm lông
-      p.rect(11, 6, 10, 4, '#6b7280');
-      p.rect(11, 9, 2, 4, '#6b7280');
-      p.rect(19, 9, 2, 4, '#6b7280');
-      p.rect(12, 6, 8, 1, '#9ca3af');
-      p.rect(15, 3, 2, 3, '#dc2626');
-      // khiên sồi
-      p.rect(6, 16, 6, 9, '#92400e');
-      p.rect(7, 17, 4, 7, '#b45309');
-      p.px(9, 20, '#fbbf24');
+      const steel = ['#3a4250', '#6b7280', '#a3abb8', '#e5e7eb'];
+      humanoid(p, {
+        tunic: ['#1e3a5f', '#2f5785', '#3b6ea5', '#5b8fc8'],
+        pants: ['#111827', '#374151', '#4b5563', '#6b7280'],
+        boots: ['#1c120a', '#3f2a1a', '#57391c', '#7c4a21'],
+        belt: '#5b3416',
+      });
+      // giáp ngực
+      p.block(12, 16, 8, 6, steel);
+      p.rect(16, 17, 1, 4, steel[3]);
+      p.rect(12, 16, 8, 1, steel[1]);
+      // mũ sắt vành rộng + chóp lông đỏ
+      p.rect(11, 4, 10, 4, steel[2]);
+      p.rect(11, 4, 2, 4, steel[1]);
+      p.rect(19, 5, 1, 2, steel[3]);
+      p.rect(12, 3, 8, 1, steel[2]);
+      p.rect(9, 8, 14, 1, steel[1]);
+      p.rect(10, 8, 12, 1, steel[2]);
+      p.rect(19, 8, 3, 1, steel[3]);
+      p.rect(11, 9, 10, 1, '#b07a52'); // bóng vành mũ trên trán
+      p.rect(14, 1, 4, 2, '#dc2626');
+      p.rect(12, 0, 3, 2, '#b91c1c');
+      p.px(17, 1, '#f87171');
+      // khiên diều gỗ viền thép, núm đồng
+      for (let y = 15; y <= 28; y++) {
+        const half = y < 23 ? 3.5 : 3.5 - (y - 22) * 0.6;
+        if (half <= 0) continue;
+        const x0 = Math.round(7.5 - half);
+        const x1 = Math.round(7.5 + half);
+        p.rect(x0, y, x1 - x0, 1, steel[1]);
+        if (x1 - x0 > 2 && y > 15 && y < 27) p.rect(x0 + 1, y, x1 - x0 - 2, 1, y % 4 === 0 ? '#7c4a21' : '#a0612b');
+      }
+      p.rect(7, 16, 1, 10, '#c68642');
+      p.rect(6, 19, 3, 3, '#ca8a04');
+      p.px(7, 20, '#fde68a');
     },
   },
   swordsman: {
     w: 32,
     h: 32,
     draw(p) {
-      humanoid(p, { tunic: '#9a3412', shade: '#7c2d12', legs: '#44403c', belt: '#facc15' });
-      p.rect(19, 16, 4, 2, '#9ca3af'); // giáp vai
-      // tóc + băng đô
-      p.rect(12, 7, 8, 3, '#4a2d18');
-      p.rect(11, 8, 1, 5, '#4a2d18');
-      p.rect(12, 10, 8, 1, '#dc2626');
+      const hair = ['#2a170c', '#4a2d18', '#6b4226', '#8b5a2b'];
+      humanoid(p, {
+        tunic: ['#4a1408', '#7c2d12', '#a3401a', '#cf6a2c'],
+        pants: ['#1c1917', '#3a3532', '#57534e', '#78716c'],
+        boots: ['#1c120a', '#3f2a1a', '#57391c', '#7c4a21'],
+        belt: '#3f2a1a',
+      });
+      // áo giáp da chéo ngực
+      for (let i = 0; i < 7; i++) p.px(13 + i, 16 + i, '#57391c');
+      for (let i = 0; i < 6; i++) p.px(14 + i, 16 + i, '#7c4a21');
+      // giáp vai phải
+      p.rect(20, 15, 3, 2, '#9ca3af');
+      p.rect(20, 16, 3, 1, '#6b7280');
+      p.px(21, 15, '#e5e7eb');
+      // tóc dựng + băng đô đỏ bay về sau
+      p.rect(11, 4, 10, 4, hair[2]);
+      p.rect(11, 4, 3, 4, hair[1]);
+      p.pts([[11, 3], [13, 2], [14, 3], [16, 2], [17, 3], [19, 3], [20, 4]], hair[2]);
+      p.pts([[15, 4], [18, 5], [19, 4]], hair[3]);
+      p.rect(10, 6, 1, 6, hair[1]);
+      p.rect(21, 6, 1, 4, hair[2]);
+      p.rect(11, 8, 10, 1, '#dc2626');
+      p.px(20, 8, '#f87171');
+      p.pts([[10, 8], [9, 9], [8, 9], [8, 10], [7, 11]], '#b91c1c');
+      p.px(13, 9, hair[1]); // mái tóc lòa xòa
     },
   },
   archer: {
     w: 32,
     h: 32,
     draw(p) {
-      // ống tên sau lưng
-      p.rect(8, 13, 3, 9, '#78350f');
-      p.px(8, 12, '#e5e7eb');
-      p.px(10, 11, '#e5e7eb');
-      humanoid(p, { tunic: '#8b5a2b', shade: '#6b4423', legs: '#3f3f46', belt: '#3f6212' });
-      // mũ trùm xanh rêu
-      p.rect(13, 6, 6, 1, '#3f6212');
-      p.rect(11, 7, 10, 3, '#3f6212');
-      p.rect(11, 9, 2, 5, '#3f6212');
-      p.rect(19, 9, 2, 5, '#3f6212');
-      p.rect(13, 7, 3, 1, '#65a30d');
+      const hood = ['#14240b', '#365314', '#4d7c0f', '#6ea521'];
+      // ống tên sau lưng (vẽ trước để thân che)
+      p.rect(7, 9, 4, 13, '#5b3416');
+      p.rect(7, 9, 1, 13, '#3f2410');
+      p.rect(7, 12, 4, 1, '#a16207');
+      p.pts([[7, 7], [9, 6], [8, 8], [10, 8]], '#e5e7eb');
+      p.pts([[8, 7], [10, 7]], '#dc2626');
+      humanoid(p, {
+        tunic: ['#3b2414', '#6b4423', '#8b5a2b', '#b07a45'],
+        pants: ['#14240b', '#2d3f1a', '#3f5a24', '#57732f'],
+        boots: ['#1c120a', '#3f2a1a', '#57391c', '#7c4a21'],
+        belt: '#365314',
+      });
+      // dây đeo ống tên chéo ngực
+      for (let i = 0; i < 8; i++) p.px(12 + i, 22 - i, '#3f2410');
+      // mũ trùm + áo choàng vai
+      p.rect(11, 3, 10, 4, hood[2]);
+      p.rect(12, 2, 7, 1, hood[2]);
+      p.rect(11, 3, 2, 4, hood[1]);
+      p.rect(16, 2, 3, 1, hood[3]);
+      p.rect(10, 5, 2, 10, hood[1]);
+      p.rect(20, 5, 2, 9, hood[2]);
+      p.rect(21, 6, 1, 7, hood[3]);
+      p.rect(12, 6, 8, 1, hood[0]);
+      p.rect(10, 15, 12, 2, hood[2]);
+      p.rect(10, 15, 3, 2, hood[1]);
+      p.rect(19, 15, 3, 1, hood[3]);
     },
   },
   mage: {
     w: 32,
     h: 32,
     draw(p) {
-      humanoid(p, { tunic: '#3730a3', shade: '#312e81', legs: '#1e1b4b', belt: '#a78bfa', robe: true });
-      // mũ nhọn
-      p.rect(10, 8, 12, 2, '#1e3a8a');
-      p.rect(12, 5, 8, 3, '#1e3a8a');
-      p.rect(14, 2, 5, 3, '#1e3a8a');
-      p.rect(16, 0, 3, 2, '#1e3a8a');
-      p.px(15, 6, '#fde047');
+      const hat = ['#0f1d4a', '#1e3a8a', '#2748a8', '#3b5fd0'];
+      humanoid(p, {
+        tunic: ['#1e1b4b', '#312e81', '#3f3aa8', '#5b55d6'],
+        boots: ['#0f0d24', '#1e1b4b', '#2e2a6b', '#433d8f'],
+        belt: '#a78bfa',
+        buckle: '#fde047',
+        robe: true,
+      });
+      // viền áo + sao thêu
+      p.rect(11, 27, 10, 1, '#a78bfa');
+      p.pts([[13, 25], [18, 18], [12, 19]], '#fde047');
+      p.rect(15, 15, 2, 6, '#5b55d6'); // nẹp áo giữa
+      // mũ nhọn vành rộng, chóp cong về sau
+      const rows = [[18, 0, 2], [17, 1, 2], [16, 2, 2], [15, 3, 3], [14, 4, 4], [13, 5, 6], [12, 6, 8], [11, 7, 10]];
+      for (const [x, y, w] of rows) {
+        p.rect(x, y, w, 1, hat[2]);
+        p.px(x, y, hat[1]);
+        p.px(x + w - 1, y, hat[3]);
+      }
+      p.rect(11, 7, 10, 1, '#fbbf24'); // dải mũ vàng
+      p.px(19, 7, '#fde68a');
+      p.rect(8, 8, 16, 2, hat[2]);
+      p.rect(8, 9, 16, 1, hat[1]);
+      p.rect(19, 8, 4, 1, hat[3]);
+      p.px(15, 4, '#fde047');
+      p.rect(11, 10, 10, 1, '#cf9465'); // bóng vành mũ
     },
   },
 
-  // ----- Vũ khí (cùng khung 32x32 với thân, vẽ ở vị trí tay phải) -----
+  // ----- Vũ khí (cùng khung 32x32 với thân, cán ở x = 24, nắm tay ở y 20–22) -----
   staff: {
     w: 32,
     h: 32,
     draw(p) {
-      p.rect(24, 7, 2, 25, '#7c4a21');
-      p.rect(24, 7, 1, 25, '#9a5f2d');
-      p.rect(23, 2, 4, 5, '#2dd4bf');
-      p.rect(24, 1, 2, 7, '#2dd4bf');
-      p.px(24, 3, '#ccfbf1');
+      p.rect(24, 8, 2, 24, '#7c4a21');
+      p.rect(24, 8, 1, 24, '#5b3a1e');
+      p.pts([[25, 14], [25, 26]], '#3f2410'); // mắt gỗ
+      // vuốt gỗ ôm tinh thể
+      p.pts([[22, 4], [22, 5], [23, 6], [23, 7], [27, 4], [27, 5], [26, 6], [26, 7]], '#7c4a21');
+      p.pts([[22, 3], [27, 3]], '#9a5f2d');
+      // tinh thể Lam Ngọc
+      p.rect(23, 1, 4, 6, '#2dd4bf');
+      p.rect(24, 0, 2, 8, '#2dd4bf');
+      p.rect(23, 1, 1, 6, '#14b8a6');
+      p.rect(24, 6, 1, 2, '#0f766e');
+      p.rect(25, 1, 1, 3, '#99f6e4');
+      p.px(25, 1, '#ffffff');
     },
   },
   spear: {
     w: 32,
     h: 32,
     draw(p) {
-      p.rect(24, 5, 1, 25, '#7c4a21');
-      p.rect(23, 2, 3, 3, '#d1d5db');
-      p.px(24, 1, '#f3f4f6');
-      p.px(24, 4, '#9ca3af');
+      p.rect(24, 6, 1, 26, '#7c4a21');
+      p.pts([[24, 12], [24, 27]], '#5b3a1e');
+      // mũi giáo lá liễu
+      p.px(24, 0, '#f3f4f6');
+      p.rect(23, 1, 3, 4, '#9ca3af');
+      p.rect(24, 1, 1, 4, '#e5e7eb');
+      p.px(25, 2, '#d1d5db');
+      p.rect(23, 5, 3, 1, '#4b5563');
+      // tua đỏ
+      p.rect(23, 6, 3, 2, '#dc2626');
+      p.pts([[22, 8], [23, 8], [22, 9]], '#b91c1c');
+      p.px(25, 6, '#f87171');
     },
   },
   sword: {
     w: 32,
     h: 32,
     draw(p) {
-      p.rect(24, 8, 2, 13, '#d1d5db');
-      p.px(24, 8, '#f3f4f6');
-      p.rect(22, 21, 6, 1, '#78350f');
-      p.rect(24, 22, 2, 3, '#78350f');
+      // lưỡi 3 px, sống giữa sáng
+      p.px(24, 4, '#f3f4f6');
+      p.rect(23, 5, 3, 14, '#9ca3af');
+      p.rect(24, 5, 1, 14, '#e5e7eb');
+      p.rect(25, 5, 1, 14, '#d1d5db');
+      p.px(24, 7, '#ffffff');
+      // chắn tay, chuôi, núm
+      p.rect(21, 19, 7, 1, '#a16207');
+      p.px(21, 19, '#78350f');
+      p.px(27, 19, '#ca8a04');
+      p.rect(24, 20, 1, 3, '#5b3416');
+      p.px(24, 23, '#facc15');
     },
   },
   bow: {
     w: 32,
     h: 32,
     draw(p) {
-      for (let y = 8; y <= 26; y++) {
-        const off = Math.round(3 * Math.sin((Math.PI * (y - 8)) / 18));
+      // cánh cung cong ra trước, tay phải kéo dây ở x = 24
+      for (let y = 9; y <= 31; y++) {
+        const t = (y - 9) / 22;
+        const off = Math.round(3.4 * Math.sin(Math.PI * t));
         p.px(24 + off, y, '#7c4a21');
+        if (y > 12 && y < 28) p.px(25 + off, y, '#9a5f2d');
       }
-      p.rect(24, 9, 1, 17, '#e5e7eb');
+      p.pts([[24, 9], [24, 31]], '#ca8a04'); // đầu cánh bọc đồng
+      p.rect(27, 18, 2, 5, '#3f2410'); // chuôi quấn da
+      p.px(28, 18, '#5b3416');
+      p.rect(24, 10, 1, 21, '#e5e7eb'); // dây cung
     },
   },
   wand: {
     w: 32,
     h: 32,
     draw(p) {
-      p.rect(24, 10, 1, 20, '#5b3a1e');
-      p.rect(23, 6, 3, 4, '#a78bfa');
-      p.px(23, 6, '#ede9fe');
-      p.px(24, 5, '#c4b5fd');
+      p.rect(24, 11, 1, 18, '#5b3a1e');
+      p.px(24, 17, '#3b2410');
+      p.rect(23, 11, 3, 1, '#ca8a04');
+      // ngọc tím
+      p.rect(23, 6, 3, 5, '#8b5cf6');
+      p.rect(22, 7, 5, 3, '#8b5cf6');
+      p.rect(22, 7, 1, 3, '#6d28d9');
+      p.rect(23, 9, 2, 1, '#6d28d9');
+      p.rect(25, 7, 1, 2, '#c4b5fd');
+      p.px(25, 7, '#f5f3ff');
+      p.pts([[21, 5], [27, 4], [27, 11]], '#ddd6fe'); // tia lấp lánh
     },
   },
   beetle: {
     w: 32,
     h: 32,
     draw(p) {
-      // chân
-      for (const x of [7, 13, 19]) {
-        p.rect(x, 25, 1, 4, '#1c1917');
-        p.rect(x - 1, 29, 2, 1, '#1c1917');
+      const shell = ['#0f1c05', '#2d4a0c', '#4d7c0f', '#7aa82a'];
+      const leg = ['#14100d', '#2b221b', '#443a31'];
+      // chân phía xa (tối)
+      for (const x of [9, 15, 21]) {
+        p.rect(x + 1, 22, 1, 4, leg[0]);
+        p.px(x + 2, 26, leg[0]);
       }
       // bụng
-      p.rect(5, 23, 19, 3, '#292524');
-      // mai
+      p.rect(5, 22, 19, 4, '#2b221b');
+      p.rect(5, 25, 19, 1, '#14100d');
+      for (const x of [9, 13, 17, 21]) p.px(x, 23, '#443a31');
+      // mai vòm có khối
       const dome = (x, y) => y <= 23;
-      p.ellipse(14, 22, 11, 9, '#1a2e05', dome);
-      p.ellipse(14, 21.5, 10, 8, '#3f6212', dome);
-      p.ellipse(11, 18, 5, 3, '#4d7c0f');
-      p.rect(14, 14, 1, 10, '#1a2e05');
-      // rêu phủ trên mai
-      for (const [x, y] of [[8, 16], [9, 15], [10, 15], [12, 14], [17, 15], [18, 15], [19, 16], [16, 17], [6, 19], [21, 19]]) {
-        p.px(x, y, '#84cc16');
+      p.ellipse(14, 21, 11, 10, shell[0], dome);
+      p.ellipse(14.5, 20.5, 10, 9, shell[1], dome);
+      p.ellipse(15.5, 19.5, 8.5, 7.5, shell[2], dome);
+      p.ellipse(17, 16, 4, 2.6, shell[3]);
+      p.pts([[18, 14], [19, 15]], '#c5e17a');
+      // đường xẻ cánh mai
+      for (let y = 12; y <= 23; y++) p.px(14 + Math.round((y - 12) * 0.15), y, shell[0]);
+      // mép mai sáng
+      p.rect(6, 23, 18, 1, shell[1]);
+      // rêu mọc trên mai
+      p.pts([[7, 17], [8, 15], [9, 14], [10, 13], [11, 13], [9, 16]], '#65a30d');
+      p.pts([[8, 14], [10, 12], [11, 12]], '#a3e635');
+      p.pts([[20, 13], [21, 14], [22, 16]], '#65a30d');
+      p.px(21, 13, '#a3e635');
+      // đầu, mắt phát sáng, càng, râu
+      p.ellipse(26, 21.5, 3.5, 3, '#2b221b');
+      p.rect(25, 19, 3, 1, '#443a31');
+      p.rect(27, 20, 2, 2, '#fde047');
+      p.px(28, 20, '#fffbeb');
+      p.pts([[29, 23], [30, 23], [31, 24], [30, 25], [29, 25]], '#57534e');
+      p.px(31, 23, '#a8a29e');
+      p.pts([[27, 18], [28, 17], [29, 16], [30, 15]], '#443a31');
+      // chân phía gần: khớp gập
+      for (const x of [7, 13, 19]) {
+        p.rect(x, 24, 1, 3, leg[1]);
+        p.rect(x - 1, 27, 1, 2, leg[1]);
+        p.px(x - 2, 29, leg[2]);
+        p.px(x - 1, 29, leg[1]);
+        p.px(x, 24, leg[2]);
       }
-      p.px(11, 14, '#a3e635');
-      // đầu, mắt, càng, râu
-      p.ellipse(26, 22, 3.5, 3, '#292524');
-      p.px(27, 21, '#fde047');
-      p.px(29, 23, '#57534e');
-      p.px(30, 24, '#57534e');
-      p.px(29, 25, '#57534e');
-      p.px(27, 18, '#44403c');
-      p.px(28, 17, '#44403c');
-      p.px(29, 16, '#44403c');
     },
   },
   // Tiểu Boss Golem Đá (64x64): khối đá phủ rêu, lõi Lam Thạch phát sáng ở ngực, quay phải như quái khác
@@ -248,54 +561,56 @@ const SPRITES = {
     w: 64,
     h: 64,
     draw(p) {
-      const dark = '#44403c';
-      const mid = '#78716c';
-      const light = '#a8a29e';
-      const moss = '#4d7c0f';
-      // chân
-      p.rect(20, 49, 9, 13, dark);
-      p.rect(21, 49, 7, 12, mid);
-      p.rect(36, 49, 9, 13, dark);
-      p.rect(37, 49, 7, 12, mid);
-      p.rect(19, 60, 11, 3, dark);
-      p.rect(35, 60, 11, 3, dark);
-      // tay trái (phía sau) + nắm đấm
-      p.rect(8, 24, 10, 22, dark);
-      p.rect(9, 25, 7, 20, mid);
-      p.ellipse(12.5, 49, 6, 5, dark);
-      p.ellipse(12, 48.5, 4.5, 3.5, mid);
-      // thân
-      p.ellipse(32, 36, 17, 15, dark);
-      p.ellipse(32, 35, 16, 14, mid);
-      p.ellipse(28, 30, 9, 7, light);
-      p.ellipse(32, 35, 16, 14, mid, (x, y) => x > 38 && y > 36);
-      // vết nứt
-      for (const [x, y] of [[22, 40], [23, 41], [23, 42], [24, 43], [40, 28], [41, 29], [41, 30], [42, 31], [35, 45], [36, 46]]) p.px(x, y, '#292524');
-      // rêu trên vai
-      p.ellipse(22, 23, 6, 3, moss);
-      p.ellipse(42, 23, 6, 3, moss);
-      for (const [x, y] of [[18, 22], [21, 21], [25, 22], [39, 21], [43, 21], [46, 23], [20, 26], [44, 26]]) p.px(x, y, '#84cc16');
-      // lõi Lam Thạch ở ngực
+      const stone = ['#1c1917', '#57534e', '#78716c', '#a8a29e'];
+      const back = ['#1c1917', '#3f3a36', '#57534e', '#6f6a65'];
+      const moss = ['#1a2e05', '#365314', '#4d7c0f', '#84cc16'];
+      const crack = '#292524';
+      // chân cột đá + bàn chân phiến
+      p.block(20, 48, 9, 13, stone);
+      p.block(36, 48, 9, 13, stone);
+      p.block(18, 59, 12, 4, stone, { top: true });
+      p.block(35, 59, 12, 4, stone, { top: true });
+      p.pts([[23, 53], [24, 54], [40, 52], [41, 53]], crack);
+      // tay trái (phía sau, trong bóng) + nắm đấm
+      p.block(8, 24, 10, 21, back);
+      p.rect(8, 33, 10, 1, stone[0]);
+      p.orb(12.5, 49, 6.5, 5.5, back);
+      // thân: tảng đá lớn chia phiến
+      p.orb(32, 35, 17, 15, stone);
+      p.ellipse(32, 35, 17, 15, stone[0], (x, y) => y >= 48);
+      for (const [x, y] of [[20, 30], [21, 31], [22, 31], [23, 32], [24, 32], [24, 33], [25, 34], [41, 24], [41, 25], [42, 26], [42, 27], [43, 28], [44, 28], [36, 42], [37, 43], [37, 44], [38, 45], [26, 41], [27, 42], [27, 43]]) p.px(x, y, crack);
+      p.pts([[25, 31], [25, 33], [43, 27], [38, 43]], stone[3]); // mép sáng dưới vết nứt
+      // rêu trùm vai, rủ xuống
+      p.orb(23, 22.5, 7, 3.5, moss);
+      p.orb(42, 22.5, 7, 3.5, moss);
+      for (const [x, y, h] of [[18, 24, 3], [21, 25, 4], [26, 25, 2], [38, 25, 3], [44, 25, 5], [47, 24, 2]]) p.rect(x, y, 1, h, moss[1]);
+      p.pts([[24, 20], [26, 21], [42, 20], [45, 21]], '#a3e635');
+      // lõi Lam Thạch ở ngực, quầng sáng lốm đốm
+      for (const [x, y] of [[29, 31], [37, 31], [28, 35], [38, 35], [29, 39], [37, 39], [33, 29], [33, 41]]) p.px(x, y, '#7dd3fc');
       p.rect(31, 31, 4, 8, '#0369a1');
       p.rect(30, 33, 6, 4, '#0369a1');
       p.rect(32, 32, 2, 6, '#38bdf8');
       p.rect(31, 34, 4, 2, '#38bdf8');
-      p.px(32, 33, '#e0f2fe');
-      // đầu
-      p.ellipse(35, 16, 8, 7, dark);
-      p.ellipse(35, 15.5, 7, 6, mid);
-      p.rect(30, 11, 8, 2, light);
-      p.rect(37, 15, 3, 2, '#7dd3fc'); // mắt
-      p.px(39, 15, '#e0f2fe');
-      p.rect(32, 9, 5, 2, moss);
-      // tay phải (phía trước) + nắm đấm
-      p.rect(46, 24, 10, 22, dark);
-      p.rect(47, 25, 8, 20, mid);
-      p.rect(48, 25, 3, 18, light);
-      p.ellipse(51.5, 49, 6.5, 5.5, dark);
-      p.ellipse(51.5, 48.5, 5, 4, mid);
-      p.px(49, 47, light);
-      p.px(50, 46, light);
+      p.rect(33, 32, 1, 3, '#bae6fd');
+      p.px(33, 33, '#ffffff');
+      // đầu: tảng đá nhỏ, gờ mày, mắt sáng
+      p.orb(35, 15.5, 8, 7, stone);
+      p.rect(29, 12, 12, 2, stone[3]);
+      p.rect(29, 13, 12, 1, stone[1]);
+      p.rect(37, 15, 4, 2, '#38bdf8');
+      p.rect(38, 15, 2, 1, '#e0f2fe');
+      p.px(42, 16, '#7dd3fc');
+      p.rect(33, 20, 6, 1, crack); // miệng
+      p.orb(33, 9.5, 4, 2, moss);
+      p.px(35, 8, '#a3e635');
+      // tay phải (phía trước, đón nắng) + nắm đấm
+      p.block(46, 24, 10, 21, stone);
+      p.rect(49, 25, 2, 18, stone[3]);
+      p.rect(46, 33, 10, 1, stone[0]);
+      p.rect(46, 34, 10, 1, stone[1]);
+      p.orb(51.5, 49, 7, 6, stone);
+      p.pts([[49, 47], [50, 46], [53, 47]], '#d6d3d1');
+      p.pts([[48, 51], [51, 52], [54, 51]], crack); // khe ngón tay
     },
   },
   // Boss Cổ Thụ Hắc Ám (64x64): thân cây xoắn tối, tán tím sương, mắt tím phát sáng, rễ bò ra hai bên; quay phải
@@ -303,46 +618,61 @@ const SPRITES = {
     w: 64,
     h: 64,
     draw(p) {
-      const bark = '#3b2a1f';
-      const barkDark = '#1f1510';
-      const barkLight = '#5b4331';
-      const leaf = '#4c1d95';
-      const leafDark = '#2e1065';
-      const leafLight = '#7c3aed';
-      // rễ
-      p.rect(8, 58, 14, 3, barkDark);
-      p.rect(42, 58, 15, 3, barkDark);
-      p.rect(12, 56, 8, 2, bark);
-      p.rect(44, 56, 9, 2, bark);
-      p.rect(4, 60, 6, 2, barkDark);
-      p.rect(54, 60, 7, 2, barkDark);
-      // thân xoắn
-      p.rect(22, 30, 20, 30, barkDark);
-      p.rect(24, 30, 16, 29, bark);
-      p.rect(26, 32, 3, 24, barkLight);
-      for (const [x, y] of [[31, 36], [32, 37], [33, 38], [30, 46], [31, 47], [36, 50], [37, 51]]) p.px(x, y, barkDark);
-      // tay cành
-      p.rect(10, 30, 14, 4, barkDark);
-      p.rect(11, 31, 12, 2, bark);
-      p.rect(8, 26, 4, 6, barkDark);
-      p.rect(40, 32, 16, 4, barkDark);
-      p.rect(41, 33, 14, 2, bark);
-      p.rect(54, 28, 4, 6, barkDark);
-      // tán
-      p.ellipse(32, 18, 24, 14, leafDark);
-      p.ellipse(31, 17, 22, 12, leaf);
-      p.ellipse(24, 13, 9, 5, leafLight);
-      p.ellipse(42, 20, 6, 4, leafLight);
-      for (const [x, y] of [[14, 20], [18, 25], [46, 24], [50, 16], [28, 8], [36, 9], [20, 10]]) p.px(x, y, '#c4b5fd');
-      // mặt: hốc mắt + mắt tím phát sáng, miệng
-      p.rect(28, 38, 5, 3, barkDark);
-      p.rect(35, 38, 5, 3, barkDark);
-      p.rect(29, 39, 3, 1, '#e879f9');
-      p.rect(36, 39, 3, 1, '#e879f9');
-      p.px(38, 39, '#fdf4ff');
-      p.rect(30, 45, 9, 2, barkDark);
-      p.px(32, 47, barkDark);
-      p.px(36, 47, barkDark);
+      const bark = ['#120c08', '#2a1c13', '#3b2a1f', '#5b4331'];
+      const leaf = ['#1e0b45', '#2e1065', '#4c1d95', '#7c3aed'];
+      // rễ bò hai bên
+      p.rect(4, 60, 7, 2, bark[1]);
+      p.rect(8, 58, 14, 3, bark[2]);
+      p.rect(12, 56, 9, 2, bark[2]);
+      p.rect(8, 58, 14, 1, bark[3]);
+      p.rect(42, 58, 15, 3, bark[2]);
+      p.rect(44, 56, 9, 2, bark[3]);
+      p.rect(54, 60, 8, 2, bark[2]);
+      p.rect(42, 60, 15, 1, bark[1]);
+      // thân xoắn: vân gỗ dọc cong
+      p.block(22, 30, 20, 30, bark);
+      p.rect(22, 30, 3, 30, bark[1]);
+      p.rect(38, 30, 3, 29, bark[3]);
+      for (let y = 30; y < 59; y++) {
+        const s = Math.round(2 * Math.sin(y / 5));
+        p.px(28 + s, y, bark[1]);
+        if (y % 2) p.px(34 - s, y, bark[1]);
+      }
+      // tay cành vươn
+      p.block(10, 30, 14, 4, bark);
+      p.block(7, 25, 4, 8, bark);
+      p.pts([[6, 24], [9, 23], [5, 26]], bark[2]);
+      p.block(40, 32, 16, 4, bark);
+      p.block(54, 27, 4, 8, bark);
+      p.pts([[56, 26], [58, 25], [59, 27]], bark[3]);
+      // tán: nhiều chùm lá chồng lên nhau
+      p.orb(32, 19, 24, 13, leaf);
+      p.orb(18, 16, 10, 8, leaf);
+      p.orb(45, 17, 10, 8, leaf);
+      p.orb(31, 10, 12, 7, leaf);
+      p.orb(39, 23, 9, 5, leaf);
+      p.orb(22, 24, 9, 5, leaf);
+      // dây leo rủ xuống
+      for (const [x, y, h] of [[13, 26, 6], [19, 29, 4], [44, 27, 7], [50, 24, 5]]) {
+        p.rect(x, y, 1, h, leaf[1]);
+        p.px(x, y + h, '#e879f9');
+      }
+      // đom sáng sương tím trong tán
+      p.pts([[14, 20], [26, 7], [36, 9], [47, 13], [52, 20], [20, 12], [33, 22]], '#c4b5fd');
+      p.pts([[27, 6], [48, 12]], '#f5f3ff');
+      // mặt: hốc mắt + mắt tím phát sáng, miệng méo
+      p.rect(27, 37, 6, 4, bark[0]);
+      p.rect(35, 37, 6, 4, bark[0]);
+      p.rect(28, 38, 4, 2, '#c026d3');
+      p.rect(36, 38, 4, 2, '#c026d3');
+      p.rect(29, 38, 2, 1, '#f0abfc');
+      p.rect(37, 38, 2, 1, '#f0abfc');
+      p.px(38, 38, '#fdf4ff');
+      p.rect(26, 36, 7, 1, bark[3]); // gờ mày
+      p.rect(35, 36, 7, 1, bark[3]);
+      p.rect(29, 45, 11, 3, bark[0]);
+      p.pts([[31, 45], [34, 45], [37, 45], [32, 47], [36, 47]], bark[2]); // răng gỗ
+      p.rect(30, 48, 9, 1, bark[3]);
     },
   },
   // ----- Đồ rơi (16x16) -----
@@ -395,27 +725,32 @@ const SPRITES = {
     h: 40,
     draw(p) {
       // dân bị nhốt bên trong (vẽ trước, song lồng đè lên)
-      p.rect(13, 27, 2, 6, '#57534e');
+      p.rect(13, 27, 2, 6, '#3a3532');
       p.rect(17, 27, 2, 6, '#57534e');
-      p.rect(12, 19, 8, 9, '#a16207');
+      p.block(12, 19, 8, 9, ['#5a3108', '#854d0e', '#a16207', '#c9851a']);
       p.rect(13, 13, 6, 6, '#f1c27d');
-      p.px(14, 15, '#1f2937');
-      p.px(17, 15, '#1f2937');
-      p.rect(11, 11, 10, 2, '#d6b26e');
+      p.rect(13, 13, 1, 6, '#cf9465');
+      p.rect(14, 15, 1, 2, '#1b1f2e');
+      p.rect(17, 15, 1, 2, '#1b1f2e');
+      p.px(15, 18, '#9a6a4a'); // miệng méo buồn
+      p.rect(10, 11, 12, 2, '#d6b26e');
+      p.rect(12, 10, 8, 1, '#ecd5a3');
+      p.rect(10, 12, 12, 1, '#b8925a');
       // sàn + nóc gỗ
-      p.rect(3, 33, 26, 5, '#5b3a1e');
-      p.rect(3, 33, 26, 1, '#7c4a21');
-      p.rect(3, 6, 26, 4, '#5b3a1e');
-      p.rect(3, 6, 26, 1, '#7c4a21');
+      planks(p, 3, 33, 26, 5, ['#2a1b0e', '#3f2a17', '#5b3a1e', '#7c4a21'], 3);
+      planks(p, 3, 6, 26, 4, ['#2a1b0e', '#3f2a17', '#5b3a1e', '#7c4a21'], 3);
       // song lồng
-      for (const x of [4, 9, 14, 19, 24, 27]) p.rect(x, 10, 2, 23, '#78350f');
-      for (const x of [4, 14, 24]) p.rect(x, 10, 1, 23, '#92400e');
+      for (const x of [4, 9, 14, 19, 24, 27]) {
+        p.rect(x, 10, 2, 23, '#78350f');
+        p.rect(x + 1, 10, 1, 23, '#a0612b');
+      }
       // xích + khóa
-      p.rect(15, 2, 2, 4, '#6b7280');
-      p.rect(20, 22, 4, 4, '#9ca3af');
-      p.px(21, 23, '#374151');
+      p.rect(15, 1, 2, 5, '#6b7280');
+      p.pts([[15, 2], [16, 4]], '#9ca3af');
+      p.block(20, 22, 4, 4, ['#374151', '#6b7280', '#9ca3af', '#e5e7eb'], { top: true });
+      p.px(21, 24, '#1f2937');
       // rêu
-      for (const [x, y] of [[6, 36], [12, 35], [23, 36], [8, 7], [20, 6]]) p.px(x, y, '#4d7c3a');
+      p.pts([[6, 36], [12, 35], [23, 36], [8, 7], [20, 6]], '#4d7c3a');
     },
   },
   // ----- Rương Chiến Lợi Phẩm -----
@@ -440,13 +775,11 @@ const SPRITES = {
     h: 26,
     draw(p) {
       const bottom = (x, y) => y <= 25;
-      p.ellipse(16, 17, 15, 10, '#44403c', bottom);
-      p.ellipse(14, 15, 12, 8.5, '#57534e', bottom);
-      p.ellipse(11, 12, 6, 4, '#78716c');
-      p.ellipse(22, 19, 5, 4, '#3f3a36');
-      p.rect(9, 10, 4, 1, '#a8a29e');
-      for (const [x, y] of [[6, 13], [7, 12], [18, 8], [19, 8], [20, 9], [26, 14], [4, 18]]) p.px(x, y, '#4d7c3a');
-      for (const [x, y] of [[8, 21], [15, 22], [24, 23]]) p.px(x, y, '#292524');
+      p.orb(16, 16, 15, 10, ['#1c1917', '#44403c', '#57534e', '#78716c'], bottom);
+      p.orb(8, 19, 6, 5, ['#1c1917', '#3f3a36', '#4b4642', '#605a55'], bottom);
+      p.pts([[6, 13], [7, 12], [10, 9], [11, 9], [12, 9], [26, 14], [4, 18]], '#4d7c3a');
+      p.pts([[11, 8], [7, 11]], '#84cc16');
+      p.pts([[17, 16], [18, 17], [18, 18], [19, 19], [24, 21]], '#292524');
     },
   },
   boulderSmall: {
@@ -454,10 +787,8 @@ const SPRITES = {
     h: 16,
     draw(p) {
       const bottom = (x, y) => y <= 15;
-      p.ellipse(10, 10, 9, 6, '#44403c', bottom);
-      p.ellipse(9, 9, 7, 4.5, '#57534e', bottom);
-      p.ellipse(7, 7, 3, 2, '#78716c');
-      for (const [x, y] of [[4, 8], [12, 5], [13, 5]]) p.px(x, y, '#4d7c3a');
+      p.orb(10, 9, 9, 6, ['#1c1917', '#44403c', '#57534e', '#78716c'], bottom);
+      p.pts([[4, 8], [6, 5], [7, 5]], '#4d7c3a');
     },
   },
   // Mũi Tên Đỏ: báo cửa quái sắp tràn vào (Fog Raid)
@@ -475,45 +806,46 @@ const SPRITES = {
     w: 48,
     h: 64,
     draw(p) {
-      p.rect(21, 38, 7, 26, '#6b4226');
-      p.rect(21, 38, 2, 26, '#4a2d18');
-      p.rect(18, 61, 13, 3, '#4a2d18');
-      p.ellipse(24, 26, 18, 15, '#2f5d2a');
-      p.ellipse(17, 32, 10, 8, '#2f5d2a');
-      p.ellipse(31, 32, 10, 8, '#2f5d2a');
-      p.ellipse(23, 22, 14, 11, '#3f7a35');
-      p.ellipse(18, 17, 8, 6, '#5a9a46');
-      p.ellipse(30, 26, 6, 5, '#4a8a3c');
-      p.px(15, 15, '#86c06c');
-      p.px(16, 14, '#86c06c');
-      p.px(22, 40, '#5a9a46');
-      p.px(23, 44, '#5a9a46');
+      const leaf = ['#14321a', '#2f5d2a', '#3f7a35', '#5a9a46'];
+      // thân + rễ
+      p.block(21, 38, 7, 24, ['#2a170c', '#4a2d18', '#6b4226', '#8b5a2b']);
+      p.rect(18, 60, 13, 3, '#4a2d18');
+      p.rect(18, 60, 13, 1, '#6b4226');
+      p.pts([[17, 62], [31, 62]], '#4a2d18');
+      p.pts([[23, 44], [23, 45], [25, 52], [24, 56]], '#4a2d18'); // vân vỏ
+      // tán: các chùm lá có khối
+      p.orb(17, 32, 10, 8, leaf);
+      p.orb(31, 32, 10, 8, leaf);
+      p.orb(24, 25, 18, 14, leaf);
+      p.orb(18, 18, 9, 7, leaf);
+      p.orb(31, 19, 9, 7, leaf);
+      p.orb(24, 15, 8, 5, leaf);
+      p.pts([[33, 14], [34, 15], [36, 20], [28, 9], [38, 27], [26, 22]], '#86c06c');
+      p.pts([[12, 30], [16, 37], [22, 34], [9, 26]], leaf[1]);
     },
   },
   altar: {
     w: 48,
     h: 48,
     draw(p) {
+      const stone = ['#292524', '#57534e', '#78716c', '#a8a29e'];
       // bậc đá
-      p.rect(5, 41, 38, 7, '#57534e');
-      p.rect(5, 41, 38, 1, '#78716c');
-      p.rect(9, 35, 30, 6, '#78716c');
-      p.rect(9, 35, 30, 1, '#a8a29e');
-      // cột
-      p.rect(18, 20, 12, 15, '#a8a29e');
-      p.rect(18, 20, 3, 15, '#78716c');
-      p.rect(16, 19, 16, 2, '#57534e');
+      stoneWall(p, 5, 41, 38, 7, stone, 9, 6);
+      p.rect(5, 41, 38, 1, stone[3]);
+      stoneWall(p, 9, 35, 30, 6, stone, 7, 5);
+      p.rect(9, 35, 30, 1, '#d6d3d1');
+      // cột có gờ
+      p.block(18, 21, 12, 14, ['#57534e', '#78716c', '#a8a29e', '#d6d3d1']);
+      p.rect(21, 22, 1, 12, '#78716c');
+      p.rect(26, 22, 1, 12, '#d6d3d1');
+      p.rect(16, 19, 16, 2, stone[1]);
+      p.rect(16, 19, 16, 1, stone[3]);
+      p.rect(17, 33, 14, 2, stone[1]);
       // rêu
-      for (const [x, y] of [[6, 41], [7, 41], [12, 35], [13, 35], [36, 35], [40, 41], [19, 26], [19, 27], [29, 31]]) {
-        p.px(x, y, '#4d7c3a');
-      }
+      p.pts([[6, 41], [7, 41], [12, 35], [13, 35], [36, 35], [40, 41], [18, 26], [18, 27], [29, 31], [17, 19]], '#4d7c3a');
+      p.pts([[7, 42], [13, 36], [18, 28]], '#84cc16');
       // tinh thể
-      for (let y = 1; y <= 18; y++) {
-        const half = y <= 7 ? Math.ceil(y * 0.85) : Math.max(1, Math.ceil((19 - y) * 0.55));
-        p.rect(24 - half, y, half * 2, 1, '#38bdf8');
-        p.rect(24 - half, y, Math.max(1, Math.floor(half * 0.6)), 1, '#7dd3fc');
-      }
-      p.rect(22, 4, 1, 6, '#e0f2fe');
+      crystal(p, 24, 1, 18, (y) => (y <= 7 ? y * 0.85 + 0.5 : (19 - y) * 0.55 + 0.5), ['#0284c7', '#38bdf8', '#7dd3fc', '#e0f2fe']);
     },
   },
 
@@ -545,13 +877,11 @@ const SPRITES = {
     h: 32,
     draw(p) {
       const bottom = (x, y) => y <= 30;
-      p.ellipse(16, 23, 13, 9, '#57534e', bottom);
-      p.ellipse(15, 21, 11, 7.5, '#78716c', bottom);
-      p.ellipse(11, 18, 4, 2.5, '#a8a29e');
-      for (const [x, y] of [[13, 14], [14, 14], [15, 14], [16, 15], [20, 15], [21, 16], [9, 16], [24, 18]]) p.px(x, y, '#4d7c3a');
-      p.px(14, 13, '#84cc16');
-      p.px(21, 15, '#84cc16');
-      for (const [x, y] of [[18, 21], [19, 22], [19, 23], [20, 24]]) p.px(x, y, '#44403c');
+      p.orb(16, 22, 13, 9, ['#292524', '#57534e', '#78716c', '#a8a29e'], bottom);
+      p.pts([[13, 14], [14, 14], [15, 14], [16, 15], [10, 16], [9, 17], [8, 18]], '#4d7c3a');
+      p.pts([[14, 13], [9, 16]], '#84cc16');
+      p.pts([[12, 21], [13, 22], [13, 23], [14, 24]], '#292524');
+      p.pts([[14, 21], [15, 23]], '#a8a29e');
     },
   },
 
@@ -560,13 +890,29 @@ const SPRITES = {
     w: 32,
     h: 32,
     draw(p) {
-      humanoid(p, { tunic: '#a16207', shade: '#854d0e', legs: '#57534e', belt: '#4d7c3a' });
-      p.rect(12, 17, 8, 1, '#ca8a04');
-      // nón lá
-      p.rect(9, 8, 14, 2, '#d6b26e');
-      p.rect(11, 6, 10, 2, '#e2c48a');
-      p.rect(13, 4, 6, 2, '#ecd5a3');
-      p.rect(15, 3, 2, 1, '#f5e6c4');
+      humanoid(p, {
+        tunic: ['#5a3108', '#854d0e', '#a16207', '#c9851a'],
+        pants: ['#1c1917', '#3a3532', '#57534e', '#78716c'],
+        boots: ['#3a2a14', '#6b4c2e', '#8b6a42', '#a8875a'],
+        belt: '#4d7c3a',
+        grip: false,
+      });
+      p.rect(13, 16, 6, 1, '#ca8a04'); // cổ áo
+      // nón lá: hình nón rộng, nan tre đổ bóng
+      const straw = ['#7a5a2c', '#b8925a', '#d6b26e', '#f0dcaa'];
+      for (let y = 1; y <= 8; y++) {
+        const half = 1 + (y - 1) * 1.15;
+        const x0 = Math.round(16 - half);
+        const w = Math.round(half * 2);
+        p.rect(x0, y, w, 1, straw[2]);
+        p.rect(x0, y, Math.max(1, Math.round(w * 0.3)), 1, straw[1]);
+        p.px(x0 + w - 1, y, straw[3]);
+      }
+      p.rect(7, 9, 18, 1, straw[1]);
+      p.rect(8, 9, 2, 1, straw[0]);
+      p.pts([[17, 3], [18, 5], [20, 7]], straw[3]);
+      p.rect(11, 10, 10, 1, '#cf9465'); // bóng nón trên trán
+      p.pts([[12, 11], [12, 12]], '#cf9465');
     },
   },
   // Hàng Rào Gỗ Đá: 1 đoạn 2 m (mỗi rào 3 đoạn dọc theo cửa) — cọc gỗ vót nhọn trên chân đá
@@ -577,17 +923,18 @@ const SPRITES = {
       for (let i = 0; i < 6; i++) {
         const x = 1 + i * 5;
         const top = i % 2 === 0 ? 2 : 4;
-        p.rect(x, top + 2, 4, 20 - top, '#8b5a2b');
-        p.rect(x, top + 2, 1, 20 - top, '#6b4423');
+        p.block(x, top + 2, 4, 20 - top, ['#3f2410', '#6b4423', '#8b5a2b', '#a8743f']);
         p.rect(x + 1, top, 2, 2, '#a16207'); // đầu cọc vót nhọn
+        p.px(x + 2, top, '#d6a565');
         p.px(x + 1, top - 1, '#d6a565');
       }
-      p.rect(0, 9, 32, 2, '#57391c'); // thanh ngang buộc cọc
-      p.rect(0, 15, 32, 2, '#57391c');
+      for (const y of [9, 15]) {
+        p.rect(0, y, 32, 2, '#57391c'); // thanh ngang buộc cọc
+        p.rect(0, y, 32, 1, '#7c4a21');
+      }
       // chân đá rêu
-      p.rect(0, 19, 32, 5, '#78716c');
-      for (const x of [3, 11, 19, 27]) p.rect(x, 19, 1, 5, '#57534e');
-      for (const [x, y] of [[5, 19], [14, 20], [23, 19], [29, 21]]) p.px(x, y, '#84cc16');
+      stoneWall(p, 0, 19, 32, 5, ['#292524', '#57534e', '#78716c', '#a8a29e'], 7, 4);
+      p.pts([[5, 19], [14, 19], [23, 19], [29, 19]], '#84cc16');
     },
   },
   // Chòi Canh Tinh Thể: chòi gỗ chân cao, lõi tinh thể trên đỉnh (lõi là sprite con 'towerCore', đổi màu theo bậc)
@@ -595,30 +942,27 @@ const SPRITES = {
     w: 32,
     h: 64,
     draw(p) {
-      // 4 chân cột + giằng chéo
-      for (const x of [5, 25]) {
-        p.rect(x, 28, 3, 36, '#6b4423');
-        p.rect(x, 28, 1, 36, '#8b5a2b');
-      }
-      for (const x of [11, 19]) p.rect(x, 30, 2, 34, '#57391c');
+      const wood = ['#3f2410', '#57391c', '#7c4a21', '#9a5f2d'];
+      // 2 chân sau (tối) + giằng chéo
+      for (const x of [11, 19]) p.rect(x, 30, 2, 34, wood[1]);
       for (let i = 0; i < 18; i++) {
-        p.px(8 + i, 36 + Math.floor(i * 0.9), '#7c4a21');
-        p.px(24 - i, 36 + Math.floor(i * 0.9), '#7c4a21');
+        p.px(8 + i, 36 + Math.floor(i * 0.9), wood[2]);
+        p.px(24 - i, 36 + Math.floor(i * 0.9), wood[1]);
       }
-      p.rect(4, 50, 25, 2, '#57391c');
+      p.rect(4, 50, 25, 2, wood[1]);
+      p.rect(4, 50, 25, 1, wood[2]);
+      // 2 chân trước
+      for (const x of [5, 25]) p.block(x, 28, 3, 36, wood);
       // sàn + lan can
-      p.rect(2, 24, 28, 5, '#8b5a2b');
-      p.rect(2, 28, 28, 1, '#57391c');
-      for (const x of [3, 9, 15, 21, 27]) p.rect(x, 18, 2, 6, '#7c4a21');
+      planks(p, 2, 24, 28, 5, ['#3f2410', '#6b4423', '#8b5a2b', '#a8743f'], 3);
+      p.rect(2, 28, 28, 1, wood[0]);
+      for (const x of [3, 9, 15, 21, 27]) p.block(x, 18, 2, 6, wood);
       p.rect(2, 18, 28, 2, '#a16207');
+      p.rect(2, 18, 28, 1, '#ca8a04');
       // bệ đá giữ lõi
-      p.rect(12, 14, 8, 4, '#78716c');
-      p.rect(12, 14, 8, 1, '#a8a29e');
+      p.block(12, 14, 8, 4, ['#44403c', '#57534e', '#78716c', '#a8a29e'], { top: true });
       // mái rêu
-      for (let y = 1; y <= 8; y++) {
-        const half = 4 + y * 1.6;
-        p.rect(Math.round(16 - half), y, Math.round(half * 2), 1, y % 3 === 0 ? '#3f6212' : '#4d7c0f');
-      }
+      roof(p, 16, 1, 9, (y) => 3 + y * 1.6, ['#1a2e05', '#3f6212', '#4d7c0f', '#6ea521']);
       p.rect(15, 0, 2, 2, '#57534e');
     },
   },
@@ -635,121 +979,150 @@ const SPRITES = {
     w: 32,
     h: 40,
     draw(p) {
-      // tường gỗ
-      p.rect(4, 22, 24, 18, '#8b5a2b');
-      for (const y of [26, 31, 36]) p.rect(4, y, 24, 1, '#6b4423');
-      p.rect(4, 22, 2, 18, '#6b4423');
-      // cửa + cửa sổ
-      p.rect(13, 30, 6, 10, '#3f2a17');
-      p.px(17, 35, '#fbbf24');
-      p.rect(21, 27, 4, 4, '#fde68a');
-      p.rect(22, 28, 2, 2, '#f59e0b');
-      // mái rêu
-      for (let y = 6; y <= 22; y++) {
-        const half = Math.min(16, 3 + (y - 6));
-        p.rect(16 - half, y, half * 2, 1, y % 3 === 0 ? '#3f6212' : '#4d7c0f');
-      }
-      for (const [x, y] of [[10, 13], [18, 10], [22, 17], [7, 20], [25, 21]]) p.px(x, y, '#84cc16');
-      p.rect(21, 4, 3, 6, '#57534e'); // ống khói
+      const wood = ['#3f2410', '#6b4423', '#8b5a2b', '#a8743f'];
+      const moss = ['#1a2e05', '#3f6212', '#4d7c0f', '#6ea521'];
+      // ống khói đá (sau mái)
+      p.block(20, 2, 4, 10, ['#292524', '#44403c', '#57534e', '#78716c']);
+      p.rect(19, 1, 6, 2, '#78716c');
+      p.rect(19, 2, 6, 1, '#57534e');
+      // tường ván + chân đá
+      planks(p, 4, 22, 24, 16, wood);
+      p.rect(4, 37, 24, 3, '#57534e');
+      p.rect(4, 37, 24, 1, '#78716c');
+      for (const x of [9, 16, 23]) p.px(x, 38, '#44403c');
+      // cửa: khung, ván dọc, tay nắm
+      p.rect(12, 28, 8, 10, '#5b3a1e');
+      p.rect(13, 29, 6, 9, '#3f2a17');
+      p.rect(15, 29, 1, 9, '#2a1b0e');
+      p.rect(18, 29, 1, 9, '#523620');
+      p.px(17, 33, '#fbbf24');
+      // cửa sổ sáng đèn, song gỗ, bậu cửa
+      p.rect(21, 26, 5, 5, '#5b3a1e');
+      p.rect(22, 27, 3, 3, '#fde68a');
+      p.px(22, 27, '#fffbeb');
+      p.rect(23, 27, 1, 3, '#7c4a21');
+      p.rect(21, 31, 5, 1, '#a8743f');
+      // mái rêu dày, mép hiên nhô
+      roof(p, 16, 5, 22, (y) => Math.min(16, 2 + (y - 5)), moss);
+      p.pts([[10, 13], [18, 9], [22, 17], [7, 20], [25, 21], [14, 18]], '#a3e635');
+      p.pts([[16, 5], [15, 6]], moss[3]);
     },
   },
   storehouse: {
     w: 64,
     h: 56,
     draw(p) {
-      // nhà kho gỗ lớn
-      p.rect(6, 26, 52, 30, '#7c4a21');
-      for (const y of [32, 38, 44, 50]) p.rect(6, y, 52, 1, '#5b3a1e');
-      p.rect(6, 26, 3, 30, '#5b3a1e');
-      p.rect(24, 36, 16, 20, '#3f2a17'); // cổng lớn
-      p.rect(31, 36, 2, 20, '#2a1b0e');
-      // mái
-      for (let y = 8; y <= 26; y++) {
-        const half = Math.min(31, 6 + Math.round((y - 8) * 1.4));
-        p.rect(32 - half, y, half * 2, 1, y % 3 === 0 ? '#57534e' : '#78716c');
+      const wood = ['#3f2410', '#5b3a1e', '#7c4a21', '#9a5f2d'];
+      const slate = ['#292524', '#44403c', '#57534e', '#78716c'];
+      planks(p, 6, 26, 52, 27, wood, 6);
+      p.rect(6, 52, 52, 4, '#57534e');
+      p.rect(6, 52, 52, 1, '#78716c');
+      // cổng lớn 2 cánh, thanh giằng chéo
+      p.rect(23, 35, 18, 18, '#5b3a1e');
+      p.rect(24, 36, 16, 17, '#3f2a17');
+      p.rect(31, 36, 2, 17, '#2a1b0e');
+      for (let i = 0; i < 15; i++) {
+        p.px(25 + Math.floor(i * 0.4), 37 + i, '#6b4423');
+        p.px(39 - Math.floor(i * 0.4), 37 + i, '#6b4423');
       }
+      p.pts([[30, 44], [33, 44]], '#9ca3af');
+      // mái ngói đá
+      roof(p, 32, 7, 26, (y) => Math.min(31, 5 + (y - 7) * 1.4), slate);
+      p.pts([[20, 12], [40, 14], [12, 22], [50, 24], [27, 19]], '#4d7c3a');
       // thùng hàng & đống đá trước kho
-      p.rect(8, 46, 8, 8, '#a16207');
-      p.rect(8, 46, 8, 1, '#ca8a04');
-      p.rect(9, 49, 6, 1, '#854d0e');
-      p.ellipse(53, 52, 5, 3.5, '#a8a29e');
-      p.ellipse(52, 51, 3, 2, '#d6d3d1');
-      for (const [x, y] of [[20, 12], [40, 14], [12, 22], [50, 24]]) p.px(x, y, '#4d7c3a');
+      p.block(8, 45, 9, 8, ['#713f12', '#854d0e', '#a16207', '#ca8a04'], { top: true });
+      p.rect(8, 48, 9, 1, '#713f12');
+      p.rect(12, 45, 1, 8, '#713f12');
+      p.orb(53, 51, 5, 3.5, slate);
+      p.orb(49, 52.5, 3, 2, slate);
     },
   },
   forge: {
     w: 64,
     h: 56,
     draw(p) {
+      const stone = ['#292524', '#57534e', '#78716c', '#a8a29e'];
       // ống khói đá
-      p.rect(42, 2, 10, 22, '#57534e');
-      p.rect(42, 2, 3, 22, '#44403c');
-      p.rect(41, 1, 12, 2, '#78716c');
+      stoneWall(p, 42, 3, 10, 21, stone, 4, 3);
+      p.rect(41, 1, 12, 2, stone[3]);
+      p.rect(41, 2, 12, 1, stone[1]);
       // lò đá lớn
-      p.rect(6, 24, 52, 32, '#78716c');
-      for (const y of [30, 37, 44, 51]) p.rect(6, y, 52, 1, '#57534e');
-      for (const [x, y] of [[14, 24], [30, 31], [46, 24], [22, 38], [38, 45], [12, 45], [50, 38]]) p.rect(x, y, 1, 6, '#57534e');
-      p.rect(6, 24, 3, 32, '#57534e');
+      stoneWall(p, 6, 24, 52, 32, stone, 7, 5);
       // mái gỗ phủ rêu
-      for (let y = 12; y <= 24; y++) {
-        const half = Math.min(30, 8 + Math.round((y - 12) * 1.8));
-        p.rect(30 - half, y, half * 2, 1, y % 3 === 0 ? '#3f6212' : '#5b3a1e');
-      }
-      // miệng lò cháy sáng
-      p.ellipse(32, 46, 10, 8, '#1c1917', (x, y) => y <= 52);
-      p.ellipse(32, 48, 7, 5, '#ea580c', (x, y) => y <= 52);
-      p.ellipse(32, 49, 4, 3, '#fbbf24', (x, y) => y <= 52);
-      p.rect(22, 52, 20, 4, '#44403c');
-      // đe sắt bên trái + tinh thể trên mái
-      p.rect(8, 47, 10, 3, '#4b5563');
-      p.rect(11, 50, 4, 6, '#374151');
-      p.rect(8, 47, 10, 1, '#9ca3af');
-      for (let y = 5; y <= 13; y++) {
-        const half = y <= 8 ? y - 4 : Math.max(1, 14 - y);
-        p.rect(24 - half, y, half * 2, 1, '#38bdf8');
-      }
-      p.px(23, 7, '#e0f2fe');
-      for (const [x, y] of [[10, 25], [52, 27], [19, 15], [36, 18]]) p.px(x, y, '#84cc16');
+      roof(p, 30, 11, 24, (y) => Math.min(30, 7 + (y - 11) * 1.8), ['#2a1b0e', '#3f6212', '#5b3a1e', '#7c4a21']);
+      p.pts([[19, 15], [36, 18], [12, 22], [46, 23]], '#84cc16');
+      // miệng lò: vòm đá, lửa nhiều lớp, than hồng
+      p.ellipse(32, 46, 11, 9, stone[1], (x, y) => y <= 53);
+      p.ellipse(32, 46, 9, 7.5, '#1c1917', (x, y) => y <= 53);
+      p.ellipse(32, 49, 7, 5, '#c2410c', (x, y) => y <= 53);
+      p.ellipse(32, 50, 5, 3.5, '#f97316', (x, y) => y <= 53);
+      p.ellipse(32, 51, 3, 2, '#fde047', (x, y) => y <= 53);
+      p.pts([[27, 44], [36, 43], [31, 42], [34, 46]], '#f97316'); // tàn lửa
+      p.rect(21, 53, 22, 3, stone[0]);
+      p.rect(21, 53, 22, 1, stone[1]);
+      // đe sắt bên trái
+      p.rect(7, 46, 12, 3, '#4b5563');
+      p.rect(7, 46, 12, 1, '#d1d5db');
+      p.rect(17, 47, 2, 1, '#9ca3af');
+      p.rect(11, 49, 4, 5, '#374151');
+      p.rect(9, 54, 8, 2, '#1f2937');
+      // tinh thể Lam Thạch trên mái
+      crystal(p, 24, 4, 13, (y) => (y <= 8 ? y - 3.5 : 13.5 - y), ['#0369a1', '#38bdf8', '#7dd3fc', '#e0f2fe']);
     },
   },
   trainingCamp: {
     w: 64,
     h: 56,
     draw(p) {
-      // lều vải phía sau
+      const canvas = ['#713f12', '#a16207', '#ca8a04', '#eab308'];
+      // cột cờ + cờ rêu
+      p.rect(29, 3, 2, 9, '#5b3a1e');
+      p.px(30, 3, '#7c4a21');
+      p.rect(31, 4, 9, 5, '#4d7c0f');
+      p.rect(31, 8, 9, 1, '#365314');
+      p.rect(38, 4, 2, 4, '#65a30d');
+      p.rect(33, 5, 3, 2, '#a3e635');
+      // lều vải: nếp vải dọc, cửa lều vén
       for (let y = 10; y <= 34; y++) {
-        const half = Math.min(20, 2 + Math.round((y - 10) * 0.8));
-        p.rect(30 - half, y, half * 2, 1, y % 4 === 0 ? '#a16207' : '#ca8a04');
+        const half = Math.min(20, 1 + Math.round((y - 10) * 0.8));
+        p.rect(30 - half, y, half * 2, 1, canvas[2]);
+        p.rect(30 - half, y, Math.round(half * 0.6), 1, canvas[1]);
+        p.px(30 + half - 1, y, canvas[3]);
+        if (half > 6) for (const k of [0.45, 0.75]) p.px(30 + Math.round(half * k), y, canvas[1]); // nếp vải
       }
-      p.rect(27, 24, 6, 11, '#3f2a17'); // cửa lều
-      p.rect(29, 4, 2, 8, '#5b3a1e'); // cột cờ
-      p.rect(31, 4, 9, 5, '#4d7c0f'); // cờ rêu
-      p.rect(33, 6, 3, 1, '#a3e635');
+      p.rect(10, 34, 40, 1, canvas[0]);
+      p.rect(27, 24, 6, 11, '#3f2a17');
+      p.pts([[27, 24], [28, 25], [32, 24], [31, 25]], canvas[3]);
       // hàng rào cọc gỗ phía trước
       for (let x = 2; x <= 58; x += 6) {
-        p.rect(x, 38, 4, 16, '#7c4a21');
-        p.rect(x, 38, 1, 16, '#5b3a1e');
+        p.block(x, 38, 4, 16, ['#3f2410', '#5b3a1e', '#7c4a21', '#9a5f2d']);
         p.rect(x + 1, 36, 2, 2, '#9a5f2d');
+        p.px(x + 2, 36, '#c68642');
       }
       p.rect(2, 42, 60, 2, '#5b3a1e');
+      p.rect(2, 42, 60, 1, '#7c4a21');
       p.rect(2, 49, 60, 2, '#5b3a1e');
-      // hình nộm tập đánh (bên trái)
+      p.rect(2, 49, 60, 1, '#7c4a21');
+      // hình nộm rơm tập đánh (bên trái)
       p.rect(10, 22, 2, 16, '#6b4226');
-      p.rect(6, 25, 10, 2, '#6b4226');
-      p.ellipse(11, 20, 3.5, 3.5, '#d6b26e');
-      p.rect(8, 27, 6, 7, '#e2c48a');
-      p.px(10, 30, '#b91c1c');
-      p.px(11, 30, '#b91c1c');
+      p.rect(5, 25, 12, 2, '#6b4226');
+      p.orb(11, 20, 3.5, 3.5, ['#a8843e', '#c9a35a', '#e2c48a', '#f3e0b5']);
+      p.block(8, 27, 6, 8, ['#a8843e', '#c9a35a', '#e2c48a', '#f3e0b5']);
+      p.rect(8, 30, 6, 1, '#7c4a21');
+      p.rect(10, 31, 2, 2, '#b91c1c'); // hồng tâm
+      p.px(12, 19, '#5b3a1e');
       // giá vũ khí (bên phải): giáo, kiếm, cung
       p.rect(46, 34, 14, 2, '#5b3a1e');
+      p.rect(46, 34, 14, 1, '#7c4a21');
       p.rect(48, 16, 1, 20, '#8b5a2b');
-      p.rect(47, 14, 3, 3, '#9ca3af');
-      p.rect(52, 22, 1, 13, '#d1d5db');
-      p.rect(51, 31, 3, 1, '#78350f');
+      p.rect(47, 13, 3, 3, '#9ca3af');
+      p.px(48, 12, '#e5e7eb');
+      p.rect(52, 21, 1, 12, '#d1d5db');
+      p.px(52, 20, '#f3f4f6');
+      p.rect(51, 31, 3, 1, '#a16207');
       p.rect(56, 18, 1, 16, '#78350f');
-      p.px(57, 19, '#78350f');
-      p.px(57, 32, '#78350f');
-      for (const [x, y] of [[4, 53], [20, 52], [40, 53], [58, 52], [14, 13]]) p.px(x, y, '#84cc16');
+      p.pts([[57, 19], [58, 21], [58, 30], [57, 32]], '#78350f');
+      p.pts([[4, 53], [20, 52], [40, 53], [58, 52], [14, 13]], '#84cc16');
     },
   },
   mushroomGarden: {
@@ -779,41 +1152,47 @@ const SPRITES = {
     h: 64,
     draw(p) {
       drawPedestal(p, 16);
-      // cột đá
-      p.rect(19, 18, 10, 24, '#a8a29e');
-      p.rect(19, 18, 3, 24, '#78716c');
+      // cột đá có rune phát sáng
+      p.block(19, 18, 10, 24, ['#57534e', '#78716c', '#a8a29e', '#d6d3d1']);
       p.rect(17, 17, 14, 2, '#57534e');
-      for (const y of [24, 30, 36]) p.rect(23, y, 2, 2, '#22d3ee'); // rune phát sáng
-      // tinh thể lớn
-      for (let y = 0; y <= 16; y++) {
-        const half = y <= 6 ? Math.ceil(y * 1.1) + 1 : Math.max(1, Math.ceil((17 - y) * 0.7));
-        p.rect(24 - half, y, half * 2, 1, '#67e8f9');
-        p.rect(24 - half, y, Math.max(1, Math.floor(half * 0.6)), 1, '#a5f3fc');
+      p.rect(17, 17, 14, 1, '#a8a29e');
+      for (const y of [24, 30, 36]) {
+        p.rect(23, y, 2, 2, '#22d3ee');
+        p.px(24, y, '#cffafe');
+        p.pts([[22, y], [25, y + 1]], '#67e8f9');
       }
-      p.rect(21, 3, 1, 8, '#ecfeff');
+      // tinh thể lớn
+      crystal(p, 24, 0, 16, (y) => (y <= 6 ? y * 1.1 + 1.5 : (17 - y) * 0.7 + 0.5), ['#0891b2', '#67e8f9', '#a5f3fc', '#ecfeff']);
     },
   },
 };
 
 // Rương (Chiến Lợi Phẩm / Sương Mù), c: bảng màu
 function drawChest(p, c) {
-  // thân rương
+  // thân rương: ván ngang, mặt phải sáng
   p.rect(4, 13, 24, 12, c.body);
-  p.rect(4, 13, 24, 1, c.top);
-  p.rect(4, 13, 2, 12, c.shade);
-  p.rect(4, 19, 24, 1, c.shade);
-  // nắp cong
+  p.rect(4, 13, 3, 12, c.shade);
+  p.rect(26, 14, 2, 10, c.top);
+  p.rect(4, 18, 24, 1, c.shade);
+  p.rect(4, 24, 24, 1, c.rim);
+  // nắp cong có khối
   p.ellipse(16, 12, 12, 6, c.lid, (x, y) => y <= 12);
+  p.ellipse(16, 12, 12, 6, c.shade, (x, y) => y <= 12 && x < 9);
+  p.ellipse(19, 9, 6, 2, c.top, (x, y) => y <= 9);
   p.rect(4, 11, 24, 2, c.rim);
-  // đai + ổ khóa
-  for (const x of [7, 23]) p.rect(x, 6, 2, 19, c.band);
-  p.rect(14, 12, 4, 5, c.lock);
-  p.px(15, 14, '#78350f');
-  p.px(16, 14, '#78350f');
+  p.rect(4, 11, 24, 1, c.lid);
+  // đai kim loại + ổ khóa
+  for (const x of [7, 23]) {
+    p.rect(x, 6, 2, 19, c.band);
+    p.rect(x + 1, 6, 1, 19, c.lock);
+  }
+  p.block(14, 12, 4, 5, [c.band, c.band, c.lock, '#ffffff'], { top: true });
+  p.rect(15, 14, 2, 2, '#3f2410');
   // ánh sáng lọt qua khe nắp + rêu
   p.rect(10, 12, 3, 1, c.glow);
   p.rect(19, 12, 3, 1, c.glow);
-  for (const [x, y] of [[5, 24], [12, 24], [26, 23], [11, 7], [21, 6]]) p.px(x, y, '#4d7c3a');
+  p.px(20, 13, c.glow);
+  p.pts([[5, 24], [12, 24], [26, 23], [11, 7], [21, 6]], '#4d7c3a');
 }
 
 // Cục quặng nhỏ (icon 16x16). c = [tối, vừa, sáng]
@@ -829,30 +1208,31 @@ function oreChunk(p, c) {
 // Mỏ quặng: tảng đá lớn có tinh thể nhô lên. c = [tối, vừa, sáng]
 function oreMine(p, c) {
   const bottom = (x, y) => y <= 30;
-  p.ellipse(16, 23, 14, 9, '#44403c', bottom);
-  p.ellipse(15, 21, 12, 7.5, '#57534e', bottom);
-  p.ellipse(11, 19, 4, 2.5, '#78716c');
-  // các cụm tinh thể
-  for (const [x, top, h] of [[9, 12, 8], [15, 7, 12], [21, 11, 9], [25, 16, 6]]) {
-    p.rect(x, top, 3, h, c[1]);
-    p.rect(x, top, 1, h, c[2]);
-    p.rect(x + 2, top + 1, 1, h - 1, c[0]);
-    p.px(x + 1, top - 1, c[1]);
+  p.orb(16, 22, 14, 9, ['#1c1917', '#44403c', '#57534e', '#78716c'], bottom);
+  // các cụm tinh thể: mặt trái tối, mặt phải sáng, đỉnh nhọn
+  for (const [x, top, h] of [[8, 13, 8], [14, 7, 13], [20, 10, 10], [25, 16, 6]]) {
+    p.rect(x, top, 2, h, c[0]);
+    p.rect(x + 2, top, 2, h, c[1]);
+    p.rect(x + 2, top + 1, 1, h - 3, c[2]);
+    p.px(x + 1, top - 1, c[0]);
+    p.px(x + 2, top - 1, c[1]);
+    p.px(x + 2, top - 2, c[2]);
   }
-  for (const [x, y] of [[6, 24], [27, 25], [18, 26]]) p.px(x, y, c[1]);
-  for (const [x, y] of [[5, 19], [24, 21]]) p.px(x, y, '#4d7c3a');
+  p.pts([[6, 24], [27, 25], [18, 26], [11, 27]], c[1]);
+  p.pts([[5, 19], [24, 21], [4, 22]], '#4d7c3a');
 }
 
 // Bệ đá cổ dùng chung cho 'pedestal' (bệ trống) và 'tower' (bệ có trụ). oy: dịch xuống bao nhiêu px.
 function drawPedestal(p, oy) {
-  p.rect(4, 38 + oy, 40, 10, '#57534e');
-  p.rect(4, 38 + oy, 40, 1, '#78716c');
-  p.rect(10, 31 + oy, 28, 7, '#78716c');
-  p.rect(10, 31 + oy, 28, 1, '#a8a29e');
-  p.rect(20, 27 + oy, 8, 4, '#44403c');
-  for (const x of [8, 14, 34, 40]) p.px(x, 42 + oy, '#155e75'); // rune cổ
-  for (const x of [15, 24, 32]) p.px(x, 34 + oy, '#155e75');
-  for (const [x, y] of [[5, 38], [6, 38], [11, 31], [12, 31], [36, 31], [42, 38]]) p.px(x, y + oy, '#4d7c3a');
+  const stone = ['#292524', '#57534e', '#78716c', '#a8a29e'];
+  stoneWall(p, 4, 38 + oy, 40, 10, stone, 9, 4);
+  p.rect(4, 38 + oy, 40, 1, stone[3]);
+  stoneWall(p, 10, 31 + oy, 28, 7, stone, 6, 6);
+  p.rect(10, 31 + oy, 28, 1, '#d6d3d1');
+  p.block(20, 27 + oy, 8, 4, ['#1c1917', '#292524', '#44403c', '#57534e'], { top: true });
+  for (const x of [8, 14, 34, 40]) p.px(x, 43 + oy, '#22d3ee'); // rune cổ
+  for (const x of [15, 24, 32]) p.px(x, 34 + oy, '#22d3ee');
+  p.pts([[5, 38], [6, 38], [11, 31], [12, 31], [36, 31], [42, 38]].map(([x, y]) => [x, y + oy]), '#4d7c3a');
 }
 
 // ---------- Texture & mesh ----------
