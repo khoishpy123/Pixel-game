@@ -28,6 +28,7 @@ import {
 import { initFx, handleFxEvents, updateFx, getTimeScale, getShakeOffset } from './fx.js';
 import { initAudio } from './audio.js';
 import { updateRaid } from './raid.js';
+import { secondsToNextPhase, dayNightEvent } from './daynight.js';
 import {
   loadGame, autoSave, saveGame, exportCode, importCode, deleteSave, restoreBackup, getBackupInfo, rotateBackup,
   acquireTabLock, setSaveGate,
@@ -264,11 +265,20 @@ function frame(now) {
   }
 }
 
+// Debug (F4): tua giờ game tới buổi kế tiếp của chu kỳ ngày đêm
+function skipToNextPhase() {
+  const prev = state.time;
+  state.time += secondsToNextPhase(state.time);
+  const ev = dayNightEvent(prev, state.time);
+  if (ev) state.events.push(ev);
+}
+
 function runFrame(rawDt) {
   const dt = Math.min(rawDt, LOOP.maxDt);
   const gameDt = dt * getTimeScale(); // hit-stop: gameplay đứng yên, render/UI vẫn chạy
 
   if (wasPressed('debug')) toggleDebug();
+  if (wasPressed('skipTime')) skipToNextPhase();
   if (wasPressed('build')) toggleBuildMenu(state);
   if (wasPressed('cancel')) {
     state.commands.push({ type: 'BUILD_CANCEL' });

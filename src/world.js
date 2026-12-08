@@ -1,8 +1,9 @@
 // Mặt đất, ánh sáng, cây cối, công trình (Đài, Bệ Đá Cổ/Trụ, điểm khai thác), sương mù và decal mặt đất.
 import * as THREE from 'three';
 import {
-  MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD,
+  MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD, DAY_NIGHT,
 } from './config.js';
+import { dayLight } from './daynight.js';
 import {
   createSpriteMesh, releaseSpriteMesh, createSpriteInstances, setSpriteInstances,
   createGroundTexture, createGroundRing, createFootprintDecal, createGroundFan,
@@ -29,6 +30,9 @@ const AURA_RING_PX = 96;
 
 let worldScene;
 let sun;
+let hemi;
+let altarLight; // PointLight cố định ở Đài, chỉ sáng về đêm (chỉ đổi intensity)
+let glowMul = 1; // hệ số phát sáng ban đêm cho Trụ Ánh Sáng, lõi Chòi Canh
 let ground;
 let selectRing;
 let pingRing;
@@ -76,7 +80,15 @@ export function createWorld(scene, state) {
   scene.add(ground);
 
   // Ánh sáng
-  scene.add(new THREE.HemisphereLight(LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity));
+  hemi = new THREE.HemisphereLight(LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity);
+  scene.add(hemi);
+  // Đèn điểm duy nhất: tạo một lần lúc dựng thế giới (không thêm/xóa lúc chơi), ban ngày intensity = 0, không đổ bóng
+  const al = DAY_NIGHT.altarLight;
+  const altarSpot = state.entities.find((e) => e.type === 'altar') ?? { x: 0, z: 0 };
+  altarLight = new THREE.PointLight(al.color, 0, al.distance, al.decay);
+  altarLight.position.set(altarSpot.x, al.height, altarSpot.z);
+  altarLight.castShadow = false;
+  scene.add(altarLight);
   sun = new THREE.DirectionalLight(LIGHTING.sunColor, LIGHTING.sunIntensity);
   sun.castShadow = true;
   sun.shadow.mapSize.set(LIGHTING.shadowMapSize, LIGHTING.shadowMapSize);
@@ -319,7 +331,7 @@ function styleStructure(mesh, e) {
     const lit = e.tower === 'LIT';
     mesh.material.color.setHex(e.tower === 'OFF' ? 0x8a8a8a : 0xffffff);
     mesh.material.emissive.setHex(lit ? TOWER.litGlowColor : 0x000000);
-    mesh.material.emissiveIntensity = lit ? TOWER.litGlowIntensity : 0;
+    mesh.material.emissiveIntensity = lit ? TOWER.litGlowIntensity * glowMul : 0;
   } else if (kind === 'node') {
     mesh.material.color.setHex(e.stock > 0 ? 0xffffff : 0x7a7a7a);
   } else if (e.type === 'fence') {
@@ -328,7 +340,7 @@ function styleStructure(mesh, e) {
     const core = mesh.children.find((c) => c.userData.role === 'core');
     const tier = WEAPON_TIERS[(e.coreTier ?? 1) - 1];
     core.material.emissive.setHex(tier.emissive ?? 0x000000);
-    core.material.emissiveIntensity = tier.emissive ? 1 : 0;
+    core.material.emissiveIntensity = tier.emissive ? glowMul : 0;
   }
 }
 
@@ -386,6 +398,7 @@ const FOG_FRAGMENT = /* glsl */ `
   uniform float uRing;
   uniform vec3 uColorA;
   uniform vec3 uColorB;
+  uniform vec3 uTint;
   varying vec3 vWorld;
 
   const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -423,7 +436,7 @@ const FOG_FRAGMENT = /* glsl */ `
     // Mây tím trôi chậm, lượng tử hóa vài bậc cho hợp phong cách pixel
     float m = noise(floor(vWorld.xz * uCells) / uCells * 0.08 + vec2(uTime * 0.02, uTime * 0.01));
     m = floor(m * 4.0) / 3.0;
-    gl_FragColor = vec4(mix(uColorA, uColorB, m), 1.0);
+    gl_FragColor = vec4(mix(uColorA, uColorB, m) * uTint, 1.0);
   }
 `;
 
@@ -445,6 +458,7 @@ function createFog(scene) {
       uRing: { value: ZONES[1].outer - ZONES[1].inner },
       uColorA: { value: new THREE.Color(FOG.colorA) },
       uColorB: { value: new THREE.Color(FOG.colorB) },
+      uTint: { value: new THREE.Color(0xffffff) }, // màu theo giờ trong ngày (đêm tối hơn)
     },
   });
   fog = new THREE.Mesh(geometry, material);
@@ -482,6 +496,7 @@ export function updateWorld(state, dt) {
   const sin = Math.sin(state.camera.yaw);
   sun.position.set(x + o.x * cos + o.z * sin, o.y, z - o.x * sin + o.z * cos);
   sun.target.position.set(x, 0, z);
+  updateDayNight(state);
 
   syncStructures(state);
   updateTrees(state, state.camera.yaw);
@@ -496,6 +511,21 @@ export function updateWorld(state, dt) {
   updateSlamWarning(state);
   updateBeamWarning(state);
   updatePing(dt);
+}
+
+// Chu kỳ ngày đêm: chỉ đổi màu / intensity của đèn có sẵn (không thêm, xóa đèn)
+function updateDayNight(state) {
+  const l = dayLight(state.time);
+  sun.color.setHex(l.sunColor);
+  sun.intensity = l.sunIntensity;
+  hemi.color.setHex(l.hemiSky);
+  hemi.groundColor.setHex(l.hemiGround);
+  hemi.intensity = l.hemiIntensity;
+  worldScene.background.setHex(l.sky);
+  worldScene.fog.color.setHex(l.sky);
+  fog.material.uniforms.uTint.value.setHex(l.fogTint);
+  altarLight.intensity = DAY_NIGHT.altarLight.intensity * l.altarLight;
+  glowMul = l.glow;
 }
 
 // Boss gồng tia quét: viền quạt nhấp nháy nhanh dần; quạt lốm đốm lớn dần từ tâm tới viền = lúc quét.

@@ -4,6 +4,7 @@
 import { RAID, RESOURCES, FENCE } from './config.js';
 import { addEntity, removeEntity, newId, createRaidState, maxHpOf, raidLevel, fenceMaxHp } from './state.js';
 import { GATES, gatePoint } from './terrain.js';
+import { nightPressureMul, dayNightEvent } from './daynight.js';
 
 function getAltar(state) {
   return state.entities.find((e) => e.type === 'altar');
@@ -13,11 +14,11 @@ export function litTowerCount(state) {
   return state.entities.filter((e) => e.type === 'pedestal' && e.tower === 'LIT').length;
 }
 
-// Tốc độ tăng áp lực (phần của 100% mỗi giây): 0 khi chưa thắp trụ nào
+// Tốc độ tăng áp lực (phần của 100% mỗi giây): 0 khi chưa thắp trụ nào; ban đêm nhanh hơn (DAY_NIGHT.nightPressureMul)
 export function pressureRate(state) {
   const lit = litTowerCount(state);
   if (lit < 1) return 0;
-  return (1 / RAID.baseFillSeconds) * (1 + RAID.fillBonusPerTower * lit);
+  return (1 / RAID.baseFillSeconds) * (1 + RAID.fillBonusPerTower * lit) * nightPressureMul(state.time);
 }
 
 export function raidGateNames(state) {
@@ -161,6 +162,9 @@ export function updateRaid(state, dt) {
   state.raid ??= createRaidState();
   const r = state.raid;
   const altar = getAltar(state);
+  // Đổi buổi (vào đêm / bình minh) → báo UI. state.time đã cộng dt ở đầu bước (main.js).
+  const dayEvent = dayNightEvent(state.time - dt, state.time);
+  if (dayEvent) state.events.push(dayEvent);
   sweepRaidMonsters(state, dt);
   // MaxHP Hàng Rào theo cấp quái raid (đổi khi thắp / tắt trụ; trong raid không đổi vì không thắp được trụ)
   const fenceMax = fenceMaxHp(state);
