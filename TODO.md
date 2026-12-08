@@ -62,9 +62,9 @@
 - **Xong khi:** thủ thắng một đợt Fog Raid có Hàng Rào + Chòi Canh; để thua thì Soft-Fail chạy đúng luật; hạ được Golem Đá.
 
 ## Milestone 5: Lưu Trữ Dữ Liệu, Tối Ưu Hiệu Năng & Trau Chuốt Pixel Art
-- [ ] Hoàn thiện `src/storage.js`: nâng lên **3 Save Slots** (chọn slot ở màn hình chính). *(Auto-save 60 giây, Export / Import Save Code và khung migrate theo `saveVersion` đã có từ M3.)*
-- [ ] Màn hình chính & luồng chơi: menu chọn slot, tạm dừng (`Esc`), cài đặt âm lượng, hướng dẫn điều khiển cho người chơi mới.
+- [x] Hoàn thiện `src/storage.js`: nâng lên **3 Save Slots** (chọn slot ở màn hình chính). *(Save cũ tự thành Ô 1; mỗi ô có bản dự phòng riêng; xóa ô còn hoàn tác được — `docs/save-system.md`.)*
+- [x] Màn hình chính & luồng chơi: menu chọn slot, tạm dừng (`Esc`), cài đặt âm lượng, hướng dẫn điều khiển cho người chơi mới. *(`src/menu.js`: thẻ 3 ô + Chơi tiếp; menu tạm dừng gom các nút lưu từ HUD; 3 thanh trượt Tổng / Nhạc / Hiệu ứng; hướng dẫn tự mở khi bắt đầu ván mới.)*
 - [x] Trau chuốt sprite vẽ bằng code trong `src/sprites.js` (không thuê họa sĩ, bỏ hướng PNG — người dùng chốt 2026-12-08). *(Vẽ lại Trưởng làng, 4 binh chủng, dân làng, 5 vũ khí, Bọ Rêu, Golem, Cổ Thụ, nhà, kho, lò rèn, trại, chòi canh, rào, Đài, Bệ / Trụ, cây, đá, mỏ, lồng, rương; viền chọn màu cho mọi sprite. Đống gỗ, Vườn Nấm, đồ rơi, mũi tên đỏ giữ hình cũ. Không cần xuất PNG: vẽ cả 43 texture chỉ tốn ~60 ms một lần lúc mở game.)*
 - [ ] Kiểm thử hiệu năng cuối (Stress test 10 lính + 40 quái trong đợt Fog Raid cao cấp), tinh chỉnh Zone Culling và Object Pool để khóa ổn định 60 FPS.
-- [ ] Đóng gói và triển khai bản chơi chính thức lên GitHub Pages. *(Bản chạy thử đã lên từ 2026-12-08: https://khoishpy123.github.io/Pixel-game/ — tự triển khai mỗi lần đẩy lên `main`. Còn chờ 3 Save Slots, màn hình chính.)*
+- [ ] Đóng gói và triển khai bản chơi chính thức lên GitHub Pages. *(Bản chạy thử đã lên từ 2026-12-08: https://khoishpy123.github.io/Pixel-game/ — tự triển khai mỗi lần đẩy lên `main`.)*
 - **Xong khi:** người chơi mới mở link GitHub Pages, tạo save, chơi hết vòng lặp khám phá → xây → thủ thành, export save rồi import lại trên máy khác được.

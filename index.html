@@ -240,7 +240,6 @@
         justify-content: flex-end;
         gap: 6px;
         max-width: 360px;
-        pointer-events: auto;
         font-size: 18px;
       }
       #save-bar .save-status {
@@ -252,7 +251,6 @@
         color: #f87171; /* không lưu được / tab chỉ xem — luôn hiện, không mờ */
         opacity: 1;
       }
-      #save-bar button,
       #save-panel button {
         font-family: 'VT323', monospace;
         font-size: 18px;
@@ -264,6 +262,7 @@
         cursor: pointer;
       }
       #save-panel {
+        z-index: 30; /* trên menu tạm dừng (mở từ đó) */
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
@@ -339,6 +338,200 @@
         border: 2px solid #e7f5dc;
         display: none;
       }
+      /* ---------- Màn hình chính & menu tạm dừng (menu.js) ---------- */
+      .screen {
+        position: fixed;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        font-family: 'VT323', monospace;
+        color: #e7f5dc;
+        text-shadow: 2px 2px 0 #0b1410;
+        font-size: 20px;
+      }
+      #pause-menu {
+        z-index: 20;
+        background: rgba(11, 20, 16, 0.55);
+      }
+      #main-menu {
+        z-index: 40;
+        /* nền sương tím phía trên, rêu phía dưới, sọc lốm đốm kiểu pixel */
+        background:
+          repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0 4px, transparent 4px 8px),
+          linear-gradient(180deg, #2a1f45 0%, #1c2b3a 45%, #13221a 75%, #0b1410 100%);
+      }
+      .menu-box {
+        background: #13221a;
+        border: 3px solid #e7f5dc;
+        box-shadow: 0 0 0 3px #0b1410, 6px 6px 0 3px #0b1410;
+        padding: 14px 20px 16px;
+        min-width: 320px;
+        max-width: min(900px, 94vw);
+        max-height: 92vh;
+        overflow-y: auto;
+        box-sizing: border-box;
+      }
+      .menu-box.main {
+        width: 860px;
+        text-align: center;
+      }
+      .menu-box.wide {
+        width: 860px;
+      }
+      .menu-box h1 {
+        margin: 0;
+        font-size: 64px;
+        font-weight: normal;
+        color: #fde68a;
+        letter-spacing: 2px;
+      }
+      .menu-box h2 {
+        margin: 0 0 10px;
+        font-size: 34px;
+        font-weight: normal;
+        color: #fde68a;
+        text-align: center;
+      }
+      .menu-box h3 {
+        margin: 4px 0 6px;
+        font-size: 24px;
+        font-weight: normal;
+        color: #86efac;
+      }
+      .menu-box .tagline {
+        margin-bottom: 14px;
+        opacity: 0.85;
+      }
+      .menu-box .muted {
+        opacity: 0.7;
+      }
+      .menu-box .warn {
+        color: #f87171;
+      }
+      .screen button {
+        font-family: 'VT323', monospace;
+        font-size: 20px;
+        color: #0b1410;
+        background: #e7f5dc;
+        border: 2px solid #0b1410;
+        box-shadow: 2px 2px 0 #0b1410;
+        padding: 2px 10px;
+        cursor: pointer;
+      }
+      .screen button.primary {
+        background: #fde68a;
+      }
+      .screen button:hover:not(:disabled) {
+        background: #86efac;
+      }
+      .screen button:disabled {
+        background: #6b7280;
+        cursor: not-allowed;
+      }
+      .screen button.big {
+        font-size: 26px;
+        padding: 4px 18px;
+        margin-bottom: 14px;
+      }
+      .slots {
+        display: flex;
+        gap: 12px;
+        text-align: left;
+      }
+      .slot {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        border: 2px solid #e7f5dc;
+        background: #0b1410;
+        padding: 8px 10px;
+        min-height: 170px;
+      }
+      .slot.empty {
+        border-style: dashed;
+      }
+      .slot.broken,
+      .slot.confirm {
+        border-color: #f87171;
+      }
+      .slot-title {
+        font-size: 28px;
+        color: #fde68a;
+      }
+      .slot-body {
+        flex: 1;
+        line-height: 1.15;
+        margin: 4px 0 8px;
+      }
+      .slot-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .menu-msg {
+        margin-top: 10px;
+        color: #fca5a5;
+      }
+      .menu-nav {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .pause-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 280px;
+      }
+      .vol-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 6px 0;
+        min-width: 420px;
+      }
+      .vol-row > span:first-child {
+        width: 150px;
+      }
+      .vol-row input[type='range'] {
+        flex: 1;
+        accent-color: #fde68a;
+      }
+      .vol-row .vol-val {
+        width: 48px;
+        text-align: right;
+      }
+      .guide-cols {
+        display: flex;
+        gap: 20px;
+        text-align: left;
+      }
+      .guide-cols > div {
+        flex: 1;
+      }
+      .keys {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      .keys td {
+        padding: 1px 6px;
+        border-bottom: 1px solid #2c4434;
+        vertical-align: top;
+      }
+      .keys td:first-child {
+        color: #fde68a;
+        white-space: nowrap;
+      }
+      .loop {
+        margin: 0;
+        padding-left: 22px;
+        line-height: 1.15;
+      }
+      .loop li {
+        margin-bottom: 6px;
+      }
     </style>
     <script type="importmap">
       {
@@ -351,7 +544,7 @@
   <body>
     <div id="app"></div>
     <div id="title" class="hud">Làng Rêu Tinh Thạch</div>
-    <div id="hint" class="hud">WASD: di chuyển · Chuột trái: chọn · Chuột phải: mục tiêu ưu tiên · Space: Tù Và · B: xây dựng · Q/E hoặc giữ chuột giữa: xoay · Lăn chuột: zoom · M: âm thanh · F3: thông số</div>
+    <div id="hint" class="hud">WASD: di chuyển · Chuột trái: chọn · Chuột phải: mục tiêu ưu tiên · Space: Tù Và · B: xây dựng · Q/E hoặc giữ chuột giữa: xoay · Lăn chuột: zoom · M: âm thanh · Esc: menu · F3: thông số</div>
     <pre id="resources" class="hud"></pre>
     <div id="horn" class="hud">
       <div>Tù Và [Space] · <span class="horn-text">Sẵn sàng</span></div>
@@ -369,17 +562,15 @@
       <div class="channel-bar"><div class="channel-fill"></div></div>
     </div>
     <div id="save-bar" class="hud">
-      <button data-save="export">Xuất Save Code</button>
-      <button data-save="import">Nhập Save Code</button>
-      <button data-save="new">Ván mới</button>
-      <button data-save="backup">Bản dự phòng</button>
       <span class="save-status"></span>
     </div>
+    <div id="pause-menu" class="screen"></div>
     <div id="save-panel" class="hud">
       <div class="save-title"></div>
       <textarea spellcheck="false"></textarea>
       <div class="save-actions"></div>
     </div>
+    <div id="main-menu" class="screen"></div>
     <pre id="debug" class="hud"></pre>
     <div id="entity-card" class="hud">
       <div class="name"></div>

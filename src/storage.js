@@ -1,4 +1,5 @@
-// Lưu game bất đồng bộ: IndexedDB (M3: 1 slot + bản dự phòng) + Export/Import Save Code. Không chạm DOM.
+// Lưu game bất đồng bộ: IndexedDB (M5: 3 ô lưu, mỗi ô 1 bản dự phòng) + Export/Import Save Code. Không chạm DOM.
+// Ô đang chơi (`activeSlot`) do màn hình chính chọn (main.js gọi setActiveSlot); mọi hàm đọc/ghi mặc định dùng ô này.
 // Tự lưu khi có sự kiện cột mốc (SAVE.milestoneEvents) và định kỳ SAVE.autoSaveSeconds — main.js gọi autoSave() mỗi frame
 // trước khi xả state.events.
 //
@@ -9,7 +10,8 @@
 //   closing  — vừa ghi save mới / xóa slot, đang chờ tải lại trang: không ghi đè nữa
 // Bản dự phòng (`<slot>-backup`) chỉ được chép từ phiên đang chạy ổn định, không bao giờ từ phiên lỗi.
 import { SAVE, SAVE_VERSION, ENTITIES, ZONE_MONSTERS, WORLD } from './config.js';
-import { createRaidState, createChallengeState, bossSpawns, createEntity, createNewGame } from './state.js';
+import { createRaidState, createChallengeState, bossSpawns, createEntity, createNewGame, isSoldier } from './state.js';
+import { dayNumber } from './daynight.js';
 
 // Trường tạm thời: không lưu, đặt lại khi tải
 const TRANSIENT = {
@@ -71,10 +73,43 @@ let timer = 0;
 // Phiên ngay sau Nhập save / Ván mới / Khôi phục không chép bản dự phòng (đọc 1 lần lúc tải trang, không trong vòng lặp)
 const skipBackupKey = `${dbName}-skipBackup`;
 let skipBackupThisSession = false;
+const skipBackupSlots = new Set(); // ô vừa bắt đầu lại / khôi phục từ màn hình chính (phiên này không chép bản dự phòng)
 try {
   skipBackupThisSession = sessionStorage.getItem(skipBackupKey) === '1';
   sessionStorage.removeItem(skipBackupKey);
 } catch { /* bộ nhớ phiên bị chặn: chép như thường */ }
+
+// ---------- Ô lưu đang chơi ----------
+// Nhớ trong sessionStorage để trang tải lại (nhập save, khôi phục, ván mới trong bảng khôi phục) vào thẳng ô đó;
+// "Về màn hình chính" xóa đi. Đọc/ghi lúc khởi động hoặc khi người chơi bấm nút, không trong vòng lặp.
+const activeSlotKey = `${dbName}-slot`;
+let activeSlot = SAVE.slots[0];
+
+export const isSlot = (slot) => SAVE.slots.includes(slot);
+
+// Ô đang chơi trước lần tải lại trang này (hoặc null → hiện màn hình chính)
+export function resumeSlot() {
+  try {
+    const slot = Number(sessionStorage.getItem(activeSlotKey));
+    return isSlot(slot) ? slot : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveSlot(slot) {
+  if (!isSlot(slot)) throw saveError('invalid', `ô lưu không tồn tại: ${slot}`);
+  activeSlot = slot;
+  try { sessionStorage.setItem(activeSlotKey, String(slot)); } catch { /* bị chặn: tải lại trang thì về màn hình chính */ }
+}
+
+export function getActiveSlot() {
+  return activeSlot;
+}
+
+export function forgetActiveSlot() {
+  try { sessionStorage.removeItem(activeSlotKey); } catch { /* bỏ qua */ }
+}
 
 function saveError(reason, message) {
   const err = new Error(message);
@@ -228,7 +263,7 @@ export function hydrate(data) {
 
 // ---------- IndexedDB ----------
 
-export async function loadGame(slot = SAVE.slot) {
+export async function loadGame(slot = activeSlot) {
   const data = await transact('readonly', (store, done) => {
     const req = store.get(slot);
     req.onsuccess = () => done(req.result);
@@ -246,7 +281,7 @@ export async function saveGame(state) {
   saving = true;
   try {
     const data = serialize(state);
-    await transact('readwrite', (store) => store.put(data, SAVE.slot));
+    await transact('readwrite', (store) => store.put(data, activeSlot));
     timer = 0;
     state.events.push({ type: 'saved', at: Date.now() });
   } catch (err) {
@@ -272,13 +307,13 @@ export function autoSave(state, dt) {
 }
 
 // Phiên đã chạy ổn định SAVE.backupHealthySeconds → chép slot hiện tại sang bản dự phòng (1 lần mỗi phiên).
-export async function rotateBackup(slot = SAVE.slot) {
-  if (gate !== 'open' || skipBackupThisSession) return;
+export async function rotateBackup(slot = activeSlot) {
+  if (gate !== 'open' || skipBackupThisSession || skipBackupSlots.has(slot)) return;
   await transact('readwrite', (store) => copyRecord(store, slot, backupKey(slot)));
 }
 
 // { savedAt, version } của bản dự phòng, hoặc null nếu chưa có
-export async function getBackupInfo(slot = SAVE.slot) {
+export async function getBackupInfo(slot = activeSlot) {
   const rec = await transact('readonly', (store, done) => {
     const req = store.get(backupKey(slot));
     req.onsuccess = () => done(req.result);
@@ -303,28 +338,121 @@ async function finalWrite(fn) {
 }
 
 // Ván mới: phiên ổn định → chép slot sang bản dự phòng; phiên lỗi → giữ slot hỏng ở khóa riêng (bản dự phòng giữ nguyên).
-export function deleteSave(slot = SAVE.slot) {
+export function deleteSave(slot = activeSlot) {
   return finalWrite((store, healthy) => copyRecord(store, slot, healthy ? backupKey(slot) : brokenKey(slot), () => store.delete(slot)));
 }
 
+// Đưa bản dự phòng vào slot trong cùng giao dịch. healthy: hoán đổi (tiến trình hiện tại thành bản dự phòng);
+// không thì slot hỏng được cất ở khóa riêng để tra lỗi.
+function swapBackup(store, slot, healthy) {
+  const req = store.get(backupKey(slot));
+  req.onsuccess = () => {
+    if (req.result === undefined) return;
+    if (healthy) {
+      const cur = store.get(slot);
+      cur.onsuccess = () => {
+        store.put(req.result, slot);
+        if (cur.result !== undefined) store.put(cur.result, backupKey(slot));
+      };
+    } else {
+      copyRecord(store, slot, brokenKey(slot), () => store.put(req.result, slot));
+    }
+  };
+}
+
 // Khôi phục bản dự phòng vào slot (người gọi tải lại trang để nạp)
-export async function restoreBackup(slot = SAVE.slot) {
+export async function restoreBackup(slot = activeSlot) {
   if (!(await getBackupInfo(slot))) throw saveError('noBackup', 'chưa có bản dự phòng');
-  return finalWrite((store, healthy) => {
-    const req = store.get(backupKey(slot));
-    req.onsuccess = () => {
-      if (healthy) {
-        // Phiên ổn định: hoán đổi để còn quay lại được tiến trình hiện tại
-        const cur = store.get(slot);
-        cur.onsuccess = () => {
-          store.put(req.result, slot);
-          if (cur.result !== undefined) store.put(cur.result, backupKey(slot));
-        };
-      } else {
-        copyRecord(store, slot, brokenKey(slot), () => store.put(req.result, slot)); // slot hỏng giữ lại để tra lỗi
+  return finalWrite((store, healthy) => swapBackup(store, slot, healthy));
+}
+
+// Về màn hình chính: lưu lần cuối (nếu đang được ghi) rồi đóng cổng để không gì ghi chen trước lúc tải lại trang.
+// Cổng 'hold' / 'readOnly' (save lỗi, tab chỉ xem) thì không ghi gì — bản lưu giữ nguyên.
+export async function saveAndClose(state) {
+  while (saving) await new Promise((r) => setTimeout(r, 20)); // chờ lần lưu đang chạy (không chồng 2 lần ghi)
+  if (gate !== 'open') return;
+  const data = serialize(state); // NaN → ném lỗi, người gọi báo và ở lại ván
+  gate = 'closing';
+  try {
+    await transact('readwrite', (store) => store.put(data, activeSlot));
+  } catch (err) {
+    gate = 'open';
+    throw err;
+  }
+}
+
+// ---------- Màn hình chính: xem / xóa / bắt đầu lại từng ô (chưa vào ván, không tải lại trang) ----------
+
+// Tóm tắt 1 bản lưu để hiện trên thẻ ô — kiểm tra như lúc nạp (hydrate), ném lỗi nếu save hỏng.
+export function slotSummary(data) {
+  const d = hydrate(structuredClone(data));
+  return {
+    savedAt: data.savedAt ?? null,
+    day: dayNumber(d.time),
+    playSeconds: d.time,
+    soldiers: d.entities.filter((e) => isSoldier(e)).length,
+    towersLit: d.entities.filter((e) => e.type === 'pedestal' && e.tower === 'LIT').length,
+    // Golem hồi lại sau khi bị hạ → đếm theo số lần hạ (`kills`), Boss không hồi thì theo trạng thái DEAD
+    bossesKilled: d.entities.filter((e) => ENTITIES[e.type]?.boss && (e.status === 'DEAD' || (e.kills ?? 0) > 0)).length,
+    challengeBest: d.challenge.best,
+  };
+}
+
+// [{ slot, empty, summary | error, backup: { savedAt } | null }] cho cả 3 ô — một giao dịch đọc
+export async function listSlots() {
+  const keys = SAVE.slots.flatMap((s) => [s, backupKey(s)]);
+  const recs = await transact('readonly', (store, done) => {
+    const out = {};
+    for (const k of keys) {
+      const req = store.get(k);
+      req.onsuccess = () => {
+        out[k] = req.result;
+        if (Object.keys(out).length === keys.length) done(out);
+      };
+    }
+  });
+  return SAVE.slots.map((slot) => {
+    const rec = recs[slot];
+    const bak = recs[backupKey(slot)];
+    const info = { slot, empty: rec === undefined, summary: null, error: null, backup: bak ? { savedAt: bak.savedAt ?? null } : null };
+    if (rec !== undefined) {
+      try {
+        info.summary = slotSummary(rec);
+      } catch (err) {
+        info.error = err.message;
       }
+    }
+    return info;
+  });
+}
+
+function menuWrite(fn) {
+  if (gate === 'readOnly') return Promise.reject(saveError('otherTab', 'game đang mở ở tab khác'));
+  return transact('readwrite', fn);
+}
+
+// Xóa ô: cất bản lưu sang bản dự phòng của ô (còn hoàn tác được bằng restoreSlotBackup) rồi xóa
+export function deleteSlot(slot) {
+  return menuWrite((store) => {
+    const req = store.get(slot);
+    req.onsuccess = () => {
+      if (req.result === undefined) return;
+      store.put(req.result, backupKey(slot));
+      store.delete(slot);
     };
   });
+}
+
+// Ván mới ở ô đã có save: như Xóa, và phiên này không chép đè bản dự phòng (còn quay lại tiến trình cũ được)
+export async function startFreshSlot(slot) {
+  await deleteSlot(slot);
+  skipBackupSlots.add(slot);
+}
+
+// Khôi phục bản dự phòng của ô từ màn hình chính (hoán đổi, không tải lại trang)
+export async function restoreSlotBackup(slot) {
+  await menuWrite((store) => swapBackup(store, slot, true));
+  skipBackupSlots.add(slot);
 }
 
 // ---------- Save Code: JSON → UTF-8 → deflate-raw → Base64 (không btoa thẳng chuỗi JSON có dấu) ----------
@@ -347,7 +475,7 @@ export async function exportCode(state) {
 }
 
 // Giải mã + kiểm tra Save Code, ghi vào slot (người gọi tải lại trang để nạp). Ném lỗi (có err.reason) nếu không nạp được.
-export async function importCode(code, slot = SAVE.slot) {
+export async function importCode(code, slot = activeSlot) {
   if (gate === 'readOnly') throw saveError('otherTab', 'game đang mở ở tab khác');
   const clean = code.replace(/\s+/g, '');
   if (clean.length > SAVE.maxCodeLength) throw saveError('tooBig', 'Save Code quá dài');
