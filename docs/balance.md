@@ -20,6 +20,14 @@ Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân b
 - **Đã chốt ở D6: cần ≥ `2` trụ sáng mới tính vùng** (`RAID.levelMinLitTowers`). Đo lại: vừa thắp trụ V3 đầu tiên → quái V2, thắng dễ, chết `0`; đủ 2 trụ V2 (6 lính 3★ bậc 2 + 4 chòi bậc 2, quái V2) → thắng, chết `0–2`, Đài ≥ `99%`; đủ 2 trụ V3 (8 lính 4★ bậc 3 + 4 chòi bậc 3, quái V3, đợt 7–8) → **vẫn rất khó**: chết `3–8/8`, Đài còn `1–11%`, **thua 1/6**; 10 lính 5★ bậc 4 → thắng, Đài ≥ `93%`. Đợt 3 đầu game (Đài còn `23%`) không đổi.
   - Luật ≥ 2 trụ chỉ dời bước nhảy độ khó V3 muộn đi một trụ, chưa làm nó dịu hơn. Chạy lại với thời gian phớt lờ `0 s` cho số gần như y hệt → độ khó ở đây do chỉ số quái V3, không do luật chống thả diều.
 - **Đã chốt 2026-12-08: hạ quái V3 `×2.6 / ×2.1 → ×2.3 / ×1.8`.** Đo (8 lính 4★ bậc 3 + 4 chòi bậc 3 ở 4 hướng quanh Đài, đủ 2 trụ V3, đợt 7–8, 5 seed mỗi đợt): số cũ thua `3/10`, chết trung bình khoảng `6.6/8` lính; số mới thắng `10/10`, chết trung bình khoảng `4.6/8`, đợt 8 vẫn có lần Đài còn `15%` → vẫn là thử thách cuối, nhưng không còn thua sạch.
+- **Cân bằng lại raid Vùng 3 (2026-12):** quái V3 `x2.3` máu / `x1.8` sát thương (`ZONE_MONSTERS[3]`, chốt cùng «Chỉ số chiến đấu tạm») + raid cấp V3 tối đa `3` Bọ Chúa (`RAID.lordCapByLevel`, số tạm — chỉ đợt 8+ bớt 1 con). Mô phỏng (Trưởng làng đứng cạnh Đài, 4 chòi ở `(±6, ±6)`, không rào, đợt 7–8, 8 seed):
+  | Đội (quái V3) | Trước | Chỉ hạ chỉ số | Hạ chỉ số + trần Bọ Chúa |
+  |---|---|---|---|
+  | 8 lính 4★ bậc 3 + 4 chòi bậc 3 | thắng `10/16`, chết TB `7.4/8`, Đài ≥ `20%` | thắng `16/16`, chết TB `3.7`, Đài ≥ `33%` | thắng `16/16`, chết TB `2.1` (`0–5`), Đài `100%` |
+  | 8 lính 3★ bậc 3 + 4 chòi bậc 3 | thắng `5/16`, chết `8/8` | thắng `14/16`, chết TB `5.9` | thắng `16/16`, chết TB `4.6`, Đài ≥ `80%` |
+  | 6 lính 3★ bậc 2 + 4 chòi bậc 2 (đồ V2) | thua `16/16` | thua `16/16` | thua `16/16` |
+  | 10 lính 5★ bậc 4 + 4 chòi bậc 4 | thắng, chết `0` | thắng, chết `0` | thắng, chết `0` |
+  - Kết quả dao động mạnh theo seed; mô phỏng không đo thả diều / Hàng Rào — cần thử tay.
 
 ## Mục tiêu của quái Fog Raid (thả diều)
 

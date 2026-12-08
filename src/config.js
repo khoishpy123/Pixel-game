@@ -125,10 +125,13 @@ export const RAID = {
   spawnLateral: 2, // m — lệch ngẫu nhiên theo trục ngang
   spawnInterval: 1.2, // giây giữa 2 lượt xuất quái (mỗi lượt 1 con ở mỗi cửa còn quái chờ)
   // Đội hình quái theo đợt: bọ thường + Bọ Chúa, cấp vùng quyết định máu/sát thương/Giáp (ZONE_MONSTERS, MONSTER_ARMOR)
-  waveMonsters: (wave) => ({
+  // level = cấp quái raid lúc bắt đầu đợt (raidLevel); lordCapByLevel giới hạn thêm số Bọ Chúa theo cấp.
+  waveMonsters: (wave, level = RAID.minLevel) => ({
     mossBeetle: Math.min(16, 4 + 2 * (wave - 1)),
-    beetleLord: Math.min(4, Math.floor(wave / 2)),
+    beetleLord: Math.min(4, RAID.lordCapByLevel[level] ?? Infinity, Math.floor(wave / 2)),
   }),
+  // Tối đa 3 Bọ Chúa khi quái raid cấp Vùng 3 (TẠM — đợt 8+ bớt 1 con; mô phỏng ở docs/balance.md)
+  lordCapByLevel: { 3: 3 },
   // Cấp vùng của quái raid = vùng cao nhất có ít nhất levelMinLitTowers Trụ Ánh Sáng đang sáng (state.js raidLevel):
   // thắp 1 trụ đầu tiên ở vùng mới chưa làm raid vọt khó (chốt ở D6, audit vòng 3).
   // Không vùng nào đủ trụ (vd. Soft-Fail tắt bớt) thì dùng minLevel.
