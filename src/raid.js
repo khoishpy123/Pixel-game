@@ -1,8 +1,11 @@
 // Áp Lực Sương & Fog Raid: áp lực tăng theo số Trụ Ánh Sáng → báo động (Mũi Tên Đỏ ở cửa) → quái tràn vào qua cửa →
 // thắng (Rương Sương Mù) hoặc Soft-Fail (Đài về 50%, mất 20% kho, tắt trụ gần cửa nhất).
+// Thách Thức Sương Đêm (chế độ vô tận, state.challenge) chạy trên cùng máy pha: ALARM = nghỉ giữa đợt, RAID = đang đánh.
 // Không chạm DOM, không giữ mesh: chỉ cập nhật state và đẩy state.events. AI quái raid nằm ở combat.js.
-import { RAID, RESOURCES, FENCE } from './config.js';
-import { addEntity, removeEntity, newId, createRaidState, maxHpOf, raidLevel, fenceMaxHp } from './state.js';
+import { RAID, RESOURCES, FENCE, CHALLENGE, ITEMS } from './config.js';
+import {
+  addEntity, removeEntity, newId, createRaidState, createChallengeState, maxHpOf, raidLevel, fenceMaxHp, challengeUnlocked,
+} from './state.js';
 import { GATES, gatePoint } from './terrain.js';
 import { nightPressureMul, dayNightEvent } from './daynight.js';
 
@@ -39,12 +42,91 @@ function shuffled(list) {
   return a;
 }
 
+export function inChallenge(state) {
+  return !!state.challenge?.active;
+}
+
+// Đợt đang báo động / đang đánh: đợt Fog Raid thường hoặc đợt của Thách Thức Sương Đêm
+export function currentWave(state) {
+  return inChallenge(state) ? state.challenge.wave : state.raid.wave;
+}
+
+// Giây báo động của pha ALARM hiện tại (để UI vẽ thanh đếm ngược)
+export function alarmDuration(state) {
+  if (!inChallenge(state)) return RAID.alarmSeconds;
+  return state.challenge.wave <= 1 ? CHALLENGE.firstAlarmSeconds : CHALLENGE.breakSeconds;
+}
+
 function startAlarm(state) {
   const r = state.raid;
+  const wave = currentWave(state);
+  const gateCount = inChallenge(state) ? CHALLENGE.gatesByWave(wave) : RAID.gatesByWave(wave);
   r.phase = 'ALARM';
-  r.timer = RAID.alarmSeconds;
-  r.gates = shuffled(GATES.map((g) => g.index)).slice(0, RAID.gatesByWave(r.wave));
-  state.events.push({ type: 'raidAlarm', wave: r.wave, gates: raidGateNames(state), seconds: RAID.alarmSeconds });
+  r.timer = alarmDuration(state);
+  r.gates = shuffled(GATES.map((g) => g.index)).slice(0, gateCount);
+  state.events.push({ type: 'raidAlarm', wave, gates: raidGateNames(state), seconds: r.timer, challenge: inChallenge(state) });
+}
+
+// Hệ số máu / sát thương thêm của quái Thách Thức Sương Đêm theo đợt (nhân trên chỉ số Vùng CHALLENGE.level)
+export function challengeScale(wave) {
+  return { hp: 1 + CHALLENGE.hpPerWave * (wave - 1), dmg: 1 + CHALLENGE.dmgPerWave * (wave - 1) };
+}
+
+// Lý do không bắt đầu được Thách Thức Sương Đêm (null = được)
+export function challengeBlockReason(state) {
+  if (!challengeUnlocked(state)) return 'locked';
+  if (inChallenge(state)) return 'active';
+  if (state.raid.phase !== 'CALM') return 'raid';
+  return null;
+}
+
+// Lý do không bỏ cuộc được (chỉ bỏ được lúc nghỉ giữa đợt, khi không còn quái trên sân)
+export function quitBlockReason(state) {
+  if (!inChallenge(state)) return 'inactive';
+  if (state.raid.phase !== 'ALARM') return 'fighting';
+  return null;
+}
+
+export function startChallenge(state) {
+  const reason = challengeBlockReason(state);
+  if (reason) {
+    state.events.push({ type: 'challengeFailed', reason });
+    return false;
+  }
+  state.challenge ??= createChallengeState();
+  Object.assign(state.challenge, { active: true, wave: 1, savedPressure: state.raid.pressure });
+  state.events.push({ type: 'challengeStarted', best: state.challenge.best });
+  startAlarm(state);
+  return true;
+}
+
+function endChallenge(state, reason) {
+  const c = state.challenge;
+  const r = state.raid;
+  const cleared = c.wave - 1; // đợt đang dở (hoặc đang nghỉ chờ) không tính
+  const newRecord = cleared > c.best;
+  c.best = Math.max(c.best, cleared);
+  const altar = getAltar(state);
+  state.events.push({ type: 'challengeEnded', reason, cleared, best: c.best, newRecord, x: altar.x, z: altar.z });
+  Object.assign(r, { phase: 'CALM', pressure: c.savedPressure, timer: 0, gates: [], queue: [], counts: {}, spawnTimer: 0 });
+  Object.assign(c, { active: false, wave: 0, savedPressure: 0 });
+  state.raidActive = false;
+}
+
+export function quitChallenge(state) {
+  const reason = quitBlockReason(state);
+  if (reason) {
+    state.events.push({ type: 'challengeFailed', reason });
+    return false;
+  }
+  endChallenge(state, 'quit');
+  return true;
+}
+
+// Lệnh của người chơi (ui.js đẩy vào state.commands); economy.js chuyển tới đây
+export function handleRaidCommand(state, cmd) {
+  if (cmd.type === 'START_CHALLENGE') startChallenge(state);
+  else if (cmd.type === 'QUIT_CHALLENGE') quitChallenge(state);
 }
 
 // Hàng chờ xuất quái: chia đều các cửa theo vòng (cửa đầu tiên nhận phần dư → đông quái nhất); Bọ Chúa ra sau cùng.
@@ -55,7 +137,8 @@ function startRaid(state) {
   r.queue = [];
   r.counts = {};
   const types = [];
-  for (const [type, n] of Object.entries(RAID.waveMonsters(r.wave, raidLevel(state)))) for (let i = 0; i < n; i++) types.push(type);
+  const monsters = inChallenge(state) ? CHALLENGE.waveMonsters(state.challenge.wave) : RAID.waveMonsters(r.wave, raidLevel(state));
+  for (const [type, n] of Object.entries(monsters)) for (let i = 0; i < n; i++) types.push(type);
   types.forEach((type, i) => {
     const gate = r.gates[i % r.gates.length];
     r.queue.push({ type, gate });
@@ -67,14 +150,24 @@ function startRaid(state) {
     state.events.push({ type: 'channelCancelled', kind: 'tower', id: state.channel.targetId, reason: 'raid' });
     state.channel = null;
   }
-  state.events.push({ type: 'raidStart', wave: r.wave, total: r.queue.length, gates: raidGateNames(state) });
+  state.events.push({
+    type: 'raidStart', wave: currentWave(state), total: r.queue.length, gates: raidGateNames(state), challenge: inChallenge(state),
+  });
 }
 
 function spawnMonster(state, type, gateIndex) {
   const p = gatePoint(GATES[gateIndex], RAID.spawnRadius, (Math.random() * 2 - 1) * RAID.spawnLateral);
+  const challenge = inChallenge(state);
   const e = addEntity(state, {
-    id: newId(state, type), type, x: p.x, z: p.z, level: raidLevel(state), wander: 0, respawn: false,
+    id: newId(state, type), type, x: p.x, z: p.z, level: challenge ? CHALLENGE.level : raidLevel(state), wander: 0, respawn: false,
   });
+  if (challenge) {
+    // Quái mạnh dần mãi theo đợt (lưu thẳng vào maxHp / dmgMul của thực thể → lưu / tải giữa đợt vẫn đúng)
+    const k = challengeScale(state.challenge.wave);
+    e.maxHp = Math.round(e.maxHp * k.hp);
+    e.hp = e.maxHp;
+    e.dmgMul = (e.dmgMul ?? 1) * k.dmg;
+  }
   e.raid = true; // quái Fog Raid: combat.js điều khiển riêng, không ngủ đông
   e.gate = gateIndex;
 }
@@ -113,7 +206,41 @@ function endRaid(state) {
   state.raidActive = false;
 }
 
+// Thắng 1 đợt Thách Thức Sương Đêm: thưởng vào thẳng kho / túi, nghỉ rồi sang đợt kế (không có Rương Sương Mù)
+function winChallengeWave(state) {
+  const c = state.challenge;
+  const r = state.raid;
+  const resources = { amber: CHALLENGE.amberPerWave(c.wave) };
+  const items = c.wave % CHALLENGE.milestoneEvery === 0 ? { ...CHALLENGE.milestoneItems } : {};
+  for (const [k, n] of Object.entries(resources)) state.storage[k] = (state.storage[k] ?? 0) + n;
+  for (const [k, n] of Object.entries(items)) if (ITEMS[k]) state.items[k] = (state.items[k] ?? 0) + n;
+  const newRecord = c.wave > c.best;
+  c.best = Math.max(c.best, c.wave);
+  const altar = getAltar(state);
+  state.events.push({ type: 'challengeWaveWon', wave: c.wave, resources, items, best: c.best, newRecord, x: altar.x, z: altar.z });
+  Object.assign(r, { queue: [], counts: {}, spawnTimer: 0 });
+  state.raidActive = false;
+  c.wave += 1;
+  startAlarm(state);
+}
+
+// Đài về 0 HP trong Thách Thức Sương Đêm: quái rút như Soft-Fail, Đài hồi CHALLENGE.lostAltarHp, không mất kho / trụ
+function loseChallenge(state) {
+  const r = state.raid;
+  const altar = getAltar(state);
+  altar.hp = Math.round(maxHpOf(altar) * CHALLENGE.lostAltarHp);
+  for (const e of state.entities) {
+    if (!e.raid || e.status !== 'ALIVE') continue;
+    e.raidRetreat = true;
+    e.targetId = null;
+    e.tauntTimer = 0;
+  }
+  r.retreatTimer = RAID.retreatSeconds;
+  endChallenge(state, 'lost');
+}
+
 function win(state) {
+  if (inChallenge(state)) return winChallengeWave(state);
   const r = state.raid;
   const altar = getAltar(state);
   const chests = state.entities.filter((e) => e.type === 'fogChest').length;
@@ -128,6 +255,7 @@ function win(state) {
 
 // Đài về 0 HP: raid kết thúc, quái rút; Đài hồi 50%; mất 20% kho; tắt Trụ Ánh Sáng đang sáng gần cửa đông quái nhất.
 function softFail(state) {
+  if (inChallenge(state)) return loseChallenge(state);
   const r = state.raid;
   const altar = getAltar(state);
   altar.hp = Math.round(maxHpOf(altar) * RAID.softFailAltarHp);
@@ -160,10 +288,12 @@ function softFail(state) {
 
 export function updateRaid(state, dt) {
   state.raid ??= createRaidState();
+  state.challenge ??= createChallengeState();
   const r = state.raid;
   const altar = getAltar(state);
   // Đổi buổi (vào đêm / bình minh) → báo UI. state.time đã cộng dt ở đầu bước (main.js).
-  const dayEvent = dayNightEvent(state.time - dt, state.time);
+  // Trong Thách Thức Sương Đêm trời luôn là đêm (clockTime) → không báo đổi buổi.
+  const dayEvent = inChallenge(state) ? null : dayNightEvent(state.time - dt, state.time);
   if (dayEvent) state.events.push(dayEvent);
   sweepRaidMonsters(state, dt);
   // MaxHP Hàng Rào theo cấp quái raid (đổi khi thắp / tắt trụ; trong raid không đổi vì không thắp được trụ)

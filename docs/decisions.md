@@ -8,4 +8,8 @@ Claude **không tự quyết** các điểm dưới đây; hỏi người dùng 
   - Luật nhỏ Claude tự đặt: hiệu ứng đêm tăng dần theo độ tối (hoàng hôn / bình minh được nửa vời), áp cho cả quái raid lẫn quái trại và Boss; ngày đếm tăng lúc bình minh.
   - Chưa thử cân bằng: đêm có thể trùng đúng lúc raid → raid khó hơn đáng kể. Cần chơi thử xem có nên giảm `+20%` hay chỉ áp cho quái raid.
 
+- [ ] **Thách Thức Sương Đêm** (`CHALLENGE` trong `config.js`) — chốt luật & số thật? Claude làm theo đề xuất "tự bật ở Đài, thua không mất gì" (người dùng chưa chốt khi làm). Số tạm: báo động đợt 1 `30 s`, nghỉ `20 s`; quái Vùng 3, `6 + 2×(đợt−1)` bọ (≤ `16`) + `1 + ⌊(đợt−1)/2⌋` Bọ Chúa (≤ `4`); `+10%` máu, `+5%` sát thương mỗi đợt; thưởng `2 + ⌊đợt/3⌋` Hổ Phách mỗi đợt, cứ `5` đợt `1` Mảnh + `1` Tinh Thạch Hồi Sinh.
+  - Mô phỏng (Trưởng làng đứng yên ở Đài, không rào, mọi trụ sáng): 10 lính 5★ bậc 4 + 4 chòi bậc 4 qua `6–7` đợt; có hồi sinh giữa đợt (4 Tinh Thạch) qua `7–9` đợt. 8 lính 4★ bậc 3 + 4 chòi bậc 3 qua `4` đợt. Người chơi điều khiển + rào sẽ đi xa hơn.
+  - Cần chơi thử: thưởng có quá dễ "cày" Mảnh / Tinh Thạch không; có nên có Boss mỗi vài đợt.
+
 Các số TẠM cũ khác đã chốt ngày 2026-12-08, xem `docs/gameplay.md` › «Chỉ số & luật đã chốt (2026-12-08)»; số đo thử cũ còn trong lịch sử git của file này.

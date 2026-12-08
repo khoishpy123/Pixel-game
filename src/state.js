@@ -413,6 +413,7 @@ export function createNewGame() {
     priorityTargetId: null, // mục tiêu ưu tiên (chuột phải)
     raidActive: false, // Fog Raid đang diễn ra (pha RAID) → khóa hồi sinh, thắp trụ, hồi máu ngoài giao tranh
     raid: createRaidState(),
+    challenge: createChallengeState(),
     camera: {
       yaw: CAMERA.startYaw,
       distance: CAMERA.distance,
@@ -429,6 +430,17 @@ export function createNewGame() {
 // gates: chỉ số cửa (terrain.GATES) quái tràn vào; queue: quái chờ xuất { type, gate }; counts: số quái mỗi cửa.
 export function createRaidState() {
   return { pressure: 0, phase: 'CALM', timer: 0, wave: 1, gates: [], queue: [], counts: {}, spawnTimer: 0, retreatTimer: 0 };
+}
+
+// Thách Thức Sương Đêm (raid.js): active = đang chơi; wave = đợt hiện tại; best = kỷ lục số đợt đã thắng;
+// savedPressure = Áp Lực Sương trước khi bắt đầu (trả lại khi kết thúc, Fog Raid thường không mất tiến độ).
+export function createChallengeState() {
+  return { active: false, wave: 0, best: 0, savedPressure: 0 };
+}
+
+// Mở khóa khi đã hạ một Boss có cờ `unlocks` (Cổ Thụ Hắc Ám — hạ 1 lần là xong, nằm DEAD mãi trong state)
+export function challengeUnlocked(state) {
+  return state.entities.some((e) => ENTITIES[e.type]?.unlocks && e.status === 'DEAD');
 }
 
 export function findEntity(state, id) {

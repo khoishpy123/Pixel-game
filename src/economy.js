@@ -10,6 +10,7 @@ import {
   populationOf, capacityOf, isNodeWorkable, maxHpOf, newId, rollLoot, isSoldier, squadCap, squadCount, fillSquad, fenceMaxHp,
 } from './state.js';
 import { stepToward, isRingCellAt, GATES, gatePoint } from './terrain.js';
+import { handleRaidCommand } from './raid.js';
 
 function dist(a, b) {
   return Math.hypot(a.x - b.x, a.z - b.z);
@@ -712,6 +713,10 @@ function setSquad(state, unit, inSquad) {
 // ---------- Lệnh ----------
 
 export function handleEconomyCommand(state, cmd) {
+  if (cmd.type === 'START_CHALLENGE' || cmd.type === 'QUIT_CHALLENGE') {
+    handleRaidCommand(state, cmd); // Thách Thức Sương Đêm: logic ở raid.js
+    return;
+  }
   if (cmd.type === 'BUILD_MODE') {
     if (!BUILD.buildings[cmd.building]?.inMenu) return;
     state.buildMode = { type: cmd.building, x: null, z: null, reason: null };

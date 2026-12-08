@@ -49,7 +49,7 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - **Tia quét hình quạt:** cú đầu sau `6 s` giao chiến, sau đó mỗi `10 s`. Chỉ bắt đầu gồng khi mục tiêu ở trong tầm quạt `9 m`; **hướng quạt khóa ngay lúc bắt đầu gồng** (về phía mục tiêu). Gồng `1.5 s`: **quạt tím** rộng `70°`, dài `9 m` hiện trên đất, Boss đứng yên. Hết giờ thì mọi đồng minh trong quạt nhận `30` sát thương (qua Giáp và khiên Tù Và), không đẩy lùi. Né bằng cách ra khỏi quạt hoặc dùng Tù Và. **Bị choáng thì hủy tia đang gồng**, hồi chiêu đếm lại.
   - **Gọi bọ theo mốc máu:** máu tụt qua `75%`, `50%`, `25%` thì gọi `3` bọ (chỉ số trại Vùng 3) quanh Boss trong `2.5 m`, nhắm luôn mục tiêu của Boss. Mỗi mốc gọi đúng 1 lần; một đòn tụt qua nhiều mốc thì gọi đủ các lượt (vd. 2 mốc → `6` bọ).
   - **Bọ triệu hồi không rơi đồ và không hồi lại.** Boss chết hoặc về hang thì mọi bọ của nó biến mất; về hang thì các mốc máu đếm lại từ đầu.
-  - **Hạ 1 lần là xong**, không hồi lại. Rơi `3` Mảnh Bản Vẽ + `1` **Lõi Cổ Thụ** + `2` Tinh Thạch Hồi Sinh (vào túi vật phẩm) + `10–15` Hổ Phách (vào đồ mang theo). Hạ Boss mở khóa chế độ *Thách Thức Sương Đêm* (chưa làm, thông báo ghi "sắp có").
+  - **Hạ 1 lần là xong**, không hồi lại. Rơi `3` Mảnh Bản Vẽ + `1` **Lõi Cổ Thụ** + `2` Tinh Thạch Hồi Sinh (vào túi vật phẩm) + `10–15` Hổ Phách (vào đồ mang theo). Hạ Boss mở khóa chế độ *Thách Thức Sương Đêm* (xem mục dưới).
 - **Khảm Lõi Cổ Thụ:** hàng **"Khảm Lõi Cổ Thụ"** trên bảng Lò Rèn (hiện khi đang có Lõi hoặc đã khảm), cần làng có Lò Rèn + Áo Choàng Chỉ Huy **bậc 4**, tốn `1` Lõi, không tốn gì thêm. Khảm 1 lần là vĩnh viễn (`state.cloakCore`): đội hình tối đa `10` lính, lính tuần tra tuyển sớm nhất tự vào chỗ mới.
 
 ## Fog Raid & Soft-Fail
@@ -79,6 +79,19 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
     - **Chi phí cố định `20 Gỗ Sồi + 15 Đá Rêu`** — không bao giờ dùng Đồng Đỏ / Lam Thạch / Hổ Phách. Gỗ Sồi và Đá Rêu luôn tái sinh định kỳ ở Vùng 0, nên người chơi không thể bị kẹt tiến trình.
     - Tài nguyên chỉ bị trừ khi thanh kênh **hoàn tất 100%**; bị ngắt giữa chừng thì không mất gì.
     - Thanh kênh **reset về 0** khi Trưởng làng di chuyển hoặc **mất HP thật**. Nếu khiên của Tù Và hấp thụ hết sát thương (HP không giảm) thì vẫn kênh tiếp.
+
+## Thách Thức Sương Đêm (chế độ vô tận)
+
+*Số TẠM, ở `CHALLENGE` trong `config.js`; điểm cần chốt ở `docs/decisions.md`.*
+
+- **Mở khóa** khi đã hạ Boss Cổ Thụ Hắc Ám (Boss có cờ `unlocks`). Bấm vào **Đài Tinh Thạch Gốc** → nút **Bắt đầu** trên thẻ Đài. Chỉ bắt đầu được khi Fog Raid thường không báo động / không diễn ra.
+- **Trời đêm suốt thử thách:** ánh sáng và hiệu ứng ban đêm (quái `+20%` sát thương) luôn ở mức nửa đêm; đồng hồ ngày thật vẫn chạy, không báo đổi buổi. Kết thúc thì trở lại đúng giờ thật.
+- **Đợt nối đợt:** báo động `30 s` trước đợt 1, sau mỗi đợt thắng nghỉ `20 s` rồi đợt kế tràn vào (Mũi Tên Đỏ, đếm ngược như raid thường). Số cửa: đợt 1 `2`, đợt 2–3 `3`, đợt 4+ cả `4` cửa.
+  - Quái luôn dùng chỉ số trại **Vùng 3**. Mỗi đợt `6 + 2×(đợt−1)` bọ (tối đa `16`) + `1 + ⌊(đợt−1)/2⌋` Bọ Chúa (tối đa `4`). Thêm máu `+10%` và sát thương `+5%` mỗi đợt sau đợt 1, **không có trần** → mạnh dần mãi.
+  - Mọi luật Fog Raid khác giữ nguyên: Hàng Rào, Chòi Canh, dân trú ẩn, khóa hồi sinh và không dựng rào **trong lúc đánh**. Giờ nghỉ tính như ngoài raid: hồi sinh, dựng rào, hồi máu ngoài giao tranh, Đài / rào tự hồi.
+  - Áp Lực Sương của Fog Raid thường **đứng yên** suốt thử thách và trả về đúng mức cũ khi kết thúc; số đợt raid thường không đổi.
+- **Thưởng mỗi đợt thắng** (vào thẳng kho / túi, không có Rương Sương Mù): `2 + ⌊đợt/3⌋` Hổ Phách; cứ `5` đợt thêm `1` Mảnh Bản Vẽ + `1` Tinh Thạch Hồi Sinh. Đồ quái rơi vẫn vào thẳng kho như raid thường.
+- **Kết thúc:** Đài về `0 HP` → quái rút lui (như Soft-Fail), Đài hồi `50%`, **không mất kho, không tắt trụ**. Hoặc bấm **Rút lui** trên thẻ Đài, chỉ được lúc nghỉ giữa 2 đợt. Số đợt đã thắng so với **kỷ lục** (lưu trong save, hiện trên thẻ Đài và thông báo).
 
 ## Trụ Ánh Sáng, khai thác & hồi máu
 

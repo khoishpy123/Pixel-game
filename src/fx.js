@@ -387,11 +387,11 @@ export function handleFxEvents(state) {
     } else if (ev.type === 'raidAlarm' || ev.type === 'raidStart') {
       requestShake(FX.hornShake);
       playSound(ev.type === 'raidAlarm' ? 'alarm' : 'horn');
-    } else if (ev.type === 'raidWon') {
+    } else if (ev.type === 'raidWon' || ev.type === 'challengeWaveWon') {
       for (let i = 0; i < 3; i++) sparkle(ev.x, ev.z, FX.sparkleBurst);
       burst(ev.x, ev.z, ['#4c1d95', '#f0abfc', '#e2e8f0'], 16, 0.6);
       playSound('revive');
-    } else if (ev.type === 'raidLost') {
+    } else if (ev.type === 'raidLost' || (ev.type === 'challengeEnded' && ev.reason === 'lost')) {
       burst(ev.x, ev.z, ['#6b4fa0', '#2e1f4d', '#f87171'], 20, 1.5);
       requestShake(FX.faintShake);
       playSound('faint');

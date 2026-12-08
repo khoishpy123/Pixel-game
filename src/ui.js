@@ -1,18 +1,20 @@
 // DOM HUD. Chỉ đọc state và đẩy lệnh của người chơi vào state.commands; không chứa logic gameplay.
 import {
   ENTITIES, RESOURCES, ITEMS, WEAPON_TIERS, UI, HORN, NODES, TOWER, BUILD, HAUL, CAGE, CHEST, FORGE, WEAPON_CLASSES,
-  BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING,
+  BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE,
 } from './config.js';
 import {
   findEntity, maxHpOf, sectorName, sectorOf, nodeMaxStock, populationOf, capacityOf, isNodeWorkable, campCleared,
-  weaponTierInfo, isSoldier, squadCap, squadCount, armorOf, critChanceOf,
+  weaponTierInfo, isSoldier, squadCap, squadCount, armorOf, critChanceOf, challengeUnlocked,
 } from './state.js';
 import {
   towerCost, towerBlockReason, workersAt, assignBlockReason, cageBlockReason, chestBlockReason, buildingCount,
   nextWeaponCost, forgeWeaponBlockReason, craftBlockReason, nextCloakCost, forgeCloakBlockReason,
   recruitBlockReason, nextStarCost, starBlockReason, nextCoreCost, coreUpgradeBlockReason, coreTierOf, socketCoreBlockReason,
 } from './economy.js';
-import { pressureRate, raidGateNames, raidMonstersLeft } from './raid.js';
+import {
+  pressureRate, raidGateNames, raidMonstersLeft, inChallenge, currentWave, alarmDuration, challengeBlockReason, quitBlockReason,
+} from './raid.js';
 import { phaseAt, dayNumber, dayTime, nightFactor } from './daynight.js';
 
 let buildMenuEl;
@@ -102,6 +104,8 @@ export function initUI(state) {
     const button = e.target.closest('button');
     if (!button || button.disabled) return;
     if (button.dataset.revive) state.commands.push({ type: 'REVIVE', unitId: button.dataset.revive });
+    if (button.dataset.challenge === 'start') state.commands.push({ type: 'START_CHALLENGE' });
+    if (button.dataset.challenge === 'quit') state.commands.push({ type: 'QUIT_CHALLENGE' });
     if (button.dataset.tower) state.commands.push({ type: 'BUILD_TOWER', id: button.dataset.tower });
     if (button.dataset.cage) state.commands.push({ type: 'OPEN_CAGE', id: button.dataset.cage });
     if (button.dataset.chest) state.commands.push({ type: 'OPEN_CHEST', id: button.dataset.chest });
@@ -345,12 +349,23 @@ function handleEvent(state, ev) {
   else if (ev.type === 'channelCancelled' && ev.reason === 'raid') text = 'Bị ngắt: Fog Raid bắt đầu';
   else if (ev.type === 'nightfall') text = '🌙 Màn đêm buông xuống — Áp Lực Sương dâng nhanh hơn, quái hung hãn hơn';
   else if (ev.type === 'daybreak') text = `🌅 Trời sáng — Ngày ${ev.day}`;
+  else if (ev.type === 'raidAlarm' && ev.challenge) text = `🌙 Sương Đêm đợt ${ev.wave}: quái tràn vào cửa ${ev.gates.join(', ')} sau ${ev.seconds} giây`;
   else if (ev.type === 'raidAlarm') text = `Sương dâng! Quái tràn vào cửa ${ev.gates.join(', ')} sau ${ev.seconds} giây`;
+  else if (ev.type === 'challengeStarted') text = `🌙 ${CHALLENGE.name} bắt đầu — màn đêm không tan, giữ Đài càng lâu càng tốt (kỷ lục ${ev.best} đợt)`;
+  else if (ev.type === 'challengeWaveWon') {
+    text = `Đã giữ Đài qua đợt ${ev.wave}! +${formatItems(ev.resources)}`;
+    const items = Object.entries(ev.items).map(([k, n]) => `${n} ${ITEMS[k].name}`).join(', ');
+    if (items) text += ` · mốc ${ev.wave} đợt: +${items}`;
+    if (ev.newRecord) text += ' · KỶ LỤC MỚI';
+  } else if (ev.type === 'challengeEnded') {
+    text = ev.reason === 'lost' ? `Đài thất thủ — ${CHALLENGE.name} kết thúc sau ${ev.cleared} đợt` : `Đã rút khỏi ${CHALLENGE.name} sau ${ev.cleared} đợt`;
+    text += ev.newRecord ? ' · KỶ LỤC MỚI!' : ` · kỷ lục ${ev.best} đợt`;
+  } else if (ev.type === 'challengeFailed') text = CHALLENGE_REASONS[ev.reason];
   else if (ev.type === 'fenceBroken') text = `Hàng Rào cửa ${ev.gate} đã vỡ — quái tràn vào!`;
   else if (ev.type === 'bossKilled') {
     text = `Đã hạ ${ev.name}!`;
     if (ev.respawnSeconds) text += ` Hồi lại sau ${Math.round(ev.respawnSeconds / 60)} phút`;
-    if (ev.unlocks) text += ` Mở khóa ${ev.unlocks} (sắp có)`;
+    if (ev.unlocks) text += ` Mở khóa ${ev.unlocks} — bấm vào Đài để bắt đầu`;
   } else if (ev.type === 'bossSummon') text = `${nameOf(state, ev.id)} gọi ${ev.count} bọ tới trợ chiến!`;
   else if (ev.type === 'coreSocketed') text = `Đã khảm ${ITEMS.ancientCore.name} — đội hình tối đa ${ev.cap} lính`;
   else if (ev.type === 'respawn' && ev.boss) text = `${nameOf(state, ev.id)} đã hồi lại trong hang`;
@@ -360,6 +375,7 @@ function handleEvent(state, ev) {
     text = `Quái đang đập Hàng Rào cửa ${GATE_NAMES[findEntity(state, ev.targetId).gate]}!`;
   } else if (ev.type === 'coreUpgraded') text = `Chòi Canh lên lõi ${ev.name}${coreEffectText(ev.tier) ? ` — ${coreEffectText(ev.tier)}` : ''}`;
   else if (ev.type === 'coreFailed') text = FORGE_REASONS[ev.reason]();
+  else if (ev.type === 'raidStart' && ev.challenge) text = `🌙 Sương Đêm đợt ${ev.wave}: ${ev.total} quái tràn vào cửa ${ev.gates.join(', ')} — giữ Đài!`;
   else if (ev.type === 'raidStart') text = `Fog Raid đợt ${ev.wave}: ${ev.total} quái tràn vào cửa ${ev.gates.join(', ')} — bảo vệ Đài!`;
   else if (ev.type === 'raidWon') text = `Đã đẩy lùi Fog Raid đợt ${ev.wave}! Rương Sương Mù xuất hiện cạnh Đài`;
   else if (ev.type === 'raidLost') {
@@ -493,7 +509,9 @@ function updateResources(state) {
   const army = soldiers.length > 0 ? `Lính: đội ${squadCount(state)}/${squadCap(state)} · tuần tra ${patrol}` : '';
   const phase = phaseAt(state.time);
   const night = nightFactor(state.time) > 0.5 ? ' · sương dâng nhanh, quái mạnh hơn' : '';
-  const clock = `${phase.icon} Ngày ${dayNumber(state.time)} · ${phase.name}${night}`;
+  const clock = inChallenge(state)
+    ? `🌙 ${CHALLENGE.name} · đợt ${state.challenge.wave} · kỷ lục ${state.challenge.best}`
+    : `${phase.icon} Ngày ${dayNumber(state.time)} · ${phase.name}${night}`;
   const key = `${clock}|${carried}|${stored}|${items}|${pop}|${idle}|${hauling}|${waiting}|${army}`;
   if (key === resourcesKey) return;
   resourcesKey = key;
@@ -514,12 +532,15 @@ function updateRaidHud(state) {
   let text;
   let fill = 0;
   let mode = r.phase.toLowerCase();
+  const challenge = inChallenge(state);
   if (r.phase === 'ALARM') {
-    text = `⚠ Sương dâng! Quái tràn vào cửa ${raidGateNames(state).join(', ')} sau ${Math.ceil(r.timer)} giây`;
-    fill = r.timer / RAID.alarmSeconds;
+    text = challenge
+      ? `🌙 Sương Đêm · đợt ${currentWave(state)} tràn vào cửa ${raidGateNames(state).join(', ')} sau ${Math.ceil(r.timer)} giây`
+      : `⚠ Sương dâng! Quái tràn vào cửa ${raidGateNames(state).join(', ')} sau ${Math.ceil(r.timer)} giây`;
+    fill = r.timer / alarmDuration(state);
   } else if (r.phase === 'RAID') {
     const altar = state.entities.find((e) => e.type === 'altar');
-    text = `Fog Raid đợt ${r.wave} · quái còn ${raidMonstersLeft(state)} · Đài ${Math.ceil(altar.hp)}/${maxHpOf(altar)}`;
+    text = `${challenge ? '🌙 Sương Đêm' : 'Fog Raid'} đợt ${currentWave(state)} · quái còn ${raidMonstersLeft(state)} · Đài ${Math.ceil(altar.hp)}/${maxHpOf(altar)}`;
     fill = altar.hp / maxHpOf(altar);
   } else if (pressureRate(state) <= 0) {
     text = 'Áp Lực Sương: chưa có (thắp Trụ Ánh Sáng đầu tiên để bắt đầu)';
@@ -580,10 +601,13 @@ function updateEntityCard(state) {
   const campKey = entity.type === 'trainingCamp' ? [recruitBlockReason(state), squadKey, state.classWeaponTier] : null;
   const soldierKey = def.kind === 'soldier' ? [entity.stars, entity.squad, starBlockReason(state, entity), squadKey] : null;
   const coreKey = entity.type === 'watchtower' ? [coreTierOf(entity), coreUpgradeBlockReason(state, entity)] : null;
+  const challengeKey = entity.type === 'altar'
+    ? [challengeBlockReason(state), quitBlockReason(state), state.challenge.best, state.challenge.wave]
+    : null;
   const actionKey = JSON.stringify([
     entity.id, dead.map((d) => d.id), crystals, state.raidActive, towerReason, cageReason, assignReason,
     def.kind === 'node' ? workersAt(state, entity.id).length : null, state.channel !== null, chestReason, forgeKey,
-    campKey, soldierKey, coreKey,
+    campKey, soldierKey, coreKey, challengeKey,
   ]);
   const key = JSON.stringify([entity.id, hp, entity.status, lines]);
   if (actionKey !== cardActionKey) {
@@ -992,6 +1016,44 @@ function renderReviveList(state, dead, crystals) {
     row.append(label, button);
     cardReviveEl.append(row);
   }
+  if (findEntity(state, state.selectedEntityId).type === 'altar') renderChallenge(state);
+}
+
+const CHALLENGE_REASONS = {
+  locked: 'Hạ Boss Cổ Thụ Hắc Ám để mở khóa Thách Thức Sương Đêm',
+  active: 'Đang trong Thách Thức Sương Đêm',
+  raid: 'Đợi Fog Raid kết thúc rồi mới bắt đầu được',
+  inactive: 'Chưa vào Thách Thức Sương Đêm',
+  fighting: 'Chỉ rút lui được lúc nghỉ giữa 2 đợt',
+};
+
+// Nút Thách Thức Sương Đêm trên thẻ Đài: bắt đầu (khi mở khóa) hoặc rút lui (lúc nghỉ giữa đợt)
+function renderChallenge(state) {
+  if (!challengeUnlocked(state)) return;
+  const c = state.challenge;
+  const title = document.createElement('div');
+  title.className = 'revive-title';
+  title.textContent = `${CHALLENGE.name} · kỷ lục ${c.best} đợt`;
+  const row = document.createElement('div');
+  row.className = 'revive-row';
+  const label = document.createElement('span');
+  const button = document.createElement('button');
+  if (inChallenge(state)) {
+    const reason = quitBlockReason(state);
+    label.textContent = `Đang ở đợt ${c.wave}`;
+    button.dataset.challenge = 'quit';
+    button.textContent = 'Rút lui';
+    button.disabled = !!reason;
+    if (reason) button.title = CHALLENGE_REASONS[reason];
+  } else {
+    const reason = challengeBlockReason(state);
+    label.textContent = reason ? CHALLENGE_REASONS[reason] : 'Đêm không tan, quái mạnh dần mãi · thua không mất gì';
+    button.dataset.challenge = 'start';
+    button.textContent = 'Bắt đầu';
+    button.disabled = !!reason;
+  }
+  row.append(label, button);
+  cardReviveEl.append(title, row);
 }
 
 // ---------- Debug ----------

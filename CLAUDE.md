@@ -39,7 +39,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
     ├── input.js        # Bàn phím/chuột → lệnh rời rạc (SELECT…) vào state.commands
     ├── sprites.js      # Bộ tạo Procedural Pixel Canvas (giai đoạn đầu) & loader PNG
     ├── terrain.js      # Vành đá quanh Vùng 0 + 4 cửa ngõ: va chạm lưới, chỉ đường đi vòng qua cửa (hàm thuần)
-    ├── raid.js         # Áp Lực Sương, báo động, xuất quái Fog Raid, thắng (Rương Sương Mù) / Soft-Fail
+    ├── raid.js         # Áp Lực Sương, báo động, xuất quái Fog Raid, thắng (Rương Sương Mù) / Soft-Fail, Thách Thức Sương Đêm
     ├── daynight.js     # Chu kỳ Ngày – Đêm: giờ trong ngày, mốc ánh sáng, hệ số ban đêm (hàm thuần từ state.time)
     ├── world.js        # Mặt đất 3D, vùng sương mù, chu kỳ ngày/đêm, đặt công trình
     ├── combat.js       # Điều khiển Trưởng làng, AI đội hình bám đuôi, AI quái, Fog Raid
@@ -137,6 +137,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
 Claude **không tự quyết** các điểm trong `docs/decisions.md` (kèm chi tiết và số đo thử); hỏi người dùng khi bắt đầu làm tính năng liên quan, chốt xong thì cập nhật luật vào `docs/gameplay.md` và xóa điểm đó khỏi **cả** `docs/decisions.md` lẫn danh sách tên ở `CLAUDE.md` mục 6. Các điểm đang mở:
 
 - Số tạm chu kỳ Ngày – Đêm (độ dài ngày, hiệu ứng gameplay ban đêm, độ phát sáng).
+- Luật & số tạm Thách Thức Sương Đêm (chế độ vô tận: thưởng, độ khó tăng theo đợt, thua không phạt).
 
 ---
 

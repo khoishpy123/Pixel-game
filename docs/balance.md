@@ -12,6 +12,10 @@ Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân b
 - **Đã chốt ở D6 (audit vòng 3): giữ nguyên chỉ số Golem.** Đo lại (Trưởng làng đứng ngoài): 4 lính 1★ thua (Golem còn khoảng `510–524` máu); 4 lính 2★ bậc 2 thua sát nút (còn `72–88` máu); 6 lính 2★ thắng trong `23 s`, mất 1 lính; từ 3★ trở lên thắng trong `12–18 s` (choáng 3★ của Vệ Binh hủy cú đập).
 - **Số đo cũ:** 4 lính 5★ vũ khí bậc 3 (Trưởng làng đứng ngoài tầm phát hiện, đặt mục tiêu ưu tiên) hạ Golem trong khoảng `13.5 s`, chỉ dính 1 cú đập; 4 lính 1★ vũ khí bậc 1 thì cả đội chết khi Golem còn khoảng `549` máu.
 
+## Thách Thức Sương Đêm
+
+- **Mô phỏng lần đầu (2026-12-08, `CHALLENGE` mặc định, Trưởng làng đứng yên ở Đài, không rào, 12 trụ sáng):** 10 lính 5★ bậc 4 + 4 chòi bậc 4 qua `7 / 6` đợt (seed 1 / 2), lính bắt đầu chết từ đợt 5–6; cùng đội có hồi sinh giữa đợt (4 Tinh Thạch) qua `9 / 7 / 8` đợt. 8 lính 4★ bậc 3 + 4 chòi bậc 3 qua `4` đợt. Mỗi đợt khoảng `45–55 s` kể cả `20 s` nghỉ.
+
 ## Áp Lực Sương & Fog Raid
 
 - **Cân bằng độ khó để cuối M4:** không ai giữ Đài thì đợt 1 hạ Đài `1000 HP` trong khoảng `70 s`, còn đợt 8 chỉ mất `6–10 s` (đo với quái cấp Vùng 3). Giữ nguyên công thức tới khi kiểm thử 10 lính + 40 quái (cuối M4), cân bằng chung với Hàng Rào + Chòi Canh.

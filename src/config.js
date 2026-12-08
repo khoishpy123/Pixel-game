@@ -1,7 +1,7 @@
 // Toàn bộ hằng số và bảng cân bằng. Không import module nào khác.
 // Các chỉ số dưới đây đã được người dùng chốt (2026-12-08); luật gameplay ở docs/gameplay.md.
 
-export const SAVE_VERSION = 5; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ)
+export const SAVE_VERSION = 6; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge)
 
 // Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
 export const DEBUG_TEST_SQUAD = false;
@@ -149,6 +149,31 @@ export const RAID = {
   chestOffset: 3.5, // m — Rương Sương Mù xuất hiện cạnh Đài
   chestStartAngle: Math.PI * 0.25, // rad — góc rương đầu tiên quanh Đài
   chestAngleStep: 1.1, // rad — nhiều rương chưa mở thì xếp vòng quanh Đài
+};
+
+// Thách Thức Sương Đêm (M4): chế độ vô tận, mở khóa khi hạ Boss có cờ `unlocks` (Cổ Thụ Hắc Ám).
+// Người chơi bấm ở Đài để bắt đầu; trời đêm suốt thử thách; đợt nối đợt, quái mạnh dần không giới hạn.
+// Dùng lại máy Fog Raid (raid.js): pha ALARM = giờ nghỉ giữa đợt, RAID = đang đánh. Thua thì chỉ kết thúc, không phạt.
+// Mọi số dưới đây là TẠM (docs/decisions.md).
+export const CHALLENGE = {
+  name: 'Thách Thức Sương Đêm',
+  firstAlarmSeconds: 30, // báo động trước đợt 1
+  breakSeconds: 20, // nghỉ giữa 2 đợt (dựng lại rào, hồi sinh lính được)
+  level: 3, // quái dùng chỉ số trại Vùng 3 (ZONE_MONSTERS[3])
+  gatesByWave: (wave) => (wave <= 1 ? 2 : wave <= 3 ? 3 : 4),
+  // Số quái theo đợt, tối đa 16 bọ + 4 Bọ Chúa (cùng trần hiệu năng 20 quái của Fog Raid)
+  waveMonsters: (wave) => ({
+    mossBeetle: Math.min(16, 6 + 2 * (wave - 1)),
+    beetleLord: Math.min(4, 1 + Math.floor((wave - 1) / 2)),
+  }),
+  // Quá trần số lượng thì quái mạnh dần mãi: nhân thêm máu / sát thương theo đợt (trên nền Vùng 3)
+  hpPerWave: 0.1, // +10% máu mỗi đợt sau đợt 1
+  dmgPerWave: 0.05, // +5% sát thương mỗi đợt sau đợt 1
+  // Thưởng mỗi đợt thắng: vào thẳng kho / túi vật phẩm
+  amberPerWave: (wave) => 2 + Math.floor(wave / 3),
+  milestoneEvery: 5, // cứ 5 đợt thêm thưởng mốc
+  milestoneItems: { blueprint: 1, reviveCrystal: 1 },
+  lostAltarHp: 0.5, // thua: Đài hồi về 50% (không mất kho, không tắt trụ)
 };
 
 // Ngủ đông trại quái (CLAUDE.md mục 4)
@@ -528,6 +553,7 @@ export const SAVE = {
   milestoneEvents: [
     'built', 'towerLit', 'chestOpened', 'cageOpened', 'forged', 'crafted', 'cloakForged', 'recruited', 'starUp', 'revive',
     'raidAlarm', 'raidWon', 'raidLost', 'fenceBroken', 'coreUpgraded', 'bossKilled', 'coreSocketed',
+    'challengeStarted', 'challengeWaveWon', 'challengeEnded',
   ],
 };
 

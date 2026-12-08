@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD, DAY_NIGHT,
 } from './config.js';
-import { dayLight } from './daynight.js';
+import { dayLight, clockTime } from './daynight.js';
 import {
   createSpriteMesh, releaseSpriteMesh, createSpriteInstances, setSpriteInstances,
   createGroundTexture, createGroundRing, createFootprintDecal, createGroundFan,
@@ -515,7 +515,7 @@ export function updateWorld(state, dt) {
 
 // Chu kỳ ngày đêm: chỉ đổi màu / intensity của đèn có sẵn (không thêm, xóa đèn)
 function updateDayNight(state) {
-  const l = dayLight(state.time);
+  const l = dayLight(clockTime(state));
   sun.color.setHex(l.sunColor);
   sun.intensity = l.sunIntensity;
   hemi.color.setHex(l.hemiSky);
