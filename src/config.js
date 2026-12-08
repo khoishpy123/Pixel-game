@@ -297,6 +297,7 @@ export const FX = {
   flashSeconds: 0.08,
   knockbackDistance: 0.25,
   knockbackSeconds: 0.15,
+  knockSquash: { x: 1.15, y: 0.85 }, // bị đẩy lùi: bẹt ra rồi nảy về trong knockbackSeconds
   // Hit-stop & rung camera
   hitStopSeconds: 0.05, // khi hạ gục quái
   killShake: { strength: 0.12, seconds: 0.15 },
@@ -329,6 +330,36 @@ export const FX = {
   lootPopSeconds: 0.35,
   lootPopHeight: 0.8,
   lootFlySpeed: 14, // m/giây
+  // Vệt chém / đâm (chỉ hiển thị): lính cận chiến có `swing` khớp một kiểu ở đây thì mỗi đòn hiện 1 vệt pixel 3 khung
+  // đè lên mục tiêu, màu theo bậc vũ khí (WEAPON_TIERS.trail). sprite: tiền tố tên khung trong sprites.js (…0, …1, …2).
+  // back: m lùi về phía người đánh theo chiều ngang màn hình (vệt vẽ hướng sang phải, lật khi đòn đi sang trái);
+  // height: m (nhân scale mục tiêu); size: cỡ vệt (1 = 24 px ↔ 1,5 m); towardCamera: m kéo về phía camera để nổi
+  // trước mục tiêu (kéo xa quá thì vệt tụt xuống trên màn hình vì camera nhìn chéo xuống).
+  // bloom: nhân màu khi Bloom bật (bậc 2+ vượt trắng → tỏa quầng).
+  slashTrail: {
+    pool: 8, seconds: 0.22, maxDistance: 24, towardCamera: 0.3, bloom: 1.6,
+    swings: {
+      slash: { sprite: 'trailArc', back: 0.5, height: 0.95, size: 1.3 },
+      thrust: { sprite: 'trailStab', back: 0.8, height: 0.8, size: 1.2 },
+    },
+  },
+  // Dấu vết chiến trường (decal mặt đất, chỉ hiển thị): chiêu `slam` / `beam` của Boss để lại vết, sống seconds giây rồi
+  // tan lốm đốm Bayer trong dissolveSeconds cuối (không mờ alpha). pool: số vết mỗi loại (hồi chiêu ngắn hơn đời vết).
+  // size: m (cạnh plane; vết quạt theo beam.length của Boss).
+  scars: {
+    seconds: 15, dissolveSeconds: 6, pool: 2,
+    crack: { sprite: 'scarCrack', size: 6.5 },
+    scorch: { sprite: 'scarScorch', angleDeg: 70 }, // angleDeg: góc quạt vẽ sẵn, khớp beam.angleDeg của Boss
+  },
+  // Mảnh vụn khi Hàng Rào vỡ: count mảnh nảy ra, lăn lóc rồi nằm lại, hết seconds thì nhấp nháy tắt
+  debris: { pool: 16, count: [6, 8], seconds: 1.2, speed: [1.6, 3.2], up: [2.6, 3.8], gravity: 14, bounce: 0.35, friction: 0.55 },
+  // Bong bóng biểu cảm 16×16 trên đầu (chỉ hiển thị, đọc state + sự kiện): mỗi loại 1 InstancedMesh, tối đa pool thể hiện.
+  // alert: báo động raid (dân + lính) và lúc dân bắt đầu chạy trốn; heart: thắng raid / đợt Thách Thức; sleep: dân nhàn
+  // rỗi đứng nghỉ khi đêm (nightFactor ≥ sleepNight). height: m trên chân (nhân scale thực thể); popSeconds: nảy lúc hiện.
+  emotes: {
+    pool: 24, seconds: 2, height: 2.4, scale: 0.9, popSeconds: 0.18, bob: 0.06, sleepNight: 0.6, sleepRise: 0.25,
+    sprites: { alert: 'emoteAlert', heart: 'emoteHeart', sleep: 'emoteSleep' },
+  },
 };
 
 // Hiệu ứng pixelfx (thư viện ngoài, MIT — src/vendor/pixelfx): mỗi hiệu ứng vẽ vào khung pixel riêng rồi đẩy lên
@@ -649,10 +680,11 @@ export const WATCHTOWER = {
 
 // Bậc vũ khí đánh số 1–4 (state.classWeaponTier[loại] lưu số bậc; mảng dưới tra bằng [bậc - 1]).
 export const WEAPON_TIERS = [
-  { level: 1, name: 'Gỗ Sồi', emissive: null, damageMul: 1 },
-  { level: 2, name: 'Đồng Đỏ', emissive: 0xea580c, damageMul: 1.25 },
-  { level: 3, name: 'Lam Thạch', emissive: 0x38bdf8, damageMul: 1.55 },
-  { level: 4, name: 'Hổ Phách', emissive: 0xfbbf24, damageMul: 1.9 },
+  // trail: màu vệt chém / đâm của lính cận chiến theo bậc (fx.js, chỉ hiển thị)
+  { level: 1, name: 'Gỗ Sồi', emissive: null, damageMul: 1, trail: 0xf5ecd6 },
+  { level: 2, name: 'Đồng Đỏ', emissive: 0xea580c, damageMul: 1.25, trail: 0xfb923c },
+  { level: 3, name: 'Lam Thạch', emissive: 0x38bdf8, damageMul: 1.55, trail: 0x5eead4 },
+  { level: 4, name: 'Hổ Phách', emissive: 0xfbbf24, damageMul: 1.9, trail: 0xfde047 },
 ];
 // Bậc vũ khí đồng bộ theo binh chủng: rèn bậc mới → mọi lính hiện có và lính tuyển mới của loại đó nhận ngay.
 export const WEAPON_CLASSES = ['chief', 'guard', 'swordsman', 'archer', 'mage'];
@@ -1000,6 +1032,8 @@ export const ENTITIES = {
   mushroomGarden: {
     kind: 'node', name: 'Vườn Nấm', role: 'Nguồn Lương thực', faction: 'ally', resource: 'food',
     sprite: 'mushroomGarden', ringSize: 1.8, maxStock: 15, regenSeconds: 15, noShadow: true,
+    // Hình theo lượng còn lại (chỉ hiển thị): stock / maxStock ≥ from → sprite (mốc cao nhất khớp)
+    stockSprites: [{ from: 0, sprite: 'mushroomSprout' }, { from: 0.34, sprite: 'mushroomGrowing' }, { from: 0.8, sprite: 'mushroomGarden' }],
   },
   // Mỏ quặng trong vùng sương (requiresLight: chỉ khai thác khi khu đã thắp trụ).
   copperMine: {
@@ -1027,7 +1061,9 @@ export const ENTITIES = {
   forge: {
     kind: 'building', name: 'Lò Rèn Tinh Thạch', role: 'Rèn trang bị & vật phẩm', faction: 'ally',
     sprite: 'forge', ringSize: 3.6,
-    light: { color: 0xfb923c, radius: 5, intensity: 1.2, flicker: 0.3 }, glows: [{ glow: 'forgeFire', x: 32, y: 56, day: 1 }],
+    light: { color: 0xfb923c, radius: 5, intensity: 1.2, flicker: 0.3 },
+    // pulse: lớp phát sáng chỉ hiện chớp nhoáng — mỗi period giây, ở các mốc hits (giây), sáng on giây (búa gõ đe)
+    glows: [{ glow: 'forgeFire', x: 32, y: 56, day: 1 }, { glow: 'anvilSpark', x: 32, y: 56, day: 1.4, pulse: { period: 1.7, hits: [0, 0.32], on: 0.1 } }],
     smoke: { x: 47, y: 1, always: true }, embers: { x: 32, y: 44 }, // lò luôn đỏ lửa: khói cả ngày + tàn lửa
   },
   trainingCamp: {
@@ -1255,6 +1291,9 @@ export const ENV_MOTION = {
     count: 900, radius: 72, flowerShare: 0.18, cellMeters: 2,
     clearRocks: 1.2, clearNodes: 1.2, clearSpots: 1.5, clearPath: 0.3, // clearPath: m tính từ mép đường mòn (PATHS)
     pressRadius: 0.45, pressRange: 14, maxPressers: 24, recoverSeconds: 1.8, squash: 0.55,
+    // Sóng rạp cỏ (Tù Và, chiêu `slam` của Boss): bụi trong bán kính sóng rạp xuống lần lượt từ tâm ra, tốc độ waveSpeed
+    // m/giây (Tù Và theo FX.shockwaveRadius / FX.shockwaveSeconds để khớp vòng sóng); slamRadiusMul × slam.radius.
+    waveSpeed: 12, slamRadiusMul: 1.5,
     tints: [0xffffff, 0xb4d4a0, 0xd8c49a, 0xc4b0e0],
   },
   // Cờ bay (motion.wave px): sóng chạy dọc cờ với tốc độ waveSpeed, mỗi cột lệch pha waveRipple; tinh thể lơ lửng

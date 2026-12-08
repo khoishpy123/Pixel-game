@@ -1374,6 +1374,7 @@ export function syncUnitMeshes(state, gameDt = 0, realDt = 0) {
     let ox = 0;
     let oz = 0;
     let stretch = 0;
+    let squash = 0;
     if (ud.lunge) {
       ud.lunge.t += gameDt;
       const s = Math.sin(Math.PI * Math.min(1, ud.lunge.t / FX.lungeSeconds));
@@ -1387,6 +1388,7 @@ export function syncUnitMeshes(state, gameDt = 0, realDt = 0) {
       const k = 1 - Math.min(1, ud.knock.t / FX.knockbackSeconds);
       ox += ud.knock.dx * k;
       oz += ud.knock.dz * k;
+      squash = k;
       if (ud.knock.t >= FX.knockbackSeconds) ud.knock = null;
     }
     const flashing = (ud.flash ?? 0) > 0;
@@ -1398,8 +1400,9 @@ export function syncUnitMeshes(state, gameDt = 0, realDt = 0) {
     // Nhún / nghiêng khi đi chồng lên khung đi; ngất thì khung nằm thay cho xoay nghiêng cả sprite
     mesh.position.set(e.x + ox, e.moving ? Math.abs(Math.sin(phase)) * SPRITE.bobHeight : 0, e.z + oz);
     mesh.rotation.z = e.moving && e.status !== 'FAINTED' ? Math.sin(phase) * SPRITE.tiltAngle : 0;
-    const sx = 1 + (FX.stretch.x - 1) * stretch;
-    const sy = 1 + (FX.stretch.y - 1) * stretch;
+    // ra đòn: kéo giãn (FX.stretch); bị đẩy lùi: bẹt ra (FX.knockSquash) rồi nảy về
+    const sx = (1 + (FX.stretch.x - 1) * stretch) * (1 + (FX.knockSquash.x - 1) * squash);
+    const sy = (1 + (FX.stretch.y - 1) * stretch) * (1 + (FX.knockSquash.y - 1) * squash);
     mesh.scale.set(e.facing * base * sx, base * sy, base);
   }
 }

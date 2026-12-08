@@ -335,6 +335,45 @@ function updateGrass(state, yaw) {
     for (const { mesh, items } of grassMeshes) setSpriteInstances(mesh, items, yaw);
   }
   pressGrass(state);
+  waveGrass(state);
+}
+
+// Sóng rạp cỏ (sau 1.2): Tù Và và chiêu `slam` của Boss làm bụi trong bán kính rạp lần lượt từ tâm ra — ghi thời điểm
+// bị giẫm ở tương lai (lúc sóng tới), shader coi chưa tới giờ là chưa rạp. Đọc sự kiện của frame, không đổi gameplay.
+function waveGrass(state) {
+  const G = ENV_MOTION.grass;
+  for (const ev of state.events) {
+    let radius = 0;
+    let speed = G.waveSpeed;
+    if (ev.type === 'horn') {
+      radius = FX.shockwaveRadius;
+      speed = FX.shockwaveRadius / FX.shockwaveSeconds; // khớp vòng sóng xung kích của fx.js
+    } else if (ev.type === 'groundSlam') {
+      const slam = ENTITIES[findEntity(state, ev.id)?.type]?.slam;
+      if (slam) radius = slam.radius * G.slamRadiusMul;
+    }
+    if (radius > 0) pressGrassRing(ev.x, ev.z, radius, speed);
+  }
+}
+
+function pressGrassRing(x, z, radius, speed) {
+  const c = ENV_MOTION.grass.cellMeters;
+  const span = Math.ceil(radius / c);
+  const gx = Math.floor(x / c);
+  const gz = Math.floor(z / c);
+  const dirty = new Set();
+  for (let dx = -span; dx <= span; dx++) {
+    for (let dz = -span; dz <= span; dz++) {
+      for (const { g, i } of grassGrid.get((gx + dx) * 4096 + gz + dz) ?? []) {
+        const it = grassMeshes[g].items[i];
+        const d = Math.hypot(it.x - x, it.z - z);
+        if (d > radius) continue;
+        grassMeshes[g].mesh.userData.pressTime.array[i] = worldTime + d / speed;
+        dirty.add(g);
+      }
+    }
+  }
+  for (const g of dirty) grassMeshes[g].mesh.userData.pressTime.needsUpdate = true;
 }
 
 // Đơn vị đi qua làm bụi cỏ rạp xuống: ghi thời điểm bị giẫm, shader tự dựng lại sau recoverSeconds.
@@ -466,6 +505,13 @@ function updateGhost(state) {
 
 function spriteFor(e) {
   const def = ENTITIES[e.type];
+  if (def.stockSprites) {
+    // Hình theo lượng còn lại (Vườn Nấm): mốc cao nhất mà stock / maxStock đạt tới
+    const ratio = (e.stock ?? 0) / def.maxStock;
+    let sprite = def.sprite;
+    for (const st of def.stockSprites) if (ratio >= st.from) sprite = st.sprite;
+    return sprite;
+  }
   return def.kind === 'pedestal' && e.tower !== 'NONE' ? def.litSprite : def.sprite;
 }
 
@@ -1136,6 +1182,14 @@ const _gzero = new THREE.Vector3(0, 0, 0);
 const _gc = new THREE.Color();
 const _gup = new THREE.Vector3(0, 1, 0);
 const _gpBase = new THREE.Vector3();
+// Lớp phát sáng khai báo pulse { period, hits, on }: sáng on giây ở mỗi mốc hits trong chu kỳ period (lệch pha theo id)
+function pulseOn(pulse, id) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
+  const t = (worldTime + h * 0.37) % pulse.period;
+  return pulse.hits.some((at) => t >= at && t < at + pulse.on);
+}
+
 function updateGlows(state, yaw) {
   const counts = new Map();
   const put = (name, x, y, layer, color) => {
@@ -1153,6 +1207,7 @@ function updateGlows(state, yaw) {
     _gpBase.set(x, 0, z);
     const lit = NIGHT_LIGHTS.glowIntensity * flicker(id, worldTime, def.light?.flicker ?? 0);
     for (const g of def.glows) {
+      if (g.pulse && !pulseOn(g.pulse, id)) continue; // chớp theo nhịp (búa gõ đe): ngoài lúc chớp thì không vẽ
       const ox = g.x / PIXELS_PER_METER - parent.width / 2;
       const oy = parent.height - g.y / PIXELS_PER_METER;
       if (g.sprite) put(g.sprite, ox, oy, SPRITE.weaponLayerOffset);
@@ -1174,8 +1229,10 @@ function updateGlows(state, yaw) {
   }
   for (const [name, mesh] of glowMeshes) {
     const n = counts.get(name) ?? 0;
-    if (n === 0) mesh.setMatrixAt(0, _gm.compose(_gzero, _gq, _gzero)); // giữ 1 thể hiện cỡ 0 (shader đã biên dịch sẵn)
-    mesh.count = Math.max(1, n);
+    // không có thể hiện nào thì ẩn hẳn (đỡ 1 draw call); shader đã biên dịch sẵn lúc dựng (renderer.compile duyệt cả mesh ẩn)
+    mesh.visible = n > 0;
+    if (n === 0) continue;
+    mesh.count = n;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
