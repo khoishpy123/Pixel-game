@@ -1,0 +1,907 @@
+// Toàn bộ hằng số và bảng cân bằng. Không import module nào khác.
+// Các chỉ số có ghi "TẠM" là số Claude đặt để chạy thử — chờ người dùng chốt (docs/decisions.md).
+
+export const SAVE_VERSION = 4; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4)
+
+// Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
+export const DEBUG_TEST_SQUAD = false;
+
+// 16 px ảnh = 1 m trong thế giới → sprite 32 px cao 2 m.
+export const PIXELS_PER_METER = 16;
+
+export const LOOP = {
+  maxDt: 0.05, // giây — kẹp dt khi đổi tab / giật khung
+};
+
+export const KEYBINDS = {
+  moveUp: ['KeyW', 'ArrowUp'],
+  moveDown: ['KeyS', 'ArrowDown'],
+  moveLeft: ['KeyA', 'ArrowLeft'],
+  moveRight: ['KeyD', 'ArrowRight'],
+  rotateLeft: ['KeyQ'],
+  rotateRight: ['KeyE'],
+  horn: ['Space'],
+  debug: ['F3'],
+  build: ['KeyB'], // mở/đóng bảng xây dựng
+  cancel: ['Escape'], // hủy chế độ đặt công trình
+};
+
+export const CAMERA = {
+  fov: 40,
+  pitchDeg: 42, // góc nghiêng so với mặt đất
+  startYaw: 0,
+  distance: 22,
+  minDistance: 10,
+  maxDistance: 40,
+  zoomStep: 2, // mét mỗi nấc con lăn
+  zoomLerp: 10,
+  rotateSpeed: 1.8, // rad/giây khi giữ Q/E
+  dragSensitivity: 0.006, // rad mỗi pixel kéo chuột giữa
+  followLerp: 8,
+};
+
+export const MAP = {
+  halfSize: 100, // bản đồ vuông 200 x 200 m
+  walkMargin: 2, // đơn vị không đi sát mép
+  groundTileMeters: 4, // 1 ô texture cỏ (64 px) phủ 4 m
+};
+
+// 4 vùng đồng tâm quanh Đài (bán kính, m). Vùng 1–3 mỗi vùng chia 4 khu theo góc phần tư.
+export const ZONES = [
+  { name: 'Thung Lũng', inner: 0, outer: 25 },
+  { name: 'Rừng Bóng Râm', inner: 25, outer: 50 },
+  { name: 'Hang Đá', inner: 50, outer: 75 },
+  { name: 'Lõi Rừng Sương Tím', inner: 75, outer: 100 }, // gồm cả 4 góc vuông của bản đồ
+];
+// Thứ tự khu theo góc tính từ trục +x, ngược chiều kim đồng hồ khi nhìn từ trên (Bắc = -z = lên màn hình lúc yaw 0)
+export const SECTOR_NAMES = ['Đông Bắc', 'Tây Bắc', 'Tây Nam', 'Đông Nam'];
+
+// Quái trại theo vùng (TẠM): nhân máu/sát thương, tô màu, số bọ thường kèm Bọ Chúa
+export const ZONE_MONSTERS = {
+  1: { hpMul: 1, dmgMul: 1, tint: null, beetles: 3 },
+  2: { hpMul: 1.7, dmgMul: 1.5, tint: 0xfdba74, beetles: 4 },
+  3: { hpMul: 2.6, dmgMul: 2.1, tint: 0xf0abfc, beetles: 5 },
+};
+export const CAMP = {
+  ringRadius: 3.5, // bọ thường đứng vòng quanh Bệ Đá Cổ
+  lordOffset: 2, // Bọ Chúa đứng lệch ra phía ngoài bệ
+  wander: 1.5,
+};
+
+// Sương mù (lớp phủ phía trên mặt đất, tan theo kiểu lốm đốm pixel — không mờ alpha)
+export const FOG = {
+  height: 5.5, // m — cao hơn sprite cao nhất để che hết vật bên dưới
+  visionRadius: 10, // m — vùng nhìn thấy quanh Trưởng làng khi ở trong sương
+  edgeSoftness: 2, // m — dải lốm đốm ở mép tầm nhìn
+  cellsPerMeter: 2, // độ mịn của ô lốm đốm (pixel sương)
+  dissolveSeconds: 1.5, // thời gian sương tan khi thắp trụ
+  colorA: 0x2e1f4d,
+  colorB: 0x6b4fa0,
+};
+
+// Vành đá tự nhiên quanh Vùng 0 + 4 cửa ngõ (M4). Ô lưới BUILD.gridSize là đá nếu tâm ô cách Đài trong [bandInner, bandOuter)
+// và không phải ô cửa. Mỗi cửa rộng 3 ô (6 m), tâm cửa lệch gateCenter m theo trục ngang (lưới 2 m có tâm ô ở số lẻ).
+// Mọi đơn vị (Trưởng làng, lính, dân, quái) bị vành đá chặn, chỉ qua được 4 cửa.
+export const RING = {
+  radius: 25,
+  bandInner: 23.5,
+  bandOuter: 26.5,
+  gateCellCenters: [-3, -1, 1], // tâm 3 ô cửa theo trục ngang
+  gateCenter: -1, // m — tâm cửa theo trục ngang
+  gateInner: 20, // m — điểm dẫn đường phía trong cửa
+  gateOuter: 30, // m — điểm dẫn đường phía ngoài cửa
+  corridorHalfWidth: 2.8, // m — đang ở trong hành lang cửa (theo trục ngang): phủ hết khe cửa 6 m
+  corridorRadial: [19, 31], // m — hành lang cửa theo bán kính
+  throat: [22.2, 26.2], // m — khe cửa giữa 2 vách đá: đi dọc trục cửa cho tới khi ra khỏi khe
+  arcRadius: 30, // m — đi vòng bên ngoài vành đá ở bán kính này
+  arcStep: 0.6, // rad — mỗi điểm dẫn đường khi đi vòng
+  clearRadius: 28.5, // đoạn thẳng bên ngoài đi gần Đài hơn mức này thì phải đi vòng
+  unitRadius: 0.35, // m — bán kính va chạm của đơn vị với đá
+  // 4 cửa: hướng trục (dx, dz) từ Đài ra ngoài; Bắc = -z
+  gates: [
+    { id: 'N', name: 'Bắc', dx: 0, dz: -1 },
+    { id: 'E', name: 'Đông', dx: 1, dz: 0 },
+    { id: 'S', name: 'Nam', dx: 0, dz: 1 },
+    { id: 'W', name: 'Tây', dx: -1, dz: 0 },
+  ],
+  rocksPerCell: [1, 2], // số tảng đá vẽ trên mỗi ô (ngẫu nhiên theo seed)
+  treeClearBand: [21.5, 28.5], // không mọc cây trong dải này
+  treeClearGate: 4, // m — không mọc cây quanh trục cửa (theo trục ngang), trong dải bán kính treeClearGateRadial
+  treeClearGateRadial: [15, 35], // m — lối vào cửa (theo bán kính) không mọc cây
+  // Va chạm & dò đường (terrain.js): bước dò nhỏ để không xuyên đá
+  pushOutStep: 0.1, // m — bước dò điểm trống khi đẩy đơn vị kẹt trong đá ra ngoài
+  pushOutMax: 3, // m — dò tối đa bấy nhiêu theo hướng bán kính
+  lineSampleStep: 0.25, // m — lấy mẫu đoạn thẳng khi kiểm tra đường đi không chạm đá
+  sweepStep: 0.5, // m — đẩy lùi dài (Golem đập đất) chia thành bước ngắn bằng này
+};
+
+// Áp Lực Sương & Fog Raid (M4) — số TẠM. Áp lực chỉ tăng khi đã thắp ít nhất 1 Trụ Ánh Sáng.
+export const RAID = {
+  baseFillSeconds: 480, // áp lực 0 → 100% trong chừng này giây (mức gốc)
+  fillBonusPerTower: 0.12, // mỗi trụ đang sáng tăng tốc độ đầy thêm 12%
+  alarmSeconds: 60, // báo động trước khi quái tràn vào
+  gatesByWave: (wave) => (wave <= 1 ? 1 : wave <= 3 ? 2 : 3), // số cửa quái tràn vào
+  spawnRadius: 34, // m — quái xuất hiện ngoài cửa
+  spawnLateral: 2, // m — lệch ngẫu nhiên theo trục ngang
+  spawnInterval: 1.2, // giây giữa 2 lượt xuất quái (mỗi lượt 1 con ở mỗi cửa còn quái chờ)
+  // Đội hình quái theo đợt (TẠM): bọ thường + Bọ Chúa, cấp vùng quyết định máu/sát thương/Giáp (ZONE_MONSTERS, MONSTER_ARMOR)
+  waveMonsters: (wave) => ({
+    mossBeetle: Math.min(16, 4 + 2 * (wave - 1)),
+    beetleLord: Math.min(4, Math.floor(wave / 2)),
+  }),
+  // Cấp vùng của quái raid = vùng cao nhất có ít nhất levelMinLitTowers Trụ Ánh Sáng đang sáng (state.js raidLevel):
+  // thắp 1 trụ đầu tiên ở vùng mới chưa làm raid vọt khó (chốt ở D6, audit vòng 3).
+  // Không vùng nào đủ trụ (vd. Soft-Fail tắt bớt) thì dùng minLevel.
+  minLevel: 1,
+  levelMinLitTowers: 2,
+  chaseRadius: 10, // m — quái raid đuổi Trưởng làng/lính tối đa chừng này rồi quay lại đánh Đài
+  reaggroDelay: 6, // s — vừa bỏ đuổi (quá chaseRadius) thì không phát hiện lại phe ta, đi thẳng về Đài (chống thả diều)
+  altarReach: 2.4, // m — đứng cách tâm Đài chừng này để đánh Đài
+  altarMinDistance: 1.8, // m — quái raid không đứng gần tâm Đài hơn mức này (thân Đài)
+  retreatSeconds: 12, // Soft-Fail: quái rút lui, quá thời gian này thì biến mất
+  softFailAltarHp: 0.5, // Đài hồi về 50% HP
+  softFailStorageLoss: 0.2, // mất 20% tài nguyên trong kho
+  altarRegenPerSecond: 0.02, // ngoài Fog Raid Đài hồi 2% MaxHP/giây (TẠM — luật Claude tự đặt)
+  chestOffset: 3.5, // m — Rương Sương Mù xuất hiện cạnh Đài
+  chestStartAngle: Math.PI * 0.25, // rad — góc rương đầu tiên quanh Đài
+  chestAngleStep: 1.1, // rad — nhiều rương chưa mở thì xếp vòng quanh Đài
+};
+
+// Ngủ đông trại quái (CLAUDE.md mục 4)
+export const CULLING = {
+  sleepDistance: 25,
+  wakeDistance: 22,
+};
+
+// Trụ Ánh Sáng
+export const TOWER = {
+  buildCost: { wood: 40, stone: 30 }, // xây lần đầu
+  relightCost: { wood: 20, stone: 15 }, // thắp lại sau Soft-Fail (M4)
+  channelSeconds: 3,
+  interactRange: 3.5, // m tính từ tâm bệ
+  litGlowColor: 0x0e7490, // trụ đang sáng phát quang nhẹ
+  litGlowIntensity: 0.3,
+};
+
+// Điểm khai thác Gỗ Sồi / Đá Rêu ở Vùng 0 (TẠM)
+export const NODES = {
+  harvestRange: 3, // m
+  harvestSeconds: 2, // thời gian kênh mỗi lần khai thác
+  harvestAmount: 5,
+  maxStock: 20,
+  regenSeconds: 15, // mỗi chừng này giây hồi 1 đơn vị, tới maxStock
+};
+
+export const SPRITE = {
+  weaponLayerOffset: 0.01, // m — sprite vũ khí nằm trước thân một chút để không nhấp nháy chồng hình
+  bobSpeed: 12,
+  bobHeight: 0.12,
+  tiltAngle: 0.08, // rad
+  faintTilt: 1.35, // rad — tư thế nằm khi Trưởng làng ngất
+};
+
+// ---------- Cảm giác đánh (CLAUDE.md mục 3.4) ----------
+
+export const FX = {
+  // Tấn công: lao về phía mục tiêu + kéo giãn rồi nảy về
+  lungeDistance: 0.35, // m (cận chiến)
+  castLungeDistance: 0.1, // m (đánh xa — chỉ nhích nhẹ)
+  lungeSeconds: 0.18,
+  stretch: { x: 0.85, y: 1.25 },
+  // Trúng đòn: chớp trắng + đẩy lùi
+  flashSeconds: 0.08,
+  knockbackDistance: 0.25,
+  knockbackSeconds: 0.15,
+  // Hit-stop & rung camera
+  hitStopSeconds: 0.05, // khi hạ gục quái
+  killShake: { strength: 0.12, seconds: 0.15 },
+  feelRange: 16, // m — hit-stop/rung/tiếng chết khi hạ quái chỉ khi chỗ quái chết gần Trưởng làng chừng này (lính tuần tra đánh ở xa thì không)
+  faintShake: { strength: 0.35, seconds: 0.4 },
+  // Số sát thương
+  numberPool: 40,
+  numberRise: 0.9, // m
+  numberSeconds: 0.7,
+  numberPixelsPerMeter: 28,
+  numberColors: { toEnemy: '#fff7d6', toAlly: '#f87171', shield: '#67e8f9', crit: '#facc15', heal: '#4ade80' },
+  shieldTint: 0x0e7490, // thân phát sáng xanh nhạt khi còn khiên
+  shieldTintIntensity: 0.5,
+  hornShake: { strength: 0.12, seconds: 0.12 }, // Tù Và: rung nhẹ, không hit-stop
+  shockwaveSeconds: 0.35, // sóng xung kích Tù Và lan ra rồi tắt
+  shockwaveRadius: 5, // m
+  auraPulseAmount: 0.02,
+  // Hạt hiệu ứng
+  particlePool: 160,
+  particleSize: 0.14, // m
+  particleSeconds: 0.5,
+  particleGravity: 9,
+  deathBurst: 12,
+  sparkleBurst: 14, // hồi sinh / tỉnh lại
+  // Đạn bay (hình ảnh — vị trí lấy từ state.projectiles)
+  projectilePool: 40,
+  projectileSize: 0.35,
+  // Đồ rơi bay về Trưởng làng
+  lootPoolPerResource: 8, // mỗi loại tài nguyên (gỗ, đá, lương thực, 3 quặng) 8 sprite đồ rơi dùng lại
+  lootPopSeconds: 0.35,
+  lootPopHeight: 0.8,
+  lootFlySpeed: 14, // m/giây
+};
+
+// Đạn bay của đơn vị đánh xa: sát thương tính khi đạn chạm mục tiêu (TẠM)
+export const PROJECTILES = {
+  speed: 22, // m/giây
+  hitRadius: 0.35,
+  launchHeight: 1.1, // m — đạn bay ở độ cao này
+  styles: {
+    bolt: { color: 0x5eead4 }, // gậy tinh thể Trưởng làng
+    arrow: { color: 0xd9f99d }, // Cung thủ
+    orb: { color: 0xc4b5fd }, // Pháp sư
+    beam: { color: 0xa7f3d0 }, // Chòi Canh (lõi Gỗ); lõi bậc 2–4 lấy màu WEAPON_TIERS
+  },
+};
+
+export const AUDIO = {
+  masterVolume: 0.35,
+  minIntervalMs: 35, // cùng 1 loại âm không phát dày hơn mức này
+};
+
+export const UI = {
+  toastSeconds: 2.5,
+};
+
+// ---------- Tài nguyên & vật phẩm ----------
+
+export const RESOURCES = {
+  wood: 'Gỗ Sồi',
+  stone: 'Đá Rêu',
+  food: 'Lương thực',
+  copper: 'Đồng Đỏ',
+  bluestone: 'Lam Thạch',
+  amber: 'Hổ Phách',
+};
+
+export const ITEMS = {
+  reviveCrystal: { name: 'Tinh Thạch Hồi Sinh' },
+  blueprint: { name: 'Mảnh Bản Vẽ' },
+  ancientCore: { name: 'Lõi Cổ Thụ' }, // khảm vào Áo Choàng Chỉ Huy để mở đội hình 10 lính
+};
+
+export const STARTING = {
+  items: { reviveCrystal: 3 }, // TẠM — cấp sẵn lúc đầu (rèn thêm ở Lò Rèn, rơi từ Rương Chiến Lợi Phẩm)
+  villagers: 2, // dân làng nhàn rỗi đứng ở Đài khi bắt đầu ván mới (0 lính)
+  villagerRadius: 3.2, // m — đứng quanh Đài
+  villagerStartAngle: Math.PI * 0.75, // rad — dân đầu tiên
+  villagerAngleStep: 0.5, // rad — các dân sau xếp tiếp theo vòng
+  cloakTier: DEBUG_TEST_SQUAD ? 2 : 1, // bậc Áo Choàng Chỉ Huy lúc đầu
+};
+
+// ---------- Làng: dân số, khuân vác, xây dựng ----------
+
+export const VILLAGE = {
+  baseCapacity: 2, // sức chứa có sẵn ở Đài
+  capacityPerHouse: 4, // mỗi Nhà Gỗ Dân Làng
+  maxHouses: 7, // → trần 2 + 7×4 = 30 dân (cả lính lẫn dân hậu phương)
+  // Dân nhàn rỗi đi loanh quanh Đài
+  idleMinRadius: 2.5,
+  idleMaxRadius: 6,
+  idleWalkRatio: 0.5, // đi chậm bằng nửa tốc độ
+  idlePauseMin: 1.5,
+  idlePauseMax: 4.5,
+  farFromAltar: 8, // xa Đài hơn mức này (vd. dân vừa được cứu) thì đi bằng tốc độ đầy đủ
+  idleArriveRadius: 0.3, // m — tới gần điểm đi loanh quanh bằng này là coi như tới
+  // Dân bị quái đánh: bỏ việc chạy về Đài, không chết (HP không xuống dưới 1), nghỉ ở Đài hồi đầy rồi làm tiếp (TẠM số)
+  fleeSpeedRatio: 1.3,
+  restRadius: 3.5, // m quanh Đài — tới đây thì nghỉ hồi máu
+  restHealPerSecond: 0.1, // 10% MaxHP/giây khi nghỉ ở Đài
+};
+
+// Dân làng khuân vác thật: đi từ điểm tài nguyên về điểm tập kết gần nhất, nộp 1 mẻ mỗi chuyến (TẠM số).
+// Tốc độ đi lấy từ ENTITIES.villager.moveSpeed.
+export const HAUL = {
+  dropOffTypes: ['altar', 'storehouse'], // Đài Tinh Thạch Gốc hoặc Trại Khai Thác & Kho
+  batchSize: 3, // số nguyên liệu nộp mỗi chuyến
+  gatherSeconds: 3, // thời gian khai thác tại điểm trước khi quay về
+  maxWorkersPerNode: 3,
+  nodeReach: 1.3, // m — tới gần điểm khai thác chừng này là bắt đầu làm
+  dropReach: { altar: 3, storehouse: 2.6 }, // m — tới gần điểm tập kết chừng này là nộp
+  emptyRetrySeconds: 1, // điểm cạn: đứng chờ, thử lại sau chừng này giây
+  iconHeight: 2.15, // m — icon nguyên liệu trên đầu dân đang mang hàng về
+  iconScale: 0.6,
+};
+
+// Icon nguyên liệu (sprite 16x16) hiện trên đầu dân khuân vác
+export const RESOURCE_ICONS = {
+  wood: 'lootWood',
+  stone: 'lootStone',
+  food: 'lootFood',
+  copper: 'lootCopper',
+  bluestone: 'lootBluestone',
+  amber: 'lootAmber',
+};
+
+// Mỗi khu sương có 1 mỏ quặng theo vùng; chỉ khai thác được (Trưởng làng lẫn dân làng) khi khu đã thắp trụ.
+export const ORE_MINES = {
+  byZone: { 1: 'copperMine', 2: 'bluestoneMine', 3: 'amberMine' },
+  offset: 9, // m — lệch sang ngang so với Bệ Đá Cổ (TẠM)
+};
+
+// Lồng Giam Dân Làng: mỗi khu sương 1 lồng. Dọn sạch trại quái → đứng gần bấm → kênh → cứu dân (TẠM số).
+export const CAGE = {
+  offset: 8, // m — lệch sang ngang so với Bệ Đá Cổ, phía đối diện mỏ quặng
+  villagers: 2, // số dân được cứu mỗi lồng
+  rescueSpread: 1.2, // m — dân được cứu xuất hiện quanh lồng ở bán kính này
+  channelSeconds: 2, // cùng luật ngắt như kênh thắp trụ
+  interactRange: 3.5,
+};
+
+// Xây công trình làng: đặt tự do, bám lưới 2 m × 2 m, chỉ trên đất quang đãng.
+// Trụ Ánh Sáng là ngoại lệ: chỉ dựng trên Bệ Đá Cổ có sẵn trong vùng sương (xem TOWER).
+export const BUILD = {
+  gridSize: 2, // m
+  // Chi phí/kích thước dưới đây là TẠM — chưa chốt
+  // inMenu: có trong bảng xây (phím B) ở giai đoạn hiện tại.
+  buildings: {
+    // max: số công trình loại này tối đa (bỏ trống = không giới hạn)
+    house: { name: 'Nhà Gỗ Dân Làng', cells: [1, 1], cost: { wood: 20, stone: 10 }, inMenu: true, max: VILLAGE.maxHouses },
+    storehouse: { name: 'Trại Khai Thác & Kho', cells: [2, 2], cost: { wood: 30, stone: 20 }, inMenu: true },
+    mushroomGarden: { name: 'Vườn Nấm', cells: [1, 1], cost: { wood: 15 }, inMenu: true },
+    forge: { name: 'Lò Rèn Tinh Thạch', cells: [2, 2], cost: { wood: 40, stone: 40 }, inMenu: true, max: 1 },
+    trainingCamp: { name: 'Trại Huấn Luyện', cells: [2, 2], cost: { wood: 50, stone: 30 }, inMenu: true, max: 1 },
+    // gate: chỉ dựng ở cửa ngõ, bịt trọn 1 cửa (3 ô); cells theo cửa Bắc/Nam, cửa Đông/Tây xoay 90° (xem FENCE)
+    fence: { name: 'Hàng Rào Gỗ Đá', cells: [3, 1], cost: { wood: 25, stone: 25 }, inMenu: true, max: 4, gate: true },
+    watchtower: { name: 'Chòi Canh Tinh Thể', cells: [1, 1], cost: { wood: 30, stone: 25 }, inMenu: true, max: 4 },
+  },
+  // Bán kính (m) quanh các vật cố định mà công trình không được đè lên
+  blockRadius: { altar: 3, pedestal: 3.5, node: 1.2, cage: 1.2, chest: 1.2 },
+};
+
+// ---------- Phòng thủ (Đợt 4B, số TẠM) ----------
+
+// Hàng Rào Gỗ Đá: bịt trọn 1 cửa ngõ. Chỉ chặn quái Fog Raid (phe ta, quái thường đi xuyên qua).
+export const FENCE = {
+  // MaxHP gốc; MaxHP thật = maxHp × hpMul của cấp quái raid hiện tại (ZONE_MONSTERS, state.js fenceMaxHp):
+  // V1 400, V2 680, V3 1040 — rào giữ khoảng 18–30 s ở mọi giai đoạn (chốt ở D6)
+  maxHp: 400,
+  regenPerSecond: 0.02, // phần MaxHP mỗi giây, chỉ ngoài lúc raid
+  snapRadius: 7, // m — bóng xây bám vào cửa có tâm cách con trỏ trong bán kính này
+  bashDetourMax: 75, // m — cửa mở gần nhất (đi vòng ngoài vành đá) xa hơn ngưỡng này thì quái raid đập rào
+  bashRadial: 27.1, // m tính từ Đài — quái đứng ở mặt ngoài rào để đập
+  bashLateral: 2.6, // m — quái đứng dàn ngang trong khoảng ± này quanh tâm cửa
+  bashReach: 0.6, // m — tới chỗ đứng trong bán kính này là đập được
+};
+
+// Chòi Canh Tinh Thể: tự bắn tia vào quái gần nhất trong tầm. Lõi 4 bậc, nâng riêng từng chòi trên thẻ chòi.
+// Sát thương = damage × WEAPON_TIERS[bậc − 1].damageMul; màu lõi / tia theo WEAPON_TIERS.
+export const WATCHTOWER = {
+  range: 9, // m
+  attackInterval: 1.5, // giây
+  damage: 8,
+  launchHeight: 3.2, // m — tia bắn ra từ lõi trên đỉnh chòi
+  splashFromTier: 3, // Lam Thạch trở lên: bắn lan
+  splashRadius: 2, // m quanh mục tiêu
+  splashMul: 0.6, // quái quanh mục tiêu nhận 60% sát thương
+  slowFromTier: 4, // Hổ Phách: làm chậm (giữ bắn lan)
+  slowMul: 0.35, // giảm 35% tốc độ di chuyển
+  slowSeconds: 2,
+  // Chi phí nâng lõi lên bậc N (khóa = bậc đích); khóa vật phẩm (blueprint) trừ từ túi vật phẩm
+  coreCost: {
+    2: { copper: 12, wood: 10 },
+    3: { bluestone: 12, copper: 6, blueprint: 1 },
+    4: { amber: 12, bluestone: 6, blueprint: 2 },
+  },
+};
+
+// ---------- Trang bị ----------
+
+// Bậc vũ khí đánh số 1–4 (state.classWeaponTier[loại] lưu số bậc; mảng dưới tra bằng [bậc - 1]).
+export const WEAPON_TIERS = [
+  { level: 1, name: 'Gỗ Sồi', emissive: null, damageMul: 1 },
+  { level: 2, name: 'Đồng Đỏ', emissive: 0xea580c, damageMul: 1.25 }, // damageMul: TẠM
+  { level: 3, name: 'Lam Thạch', emissive: 0x38bdf8, damageMul: 1.55 },
+  { level: 4, name: 'Hổ Phách', emissive: 0xfbbf24, damageMul: 1.9 },
+];
+// Bậc vũ khí đồng bộ theo binh chủng: rèn bậc mới → mọi lính hiện có và lính tuyển mới của loại đó nhận ngay.
+export const WEAPON_CLASSES = ['chief', 'guard', 'swordsman', 'archer', 'mage'];
+export const CLASS_WEAPON_TIER_DEFAULT = 1;
+
+// Lò Rèn Tinh Thạch (TẠM số). Chi phí là object { khóa: số lượng }: khóa tài nguyên (RESOURCES) trừ từ kho,
+// khóa vật phẩm (ITEMS, vd. blueprint) trừ từ túi vật phẩm. Rèn từ xa được, không cần đứng gần Lò Rèn.
+export const FORGE = {
+  // Chi phí rèn vũ khí của một binh chủng lên bậc N (khóa = bậc đích)
+  weaponCost: {
+    2: { copper: 12, wood: 10 },
+    3: { bluestone: 12, copper: 6, blueprint: 1 },
+    4: { amber: 12, bluestone: 6, blueprint: 2 },
+  },
+  // Áo Choàng Chỉ Huy lên bậc N (khóa = bậc đích); quân số theo COMMANDER_CLOAK.squadCapByTier
+  cloakCost: {
+    2: { copper: 15, wood: 20 },
+    3: { bluestone: 15, copper: 10, blueprint: 1 },
+    4: { amber: 15, bluestone: 10, blueprint: 2 },
+  },
+  // Vật phẩm rèn được
+  recipes: [
+    { id: 'reviveCrystal', item: 'reviveCrystal', amount: 1, cost: { stone: 10, food: 5, copper: 3 } },
+  ],
+};
+
+// Rương Chiến Lợi Phẩm: mỗi khu sương 1 rương. Dọn sạch trại → đứng gần bấm → kênh → nhận đồ (TẠM số).
+// Vật phẩm (Mảnh Bản Vẽ, Tinh Thạch Hồi Sinh) vào thẳng túi vật phẩm; quặng vào đồ mang theo.
+export const CHEST = {
+  offset: 6, // m — lệch vào phía trong (hướng về làng) so với Bệ Đá Cổ
+  channelSeconds: 1.5, // cùng luật ngắt như kênh thắp trụ
+  interactRange: 3.5,
+};
+
+// Áo Choàng Chỉ Huy quyết định số lính tối đa trong đội hình; lính dư tuần tra quanh Đài.
+export const COMMANDER_CLOAK = {
+  squadCapByTier: { 1: 2, 2: 4, 3: 6, 4: 8 },
+  squadCapWithAncientCore: 10, // sau khi khảm Lõi Cổ Thụ (M4)
+  maxTier: 4,
+};
+
+// Lính tuần tra (không nằm trong đội hình): đi loanh quanh Đài, chỉ đánh quái lọt vào Thung Lũng, không ra ngoài vành đá (TẠM số).
+// Đồ rơi từ quái do lính tuần tra hạ vào thẳng kho.
+export const PATROL = {
+  radius: 16, // m quanh Đài — điểm đi loanh quanh (gần phủ cả Thung Lũng, trong vành đá 25 m)
+  minRadiusRatio: 0.4, // điểm đi loanh quanh cách Đài từ 0.4 × radius trở ra
+  hurryMargin: 2, // xa Đài hơn radius + chừng này (vừa đổi sang tuần tra) thì đi nhanh về
+  engageRadius: 22, // m quanh Đài — quái trong vùng này thì lính tuần tra lao vào đánh
+  leashRadius: 25, // m quanh Đài — mục tiêu chạy ra xa hơn thì bỏ, quay về
+  walkRatio: 0.5, // đi chậm bằng nửa tốc độ khi tuần tra
+  pauseMin: 2,
+  pauseMax: 5,
+};
+
+// Trại Huấn Luyện: biên chế dân nhàn rỗi thành lính, nâng Sao (TẠM số). Bấm từ xa được, cần làng có Trại.
+export const TRAINING = {
+  recruitCost: { food: 20 }, // docs/gameplay.md › Lương thực & Mảnh Bản Vẽ: biên chế dân thành lính 20 Lương thực
+  recruitClasses: ['guard', 'swordsman', 'archer', 'mage'],
+  maxStars: 5,
+  statBonusPerStar: 0.1, // mỗi Sao trên 1★: +10% HP và +10% sát thương (nhân với hệ số bậc vũ khí)
+  // Chi phí nâng lên N★ (khóa = Sao đích)
+  starCost: {
+    2: { food: 30 },
+    3: { food: 60 },
+    4: { food: 90, blueprint: 1 },
+    5: { food: 120, blueprint: 2 },
+  },
+};
+
+// Đột phá Sao: kỹ năng mở ở mốc 3★ và 5★ của từng binh chủng (đạt Sao là có, kỹ năng 3★ vẫn giữ ở 5★)
+export const STAR_BREAKTHROUGHS = {
+  guard: {
+    3: { name: 'Húc Khiên', desc: 'Đòn thứ 4 húc khiên gây choáng 1.2 giây', everyNthHit: 4, stunSeconds: 1.2 },
+    5: { name: 'Tường Sồi', desc: 'Phản 25% sát thương cận chiến, bán kính khiêu khích 4 m', reflectMelee: 0.25, tauntRadius: 4.0 },
+  },
+  swordsman: {
+    // cleaveArcDeg, cleaveMaxTargets tính cả mục tiêu chính — TẠM góc quạt
+    3: { name: 'Chém Quạt', desc: 'Đòn thứ 3 chém lan hình quạt 2.2 m, tối đa 3 quái', everyNthHit: 3, cleaveRange: 2.2, cleaveMaxTargets: 3, cleaveArcDeg: 120 },
+    // critChance thay tỉ lệ chí mạng riêng của Kiếm Sĩ (ENTITIES.swordsman.critChance) từ 5★
+    5: { name: 'Huyết Kiếm', desc: 'Chí mạng 25%, hồi máu bằng 25% sát thương chí mạng', critLifesteal: 0.25, critChance: 0.25 },
+  },
+  archer: {
+    // Mũi thứ 2 bắn quái khác trong tầm nếu có, không thì cùng mục tiêu. Mỗi mũi bỏ qua floor(Giáp × armorIgnore)
+    3: { name: 'Song Tiễn', desc: 'Bắn 2 mũi tên cùng lúc, mỗi mũi 65% sát thương, bỏ qua 50% Giáp', arrows: 2, arrowDamageMul: 0.65, armorIgnore: 0.5 },
+    // pierceTargets: tổng số quái một mũi tên trúng; pierceReach: quái kế tiếp phải ở gần chỗ trúng chừng này (TẠM)
+    5: { name: 'Tiễn Xuyên', desc: 'Tên xuyên tối đa 2 mục tiêu, +25% tầm bắn', pierceTargets: 2, pierceReach: 3, rangeBonus: 0.25 },
+  },
+  mage: {
+    3: { name: 'Vùng Sáng', desc: 'Đòn đánh giảm 2 Giáp của quái trong 4 giây', armorShred: 2, shredSeconds: 4 },
+    // Mỗi đòn thứ 3: hồi healRatio MaxHP cho healTargets đồng minh (kể cả Trưởng làng) thấp máu nhất trong healRadius
+    5: { name: 'Sóng Hồi Phục', desc: 'Đòn thứ 3 hồi 8% máu cho 3 đồng minh thấp máu nhất', everyNthHit: 3, healRatio: 0.08, healTargets: 3, healRadius: 6 },
+  },
+};
+
+// ---------- Giáp, Chí mạng, Khiêu khích, Choáng ----------
+
+// Sát thương nhận vào = max(minDamage, sát thương − Giáp). Giáp lính khai báo ở ENTITIES (armor).
+export const COMBAT = {
+  minDamage: 1,
+  // Chí mạng của Trưởng làng và binh lính (quái không chí mạng): số hiện màu vàng.
+  // Binh chủng có critChance riêng trong ENTITIES thì dùng số đó (Kiếm Sĩ 15%, 5★ 25%).
+  critChance: 0.05,
+  critMultiplier: 1.5,
+  // Vệ Binh: mỗi đòn đánh kéo quái trong bán kính sang đánh mình, khóa mục tiêu trong tauntSeconds (TẠM thời lượng)
+  guardTauntRadius: 2.5,
+  tauntSeconds: 3,
+  // Choáng: quái đứng yên, không đánh, không di chuyển. Boss (M4) chỉ chịu (1 − bossStunResist) thời gian choáng
+  bossStunResist: 0.5,
+};
+
+// Giáp của quái theo vùng (TẠM): lang thang Vùng 0 = 0; trại Vùng 1/2/3 = 1/2/3; Bọ Chúa cộng thêm armorBonus
+export const MONSTER_ARMOR = { byLevel: { 0: 0, 1: 1, 2: 2, 3: 3 } };
+
+// ---------- Lưu game (storage.js) ----------
+
+export const SAVE = {
+  dbName: 'lang-reu-tinh-thach', // IndexedDB; thêm ?saveDb=tên vào URL để dùng DB riêng khi kiểm thử
+  storeName: 'saves',
+  slot: 1, // M3: 1 slot (M5 nâng lên 3)
+  autoSaveSeconds: 60,
+  backupHealthySeconds: 10, // phiên chạy ổn định chừng này giây (giờ thật) thì chép slot sang bản dự phòng
+  maxCodeLength: 1_000_000, // Save Code dài hơn thì từ chối nhập (chặn dán nhầm / mã bất thường)
+  tabLockWaitMs: 2000, // chờ tab cũ nhả khóa (tải lại trang) trước khi coi tab này là tab thứ hai → chỉ xem
+  // Sự kiện cột mốc → tự lưu ngay
+  milestoneEvents: [
+    'built', 'towerLit', 'chestOpened', 'cageOpened', 'forged', 'crafted', 'cloakForged', 'recruited', 'starUp', 'revive',
+    'raidAlarm', 'raidWon', 'raidLost', 'fenceBroken', 'coreUpgraded', 'bossKilled', 'coreSocketed',
+  ],
+};
+
+// Nguồn Mảnh Bản Vẽ
+export const BLUEPRINT_SOURCES = {
+  chestByZone: { 1: 1, 2: 1, 3: 2 }, // Rương Chiến Lợi Phẩm trong vùng sương
+  stoneGolem: 2, // Tiểu Boss Golem Đá (M4) — lần hạ đầu
+  stoneGolemRepeat: 1, // các lần hạ sau (Golem hồi lại sau 10 phút)
+  ancientTree: 3, // Boss Cổ Thụ Hắc Ám (M4)
+  fogRaidChest: 1, // Rương Sương Mù khi thắng Fog Raid (TẠM)
+};
+
+function chestBlueprints(zone) {
+  const n = BLUEPRINT_SOURCES.chestByZone[zone];
+  return { item: 'blueprint', min: n, max: n, chance: 1 };
+}
+
+// Bảng rơi đồ (TẠM). chance: xác suất rơi; min–max: số lượng.
+export const LOOT = {
+  depositRadius: 4, // Trưởng làng đứng trong bán kính này quanh Đài thì đồ mang theo tự cất vào kho
+  // Rương Chiến Lợi Phẩm theo vùng (Mảnh Bản Vẽ theo BLUEPRINT_SOURCES; tài nguyên kèm theo là TẠM)
+  chestByZone: {
+    1: [chestBlueprints(1), { resource: 'copper', min: 3, max: 5, chance: 1 }],
+    2: [chestBlueprints(2), { resource: 'bluestone', min: 3, max: 5, chance: 1 }],
+    3: [chestBlueprints(3), { resource: 'amber', min: 3, max: 5, chance: 1 }],
+  },
+  chestBonus: [{ item: 'reviveCrystal', min: 1, max: 1, chance: 0.25 }], // thêm vào rương mọi vùng
+  // Rương Sương Mù (thắng Fog Raid): Mảnh Bản Vẽ + quặng (TẠM)
+  fogRaidChest: [
+    { item: 'blueprint', min: BLUEPRINT_SOURCES.fogRaidChest, max: BLUEPRINT_SOURCES.fogRaidChest, chance: 1 },
+    { resource: 'copper', min: 2, max: 4, chance: 1 },
+    { resource: 'bluestone', min: 1, max: 3, chance: 0.5 },
+    { item: 'reviveCrystal', min: 1, max: 1, chance: 0.25 },
+  ],
+  tables: {
+    mossBeetle: [
+      { resource: 'stone', min: 1, max: 2, chance: 1 },
+      { resource: 'food', min: 1, max: 1, chance: 0.3 },
+    ],
+    beetleLord: [
+      { resource: 'stone', min: 5, max: 5, chance: 1 },
+      { resource: 'food', min: 3, max: 3, chance: 1 },
+    ],
+    // Golem Đá: lần hạ đầu / các lần sau (hồi lại sau 10 phút)
+    stoneGolem: [
+      { item: 'blueprint', min: BLUEPRINT_SOURCES.stoneGolem, max: BLUEPRINT_SOURCES.stoneGolem, chance: 1 },
+      { resource: 'bluestone', min: 8, max: 12, chance: 1 },
+      { item: 'reviveCrystal', min: 1, max: 1, chance: 1 },
+    ],
+    // Boss Cổ Thụ Hắc Ám (hạ 1 lần): Mảnh + Lõi Cổ Thụ + Hổ Phách + Tinh Thạch
+    ancientTree: [
+      { item: 'blueprint', min: BLUEPRINT_SOURCES.ancientTree, max: BLUEPRINT_SOURCES.ancientTree, chance: 1 },
+      { item: 'ancientCore', min: 1, max: 1, chance: 1 },
+      { resource: 'amber', min: 10, max: 15, chance: 1 },
+      { item: 'reviveCrystal', min: 2, max: 2, chance: 1 },
+    ],
+    stoneGolemRepeat: [
+      { item: 'blueprint', min: BLUEPRINT_SOURCES.stoneGolemRepeat, max: BLUEPRINT_SOURCES.stoneGolemRepeat, chance: 1 },
+      { resource: 'bluestone', min: 8, max: 12, chance: 1 },
+      { item: 'reviveCrystal', min: 1, max: 1, chance: 0.25 },
+    ],
+  },
+};
+
+// ---------- Đơn vị ----------
+
+export const CHIEF = {
+  maxHp: 100,
+  moveSpeed: 6, // m/giây
+  spawn: { x: 0, z: 5 },
+  // Đánh thường: tia ngắn từ gậy tinh thể (TẠM)
+  damage: 5,
+  attackInterval: 1.0,
+  range: 5,
+  // Ngất khi về 0 HP
+  faintSeconds: 5, // TẠM
+  wakeHpRatio: 0.5,
+  carriedLossRatio: 0.5, // TẠM — tỉ lệ đồ mang theo bị mất
+  wakeOffset: { x: 2, z: 2.5 }, // chỗ tỉnh lại, tính từ Đài
+};
+
+export const SQUAD = {
+  frontRadius: 1.8, // khoảng cách hàng trước (cận chiến) sau lưng Trưởng làng
+  backRadius: 3.4, // hàng sau (đánh xa)
+  frontArcDeg: 80,
+  backArcDeg: 60,
+  slotTolerance: 0.25,
+  catchUpDistance: 3, // xa vị trí đội hình hơn mức này thì chạy nhanh hơn
+  catchUpMultiplier: 1.35,
+  separationRadius: 1.0, // 2 đơn vị gần hơn mức này thì bị đẩy tách ra
+  approachRangeRatio: 0.9, // tiến tới khi còn cách mục tiêu = tầm đánh x hệ số này
+  engageRadius: 8, // lính tự đánh quái nằm trong bán kính này quanh Trưởng làng
+  leashFromChief: 14, // mục tiêu xa Trưởng làng hơn mức này thì bỏ, quay về đội hình
+  priorityClickRange: 14, // chuột phải chỉ đặt được mục tiêu ưu tiên trong bán kính này quanh Trưởng làng
+  priorityCancelRange: 16, // mục tiêu ưu tiên chạy xa hơn mức này thì tự hủy
+  reviveOffset: { x: -2, z: 2.5 }, // chỗ lính hồi sinh, tính từ Đài
+};
+
+// Hồi máu ngoài giao tranh (không áp dụng trong Fog Raid)
+export const HEAL = {
+  outOfCombatSeconds: 4, // không đánh và không bị đánh trong chừng này giây thì bắt đầu hồi
+  chiefPercentPerSecond: 0.05, // Trưởng làng: 5% MaxHP/giây, miễn phí
+  soldierPercentPerSecond: 0.08, // lính: 8% MaxHP/giây khi kho còn Lương thực
+  soldierPercentNoFood: 0.04, // lính: 4% MaxHP/giây khi kho hết Lương thực
+  soldierFoodOnFull: 2, // trừ 2 Lương thực trong kho mỗi khi 1 lính hồi đầy 100%
+};
+
+// Vòng Hào Quang Chỉ Huy: lính đứng trong vòng quanh Trưởng làng được tăng sức (TẠM)
+export const AURA = {
+  radius: 5, // m
+  damageBonus: 0.25, // +25% sát thương
+  attackSpeedBonus: 0.2, // đánh nhanh hơn 20% (nhịp đánh chia cho 1.2)
+};
+
+// Tù Và Triệu Tập (phím Space) (TẠM)
+export const HORN = {
+  cooldown: 20, // giây
+  shieldAmount: 40, // điểm khiên cho mỗi lính và Trưởng làng
+  shieldSeconds: 6,
+  recallSeconds: 1.5, // thời gian lính bỏ mục tiêu, chạy gấp về sát Trưởng làng
+  recallSpeedMultiplier: 2.5,
+  recallFormationScale: 0.6, // đội hình co lại khi triệu tập
+};
+
+export const MONSTER = {
+  wanderPauseMin: 1.5,
+  wanderPauseMax: 4,
+  wanderSpeedRatio: 0.5,
+  homeTolerance: 0.4,
+  respawnSeconds: 30, // quái lang thang Vùng 0 hồi lại tại chỗ cũ; quái trại (respawn: false) không hồi
+};
+
+// Tiểu Boss Golem Đá (M4, TẠM): 1 hang riêng ở Vùng 2 phía Bắc, không thuộc trại nào, không chặn việc thắp trụ.
+// Hang lệch 3 m về Tây Bắc để sương của Golem luôn theo khu Hang Đá · Tây Bắc (trục Bắc là ranh giới 2 khu).
+export const GOLEM = {
+  id: 'golem',
+  type: 'stoneGolem',
+  lair: { x: -3, z: -62 },
+  wander: 2, // m — đi loanh quanh hang
+  respawnSeconds: 600, // hồi lại sau 10 phút (đồng hồ vẫn chạy khi Trưởng làng ở xa)
+  treeClearRadius: 7, // m — khoảng trống quanh hang (dọn sau khi rải cây, không đổi khu rừng của save cũ)
+  // Đập đất: vòng đỏ cảnh báo → hết giờ gồng thì mọi đồng minh còn trong vòng nhận sát thương + bị đẩy lùi
+  slam: {
+    radius: 4, // m
+    windupSeconds: 1.5, // vòng đỏ hiện bấy lâu; Golem đứng yên, không đấm. Bị choáng → hủy cú đập, hồi chiêu đếm lại
+    damage: 35, // qua Giáp và khiên Tù Và như đòn thường
+    cooldown: 8, // s giữa 2 cú đập
+    firstDelay: 4, // s từ lúc bắt đầu giao chiến tới cú đập đầu
+    knockback: 3, // m
+    shake: { strength: 0.3, seconds: 0.3 }, // rung camera khi đập (kèm hit-stop), chỉ khi gần Trưởng làng
+  },
+  // Hiệu ứng khi bị hạ (fx.js đọc trường này, không rẽ nhánh theo tên Boss)
+  deathFx: { colors: ['#78716c', '#a8a29e', '#38bdf8', '#e0f2fe'], shake: { strength: 0.3, seconds: 0.3 } },
+};
+
+// Boss Vùng Cổ Thụ Hắc Ám (M4, TẠM): 1 hang riêng ở Vùng 3 phía Nam, hạ 1 lần là xong (không hồi lại).
+// Hang lệch 3 m về Đông Nam để sương của Boss luôn theo khu Lõi Rừng Sương Tím · Đông Nam (trục Nam là ranh giới 2 khu).
+export const ANCIENT_TREE = {
+  id: 'ancient-tree',
+  type: 'ancientTree',
+  lair: { x: 3, z: 86 },
+  wander: 1,
+  treeClearRadius: 9,
+  // Tia quét hình quạt: hình quạt đỏ cảnh báo → hết giờ gồng thì mọi đồng minh trong quạt nhận sát thương (không đẩy lùi)
+  beam: {
+    length: 9, // m — chỉ bắt đầu gồng khi mục tiêu trong tầm này; hướng quạt khóa lúc bắt đầu gồng
+    angleDeg: 70,
+    windupSeconds: 1.5, // đứng yên, không đánh; bị choáng → hủy, hồi chiêu đếm lại
+    damage: 30, // qua Giáp và khiên Tù Và
+    cooldown: 10,
+    firstDelay: 6,
+    shake: { strength: 0.15, seconds: 0.2 }, // rung nhẹ, không hit-stop
+  },
+  // Hiệu ứng khi bị hạ — TẠM đang giống hệt Golem (màu đá, cùng độ rung), xem docs/decisions.md
+  deathFx: { colors: ['#78716c', '#a8a29e', '#38bdf8', '#e0f2fe'], shake: { strength: 0.3, seconds: 0.3 } },
+  // Triệu hồi bọ mỗi khi máu tụt qua một mốc (một đòn qua 2 mốc thì gọi cả 2 lượt). Bọ không rơi đồ, không hồi lại,
+  // biến mất khi Boss chết hoặc về hang (về hang thì các mốc đếm lại từ đầu).
+  summon: {
+    thresholds: [0.75, 0.5, 0.25],
+    count: 3,
+    type: 'mossBeetle',
+    level: 3, // chỉ số trại Vùng 3
+    radius: 2.5, // m — bọ xuất hiện vòng quanh Boss
+  },
+};
+
+// Định nghĩa loại thực thể. kind: chief | structure | soldier | monster | villager | node | building | pedestal | cage | chest.
+// Chỉ số chiến đấu là TẠM.
+export const ENTITIES = {
+  chief: {
+    kind: 'chief', name: 'Trưởng Làng', role: 'Chỉ huy', faction: 'ally',
+    maxHp: CHIEF.maxHp, sprite: 'chief', weapon: 'staff', ringSize: 1.4, attackStyle: 'bolt',
+  },
+  altar: {
+    kind: 'structure', name: 'Đài Tinh Thạch Gốc', role: 'Công trình lõi', faction: 'ally',
+    maxHp: 1000, sprite: 'altar', ringSize: 3.4,
+  },
+  pedestal: {
+    kind: 'pedestal', name: 'Bệ Đá Cổ', role: 'Nơi dựng Trụ Ánh Sáng', faction: 'ally',
+    sprite: 'pedestal', litSprite: 'tower', ringSize: 3.2,
+  },
+  // noShadow: vật thể nhỏ không đổ bóng (CLAUDE.md §3.5) — điểm khai thác, mỏ, lồng, rương, Hàng Rào
+  woodNode: {
+    kind: 'node', name: 'Gỗ Sồi', role: 'Điểm khai thác', faction: 'ally', resource: 'wood',
+    sprite: 'woodNode', ringSize: 1.8, noShadow: true,
+  },
+  stoneNode: {
+    kind: 'node', name: 'Đá Rêu', role: 'Điểm khai thác', faction: 'ally', resource: 'stone',
+    sprite: 'stoneNode', ringSize: 1.8, noShadow: true,
+  },
+  // Vườn Nấm: vừa có sẵn ở Vùng 0, vừa tự xây được (cùng một loại). maxStock/regen riêng (TẠM).
+  mushroomGarden: {
+    kind: 'node', name: 'Vườn Nấm', role: 'Nguồn Lương thực', faction: 'ally', resource: 'food',
+    sprite: 'mushroomGarden', ringSize: 1.8, maxStock: 15, regenSeconds: 20, noShadow: true,
+  },
+  // Mỏ quặng trong vùng sương (requiresLight: chỉ khai thác khi khu đã thắp trụ). maxStock/regen là TẠM.
+  copperMine: {
+    kind: 'node', name: 'Mỏ Đồng Đỏ', role: 'Mỏ quặng · Vùng 1', faction: 'ally', resource: 'copper',
+    sprite: 'copperMine', ringSize: 1.8, maxStock: 15, regenSeconds: 30, requiresLight: true, noShadow: true,
+  },
+  bluestoneMine: {
+    kind: 'node', name: 'Mỏ Lam Thạch', role: 'Mỏ quặng · Vùng 2', faction: 'ally', resource: 'bluestone',
+    sprite: 'bluestoneMine', ringSize: 1.8, maxStock: 15, regenSeconds: 40, requiresLight: true, noShadow: true,
+  },
+  amberMine: {
+    kind: 'node', name: 'Mỏ Hổ Phách', role: 'Mỏ quặng · Vùng 3', faction: 'ally', resource: 'amber',
+    sprite: 'amberMine', ringSize: 1.8, maxStock: 15, regenSeconds: 50, requiresLight: true, noShadow: true,
+  },
+  cage: {
+    kind: 'cage', name: 'Lồng Giam Dân Làng', role: 'Giải cứu dân làng', faction: 'ally',
+    sprite: 'cage', ringSize: 2, noShadow: true,
+  },
+  house: {
+    kind: 'building', name: 'Nhà Gỗ Dân Làng', role: 'Nhà ở · +4 dân', faction: 'ally',
+    sprite: 'house', ringSize: 2.2,
+  },
+  forge: {
+    kind: 'building', name: 'Lò Rèn Tinh Thạch', role: 'Rèn trang bị & vật phẩm', faction: 'ally',
+    sprite: 'forge', ringSize: 3.6,
+  },
+  trainingCamp: {
+    kind: 'building', name: 'Trại Huấn Luyện', role: 'Chiêu mộ & nâng Sao', faction: 'ally',
+    sprite: 'trainingCamp', ringSize: 3.6,
+  },
+  chest: {
+    kind: 'chest', name: 'Rương Chiến Lợi Phẩm', role: 'Mở sau khi dọn sạch trại', faction: 'ally',
+    sprite: 'chest', ringSize: 1.6, noShadow: true,
+  },
+  // Phần thưởng thắng Fog Raid: xuất hiện cạnh Đài, mở ngay được (không cần dọn trại)
+  fogChest: {
+    kind: 'chest', name: 'Rương Sương Mù', role: 'Phần thưởng đẩy lùi Fog Raid', faction: 'ally',
+    sprite: 'fogChest', ringSize: 1.6, noCamp: true, noShadow: true,
+  },
+  // Đợt 4B: công trình phòng thủ. noShadow: không đổ bóng (vật thể thấp, 3 cọc mỗi rào)
+  fence: {
+    kind: 'building', name: 'Hàng Rào Gỗ Đá', role: 'Phòng thủ · chặn quái Fog Raid', faction: 'ally',
+    maxHp: FENCE.maxHp, sprite: 'fence', ringSize: 3.6, noShadow: true,
+  },
+  watchtower: {
+    kind: 'building', name: 'Chòi Canh Tinh Thể', role: 'Phòng thủ · tự bắn quái', faction: 'ally',
+    sprite: 'watchtower', core: 'towerCore', ringSize: 2, attackStyle: 'beam',
+  },
+  storehouse: {
+    kind: 'building', name: 'Trại Khai Thác & Kho', role: 'Điểm tập kết tài nguyên', faction: 'ally',
+    sprite: 'storehouse', ringSize: 3.6,
+  },
+  villager: {
+    kind: 'villager', name: 'Dân Làng', role: 'Dân hậu phương', faction: 'ally',
+    maxHp: 40, // TẠM — dân không chết, HP chỉ để biết khi nào bỏ chạy/nghỉ
+    sprite: 'villager', ringSize: 1.2, moveSpeed: 3.5,
+  },
+  guard: {
+    kind: 'soldier', name: 'Vệ Binh Khiên Sồi', role: 'Binh lính · Tuyến trước', faction: 'ally', row: 'front',
+    maxHp: 120, damage: 6, attackInterval: 1.2, range: 1.2, moveSpeed: 5.5, armor: 3,
+    sprite: 'guard', weapon: 'spear', ringSize: 1.4, attackStyle: 'melee',
+  },
+  swordsman: {
+    kind: 'soldier', name: 'Kiếm Sĩ', role: 'Binh lính · Tuyến trước', faction: 'ally', row: 'front',
+    maxHp: 90, damage: 10, attackInterval: 0.9, range: 1.2, moveSpeed: 6, armor: 1, critChance: 0.15,
+    sprite: 'swordsman', weapon: 'sword', ringSize: 1.4, attackStyle: 'melee',
+  },
+  archer: {
+    kind: 'soldier', name: 'Cung Thủ', role: 'Binh lính · Tuyến sau', faction: 'ally', row: 'back',
+    maxHp: 60, damage: 8, attackInterval: 1.1, range: 7, moveSpeed: 5.5, armor: 0,
+    sprite: 'archer', weapon: 'bow', ringSize: 1.4, attackStyle: 'arrow',
+  },
+  mage: {
+    kind: 'soldier', name: 'Pháp Sư', role: 'Binh lính · Tuyến sau', faction: 'ally', row: 'back',
+    maxHp: 55, damage: 14, attackInterval: 1.6, range: 6, moveSpeed: 5.2, armor: 0,
+    sprite: 'mage', weapon: 'wand', ringSize: 1.4, attackStyle: 'orb',
+  },
+  mossBeetle: {
+    kind: 'monster', name: 'Bọ Cánh Cứng Rêu', role: 'Quái vật', faction: 'enemy',
+    maxHp: 60, damage: 5, attackInterval: 1.4, range: 1.2, moveSpeed: 3.5, aggroRadius: 7, leashRadius: 14,
+    sprite: 'beetle', ringSize: 1.7, loot: 'mossBeetle', attackStyle: 'melee',
+  },
+  beetleLord: {
+    kind: 'monster', name: 'Bọ Chúa Rêu', role: 'Quái vật · Đầu trại', faction: 'enemy',
+    maxHp: 180, damage: 10, attackInterval: 1.6, range: 1.5, moveSpeed: 3.2, aggroRadius: 8, leashRadius: 16,
+    sprite: 'beetle', scale: 1.4, tint: 0xc4b5fd, ringSize: 2.3, loot: 'beetleLord', attackStyle: 'melee',
+    armorBonus: 1, // cộng vào Giáp theo vùng (MONSTER_ARMOR)
+  },
+  // Tiểu Boss (TẠM): level 0 → không nhân máu theo vùng, Giáp = 0 + armorBonus 4. boss: kháng choáng, Chòi Canh không bắn
+  stoneGolem: {
+    kind: 'monster', name: 'Golem Đá', role: 'Tiểu Boss · Hang Đá', faction: 'enemy', boss: true, slam: GOLEM.slam, deathFx: GOLEM.deathFx,
+    maxHp: 1200, damage: 16, attackInterval: 2, range: 1.9, moveSpeed: 2.6, aggroRadius: 8, leashRadius: 14,
+    sprite: 'golem', ringSize: 3.2, loot: 'stoneGolem', lootRepeat: 'stoneGolemRepeat', attackStyle: 'melee',
+    armorBonus: 4, respawnSeconds: GOLEM.respawnSeconds,
+  },
+  // Boss Vùng (TẠM): level 0 → không nhân theo vùng, Giáp = armorBonus 5. Hạ 1 lần là xong (spawn respawn: false)
+  ancientTree: {
+    kind: 'monster', name: 'Cổ Thụ Hắc Ám', role: 'Boss Vùng · Lõi Rừng Sương Tím', faction: 'enemy', boss: true,
+    beam: ANCIENT_TREE.beam, summon: ANCIENT_TREE.summon, deathFx: ANCIENT_TREE.deathFx,
+    maxHp: 2600, damage: 22, attackInterval: 2.2, range: 2.4, moveSpeed: 1.8, aggroRadius: 9, leashRadius: 16,
+    sprite: 'ancientTree', scale: 1.4, ringSize: 4, loot: 'ancientTree', attackStyle: 'melee',
+    armorBonus: 5, unlocks: 'Thách Thức Sương Đêm',
+  },
+};
+
+export const SELECTION = {
+  decalY: 0.02, // decal mặt đất nằm sát cỏ
+  clickMaxMovePx: 5, // chuột di chuyển quá ngưỡng này giữa nhấn–thả thì không tính là click
+  pulseSpeed: 4,
+  pulseAmount: 0.06,
+  pingDuration: 0.5, // giây
+  pingSize: 0.9, // m
+  targetPulseSpeed: 9,
+  priorityRingScale: 1.15, // vòng mục tiêu ưu tiên to hơn vòng chọn
+  priorityPulseAmount: 0.12,
+  colors: { ally: 0xfde68a, enemy: 0xf87171, ping: 0xe7f5dc, priority: 0xfb923c, aura: 0x5eead4, range: 0xa7f3d0, slam: 0xef4444, beam: 0xc026d3 },
+};
+
+export const LIGHTING = {
+  sunColor: 0xfff1d6,
+  sunIntensity: 2.4,
+  sunOffset: { x: 12, y: 26, z: 16 }, // hướng nắng khi cameraYaw = 0; xoay theo camera
+  hemiSky: 0xcfe8ff,
+  hemiGround: 0x3d5a2a,
+  hemiIntensity: 1.3,
+  shadowMapSize: 2048,
+  shadowRange: 24, // nửa cạnh vùng bóng quanh Trưởng làng
+  fogColor: 0x9bb89a,
+  fogNear: 45,
+  fogFar: 95,
+};
+
+export const WORLD = {
+  seed: 1337,
+  treeCount: 440, // cùng mật độ cây như bản đồ 80 m cũ
+  treeClearRadius: 9, // khoảng trống quanh Đài Tinh Thạch Gốc
+  treeClearAroundSpots: 7, // khoảng trống quanh Bệ Đá Cổ / trại quái
+  treeClearAroundNodes: 2.5,
+  // Thực thể cố định khi bắt đầu ván mới (trại quái + Bệ Đá Cổ của 12 khu sương do state.js sinh ra).
+  // wander: bán kính quái đi lang thang quanh chỗ sinh ra.
+  spawns: [
+    { id: 'altar', type: 'altar', x: 0, z: 0 },
+    // Ván mới không có lính (chỉ 2 dân làng — Phần 2 của M3). Bật DEBUG_TEST_SQUAD để có sẵn 4 lính thử.
+    ...(DEBUG_TEST_SQUAD
+      ? [
+          { id: 'guard-1', type: 'guard', x: -1.2, z: 6.8 },
+          { id: 'swordsman-1', type: 'swordsman', x: 1.2, z: 6.8 },
+          { id: 'archer-1', type: 'archer', x: -1.6, z: 8.4 },
+          { id: 'mage-1', type: 'mage', x: 1.6, z: 8.4 },
+        ]
+      : []),
+    // Quái yếu lang thang ở Vùng 0
+    { id: 'beetle-1', type: 'mossBeetle', x: 9, z: -9, wander: 5 },
+    { id: 'beetle-2', type: 'mossBeetle', x: -13, z: -6, wander: 5 },
+    { id: 'beetle-3', type: 'mossBeetle', x: 11, z: 13, wander: 5 },
+    // Điểm khai thác Vùng 0 (TẠM vị trí)
+    { id: 'wood-1', type: 'woodNode', x: -14, z: 8 },
+    { id: 'wood-2', type: 'woodNode', x: -18, z: -4 },
+    { id: 'wood-3', type: 'woodNode', x: 6, z: 18 },
+    { id: 'stone-1', type: 'stoneNode', x: 16, z: 4 },
+    { id: 'stone-2', type: 'stoneNode', x: 14, z: -16 },
+    { id: 'stone-3', type: 'stoneNode', x: -6, z: -18 },
+    { id: 'garden-1', type: 'mushroomGarden', x: -10, z: 15 },
+    { id: 'garden-2', type: 'mushroomGarden', x: 20, z: -8 },
+  ],
+};

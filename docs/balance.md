@@ -1,0 +1,26 @@
+# Số đo & Cân bằng để sau
+
+Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân bằng sau" (tách từ `CLAUDE.md` mục 5). Luật gốc ở `docs/gameplay.md`; số `TẠM` chờ chốt và số đo thử từng đợt ở `docs/decisions.md`. Test `tests/sim.test.mjs` (đợt 1 thắng, N3) dựa trên các số này: chốt cân bằng mà test đỏ thì sửa kỳ vọng của test.
+
+## Hàng Rào Gỗ Đá
+
+- **Trước D6:** 4 bọ đợt 1 đập vỡ rào trong khoảng `29 s`, còn đợt 8 chỉ mất khoảng `11–12 s` (đo với quái cấp Vùng 3, rào `400 HP` cố định).
+- **Đã chốt ở D6 (audit vòng 3): máu rào theo cấp quái raid** (`400 × hpMul` → `400 / 680 / 1040`). Đo lại (không ai giữ, 4 rào, giây tới khi rào đầu tiên vỡ): quái V1 đợt 1 / 4 / 8 → `31 / 26 / 18 s`; V2 → `35 / 30 / 21 s`; V3 → `38 / 32 / 22 s`. Có rào thì Đài trụ thêm `14–36 s` (đợt 8 ít nhất, khoảng `14–18 s`).
+
+## Tiểu Boss Golem Đá
+
+- **Đã chốt ở D6 (audit vòng 3): giữ nguyên chỉ số Golem.** Đo lại (Trưởng làng đứng ngoài): 4 lính 1★ thua (Golem còn khoảng `510–524` máu); 4 lính 2★ bậc 2 thua sát nút (còn `72–88` máu); 6 lính 2★ thắng trong `23 s`, mất 1 lính; từ 3★ trở lên thắng trong `12–18 s` (choáng 3★ của Vệ Binh hủy cú đập).
+- **Số đo cũ:** 4 lính 5★ vũ khí bậc 3 (Trưởng làng đứng ngoài tầm phát hiện, đặt mục tiêu ưu tiên) hạ Golem trong khoảng `13.5 s`, chỉ dính 1 cú đập; 4 lính 1★ vũ khí bậc 1 thì cả đội chết khi Golem còn khoảng `549` máu.
+
+## Áp Lực Sương & Fog Raid
+
+- **Cân bằng độ khó để cuối M4:** không ai giữ Đài thì đợt 1 hạ Đài `1000 HP` trong khoảng `70 s`, còn đợt 8 chỉ mất `6–10 s` (đo với quái cấp Vùng 3). Giữ nguyên công thức tới khi kiểm thử 10 lính + 40 quái (cuối M4), cân bằng chung với Hàng Rào + Chòi Canh.
+- **Audit vòng 2 (mô phỏng, Trưởng làng đứng yên, mỗi cấu hình 2 lần):** luật cũ (cấp theo đợt) — 2 lính 1★ thua đợt 3 cả 6/6; 6 lính 3★ bậc 2 + 4 Chòi Canh thua đợt 5–6 cả 4/4; 8 lính 5★ bậc 3 + 4 chòi bậc 3 thắng đợt 5–8 cả 6/6. Luật mới — đợt 3 chỉ thắp Vùng 1 với 2 lính 1★: 1 thắng 1 thua (sát nút); đợt 5 thắp tới Vùng 2 với 6 lính 3★ + 4 chòi: thắng 2/2. Chưa thử: đợt raid ngay sau khi thắp trụ Vùng 2 / Vùng 3 đầu tiên (độ khó nhảy bậc ở đó).
+- **Audit vòng 3 (D6, mô phỏng, Trưởng làng đứng ở Đài, 3 seed mỗi ô):** đo theo tiến trình trước khi đổi luật — 2 lính 1★ đợt 3: thắng nhưng Đài còn tới `23%`; vừa thắp trụ V3 đầu tiên (8 lính 4★ bậc 3 + 4 chòi bậc 3, quái V3): chết `2–8/8` lính, có lần Đài còn `9%`; các mốc khác dễ (Đài ≥ `97%`).
+- **Đã chốt ở D6: cần ≥ `2` trụ sáng mới tính vùng** (`RAID.levelMinLitTowers`). Đo lại: vừa thắp trụ V3 đầu tiên → quái V2, thắng dễ, chết `0`; đủ 2 trụ V2 (6 lính 3★ bậc 2 + 4 chòi bậc 2, quái V2) → thắng, chết `0–2`, Đài ≥ `99%`; đủ 2 trụ V3 (8 lính 4★ bậc 3 + 4 chòi bậc 3, quái V3, đợt 7–8) → **vẫn rất khó**: chết `3–8/8`, Đài còn `1–11%`, **thua 1/6**; 10 lính 5★ bậc 4 → thắng, Đài ≥ `93%`. Đợt 3 đầu game (Đài còn `23%`) không đổi.
+  - **Để sau:** luật ≥ 2 trụ chỉ dời bước nhảy độ khó V3 muộn đi một trụ, chưa làm nó dịu hơn. Chạy lại với thời gian phớt lờ `0 s` cho số gần như y hệt → độ khó ở đây do chỉ số quái V3, không do luật chống thả diều. Xem lại chỉ số quái V3 khi chốt điểm «Chỉ số chiến đấu tạm» (`docs/decisions.md`).
+
+## Mục tiêu của quái Fog Raid (thả diều)
+
+- **Trước D6:** quái đuổi `10 m` rồi phát hiện lại ở `7–8 m`, nên Trưởng làng có thể kéo cả đợt chạy vòng.
+- **Đã chốt ở D6 (audit vòng 3):** bỏ đuổi thì phớt lờ phe ta `6 s` (`RAID.reaggroDelay`), khiêu khích Vệ Binh vẫn có tác dụng. Test `tests/raid.test.mjs` canh luật này (đặt thời gian phớt lờ `0` thì test đỏ). Mô phỏng raid ở trên để Trưởng làng đứng yên nên không đo được tác động lên lối chơi thả diều; cần thử tay.

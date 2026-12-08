@@ -1,0 +1,139 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { S, newGame, entitiesOf, findNonFinite, addSoldiers, run, seedRandom } from './helpers.mjs';
+import { serialize, hydrate } from '../src/storage.js';
+import { SAVE_VERSION } from '../src/config.js';
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const saveOf = (s) => clone(serialize(s));
+
+test('lưu rồi tải lại giữ nguyên thực thể và tiến trình', () => {
+  const s = newGame();
+  s.storage.wood = 123;
+  s.items.blueprint = 2;
+  const back = hydrate(saveOf(s));
+  assert.equal(back.saveVersion, SAVE_VERSION);
+  assert.equal(back.storage.wood, 123);
+  assert.equal(back.items.blueprint, 2);
+  assert.deepEqual(back.entities, s.entities);
+  assert.deepEqual(back.events, []);
+  assert.deepEqual(back.commands, []);
+});
+
+test('migrate save v1 → bản hiện tại: thêm raid, 2 Boss, cloakCore', () => {
+  const d = saveOf(newGame());
+  d.saveVersion = 1;
+  delete d.raid;
+  delete d.cloakCore;
+  d.entities = d.entities.filter((e) => e.type !== 'stoneGolem' && e.type !== 'ancientTree');
+  const back = hydrate(d);
+  assert.equal(back.raid.phase, 'CALM');
+  assert.equal(back.cloakCore, false);
+  assert.equal(entitiesOf(back, 'stoneGolem').length, 1);
+  assert.equal(entitiesOf(back, 'ancientTree').length, 1);
+});
+
+test('migrate không thêm Boss trùng nếu save đã có', () => {
+  const d = saveOf(newGame());
+  d.saveVersion = 2;
+  const back = hydrate(d);
+  assert.equal(entitiesOf(back, 'stoneGolem').length, 1);
+  assert.equal(entitiesOf(back, 'ancientTree').length, 1);
+});
+
+test('từ chối save của bản game mới hơn', () => {
+  const d = saveOf(newGame());
+  d.saveVersion = SAVE_VERSION + 1;
+  assert.throws(() => hydrate(d), /mới hơn/);
+});
+
+test('từ chối save có id trùng, loại thực thể lạ, HP hỏng', () => {
+  const dup = saveOf(newGame());
+  dup.entities.push(clone(dup.entities[0]));
+  assert.throws(() => hydrate(dup), /id trùng/);
+
+  const odd = saveOf(newGame());
+  odd.entities[0].type = 'dragon';
+  assert.throws(() => hydrate(odd), /loại thực thể lạ/);
+
+  const hp = saveOf(newGame());
+  hp.chief.hp = null;
+  assert.throws(() => hydrate(hp), /Trưởng làng/);
+});
+
+test('không lưu khi state có NaN', () => {
+  const s = newGame();
+  s.storage.food = NaN;
+  assert.throws(() => serialize(s), /NaN/);
+});
+
+test('vật phẩm / tài nguyên mới thêm vào game được điền 0 cho save cũ', () => {
+  const d = saveOf(newGame());
+  delete d.items.ancientCore;
+  delete d.storage.amber;
+  const back = hydrate(d);
+  assert.equal(back.items.ancientCore, 0);
+  assert.equal(back.storage.amber, 0);
+});
+
+test('trường không chứa tiến trình (camps, camera) thiếu thì điền mặc định', () => {
+  const d = saveOf(newGame());
+  delete d.camps;
+  delete d.camera;
+  const back = hydrate(d);
+  assert.equal(back.camps.length, 12);
+  assert.ok(back.camera);
+});
+
+// N1 (audit vòng 3): hydrate bù trường thiếu của từng thực thể, Trưởng làng và Fog Raid; không đè giá trị đã lưu.
+test('save cũ thiếu trường thực thể / Trưởng làng / raid được bù mặc định, giá trị đã lưu giữ nguyên', () => {
+  const s = newGame();
+  const g = S.addEntity(s, { id: 'guard-x', type: 'guard', x: 0, z: 6 });
+  g.stars = 4;
+  g.targetId = null;
+  const d = saveOf(s);
+  const saved = d.entities.find((e) => e.id === g.id);
+  delete saved.idle;
+  delete saved.hitCount;
+  delete d.chief.hornCooldown;
+  delete d.chief.carried.amber;
+  const pedestal = d.entities.find((e) => e.type === 'pedestal');
+  pedestal.tower = 'LIT';
+  const back = hydrate(d);
+  const bg = back.entities.find((e) => e.id === g.id);
+  assert.equal(bg.idle, 0);
+  assert.equal(bg.hitCount, 0);
+  assert.equal(bg.stars, 4, 'không đè Sao đã lưu');
+  assert.ok('targetId' in bg && bg.targetId === null);
+  assert.equal(back.chief.hornCooldown, 0);
+  assert.equal(back.chief.carried.amber, 0);
+  const bp = back.entities.find((e) => e.id === pedestal.id);
+  assert.equal(bp.tower, 'LIT', 'không đè trạng thái trụ');
+  assert.deepEqual(findNonFinite(back), []);
+});
+
+// Lỗi gốc của N1: trường thiếu → NaN xuất hiện lúc chơi → lần lưu sau bị từ chối. Chạy tiếp rồi lưu phải được.
+test('save cũ thiếu trường thực thể vẫn chơi tiếp và lưu lại được', () => {
+  const restore = seedRandom(8);
+  try {
+    const s = newGame();
+    addSoldiers(s, ['guard', 'mage']);
+    const d = saveOf(s);
+    for (const e of d.entities) {
+      if (e.type === 'guard' || e.type === 'mage') delete e.idle;
+      if (e.type === 'mossBeetle') {
+        delete e.stunTimer;
+        delete e.shredTimer;
+        delete e.cooldown;
+      }
+      if (e.type === 'villager') delete e.timer;
+    }
+    const back = hydrate(d);
+    back.commands.push({ type: 'ASSIGN_WORKER', id: 'wood-1' });
+    run(back, 5);
+    assert.deepEqual(findNonFinite(back), []);
+    assert.doesNotThrow(() => serialize(back));
+  } finally {
+    restore();
+  }
+});

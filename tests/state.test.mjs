@@ -1,0 +1,97 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { S, newGame, seedRandom, entitiesOf } from './helpers.mjs';
+import { VILLAGE, COMMANDER_CLOAK, WEAPON_TIERS, ENTITIES, TRAINING, ZONES } from '../src/config.js';
+
+test('ván mới: id không trùng, đủ thực thể khởi đầu', () => {
+  const s = newGame();
+  const ids = s.entities.map((e) => e.id);
+  assert.equal(new Set(ids).size, ids.length, 'id trùng');
+  assert.ok(!ids.includes('chief'), 'Trưởng làng không nằm trong entities');
+  assert.equal(entitiesOf(s, 'villager').length, 2);
+  assert.equal(s.entities.filter(S.isSoldier).length, 0);
+  assert.equal(entitiesOf(s, 'altar').length, 1);
+  assert.equal(entitiesOf(s, 'pedestal').length, 12);
+  assert.equal(s.camps.length, 12);
+  assert.equal(entitiesOf(s, 'stoneGolem').length, 1);
+  assert.equal(entitiesOf(s, 'ancientTree').length, 1);
+  assert.equal(S.populationOf(s), 2);
+  assert.equal(S.capacityOf(s), VILLAGE.baseCapacity);
+});
+
+test('state ván mới là dữ liệu thuần (JSON giữ nguyên)', () => {
+  const s = newGame();
+  assert.deepEqual(JSON.parse(JSON.stringify(s)), s);
+});
+
+test('trần dân số: Đài + 7 nhà = 30', () => {
+  const s = newGame();
+  for (let i = 0; i < VILLAGE.maxHouses; i++) S.addEntity(s, { id: S.newId(s, 'house'), type: 'house', x: i * 2, z: 10 });
+  assert.equal(S.capacityOf(s), 30);
+});
+
+test('trần đội hình theo Áo Choàng, Lõi Cổ Thụ → 10', () => {
+  const s = newGame();
+  for (const [tier, cap] of Object.entries(COMMANDER_CLOAK.squadCapByTier)) {
+    s.cloakTier = Number(tier);
+    assert.equal(S.squadCap(s), cap);
+  }
+  s.cloakCore = true;
+  assert.equal(S.squadCap(s), 10);
+});
+
+test('newId bỏ qua id đã có', () => {
+  const s = newGame();
+  s.nextId = 1;
+  S.addEntity(s, { id: 'house-1', type: 'house', x: 0, z: 10 });
+  assert.equal(S.newId(s, 'house'), 'house-2');
+});
+
+test('damageOf = gốc × Sao × bậc vũ khí', () => {
+  const s = newGame();
+  const g = S.addEntity(s, { id: 'guard-x', type: 'guard', x: 0, z: 5 });
+  assert.equal(S.damageOf(s, g), ENTITIES.guard.damage);
+  g.stars = 3;
+  s.classWeaponTier.guard = 2;
+  const expected = ENTITIES.guard.damage * (1 + 2 * TRAINING.statBonusPerStar) * WEAPON_TIERS[1].damageMul;
+  assert.ok(Math.abs(S.damageOf(s, g) - expected) < 1e-9);
+});
+
+test('maxHpOf lính tăng theo Sao', () => {
+  const s = newGame();
+  const g = S.addEntity(s, { id: 'guard-x', type: 'guard', x: 0, z: 5 });
+  g.stars = 5;
+  assert.equal(S.maxHpOf(g), Math.round(ENTITIES.guard.maxHp * (1 + 4 * TRAINING.statBonusPerStar)));
+});
+
+test('rollLoot: số lượng trong [min, max], chance 0 không rơi', () => {
+  const restore = seedRandom(42);
+  try {
+    for (let i = 0; i < 200; i++) {
+      const { resources, items } = S.rollLoot([
+        { resource: 'stone', min: 1, max: 3, chance: 1 },
+        { item: 'reviveCrystal', min: 1, max: 1, chance: 0 },
+      ]);
+      assert.ok(resources.stone >= 1 && resources.stone <= 3);
+      assert.equal(items.reviveCrystal, undefined);
+    }
+  } finally {
+    restore();
+  }
+});
+
+test('sương: Vùng 0 luôn sáng, khu sương bị che tới khi thắp trụ', () => {
+  const s = newGame();
+  s.chief.x = 0;
+  s.chief.z = 0;
+  assert.equal(S.isFogged(s, 5, 5), false);
+  const ped = entitiesOf(s, 'pedestal').find((p) => p.zone === 1);
+  const r = (ZONES[1].inner + ZONES[1].outer) / 2;
+  const far = S.sectorCenter(1, ped.quadrant);
+  assert.ok(Math.hypot(far.x, far.z) > r - 1);
+  assert.equal(S.isFogged(s, far.x, far.z), true);
+  ped.tower = 'LIT';
+  assert.equal(S.isFogged(s, far.x, far.z), false);
+  ped.tower = 'OFF';
+  assert.equal(S.isFogged(s, far.x, far.z), true, 'trụ Tắt sau Soft-Fail thì sương phủ lại');
+});

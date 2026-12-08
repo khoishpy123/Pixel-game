@@ -1,0 +1,1307 @@
+// Trưởng làng, đội lính bám đuôi, AI quái, đánh tự động, chết/ngất/hồi sinh, rơi đồ.
+// Không chạm DOM — báo ra ngoài bằng state.events.
+import {
+  CHIEF, MAP, ENTITIES, SQUAD, MONSTER, LOOT, SPRITE, FX, PROJECTILES, AURA, HORN, HEAL,
+  ZONE_MONSTERS, CULLING, HAUL, RESOURCE_ICONS, PATROL, COMBAT, RAID, RING, FENCE, WATCHTOWER, WEAPON_TIERS,
+} from './config.js';
+import { stepToward, slideMove, pushOutOfRock, GATES, gatePoint, outsideGateDistance } from './terrain.js';
+import { createSpriteMesh, releaseSpriteMesh } from './sprites.js';
+import {
+  findEntity, maxHpOf, isFogged, damageOf, weaponTierInfo, rollLoot, armorOf, breakthrough, rangeOf, critChanceOf,
+  removeEntity, freshBossFields, bossWindingUp, addEntity, newId,
+} from './state.js';
+
+const meshes = new Map(); // entityId → mesh thân (vũ khí là mesh con)
+let unitScene = null; // để tạo mesh cho đơn vị xuất hiện lúc đang chơi
+let fenceMask = 0; // bit các cửa đang bị Hàng Rào bịt — tính lại đầu mỗi frame từ state (không lưu)
+const pendingSummons = []; // bọ Boss gọi trong frame — thêm vào state sau vòng lặp thực thể
+
+// ---------- Khởi tạo mesh ----------
+
+function kindOf(e) {
+  return ENTITIES[e.type].kind;
+}
+
+function isUnit(e) {
+  const k = kindOf(e);
+  return k === 'chief' || k === 'soldier' || k === 'monster' || k === 'villager';
+}
+
+function addUnitMesh(scene, e) {
+  const def = ENTITIES[e.type];
+  const body = createSpriteMesh(def.sprite);
+  body.userData.entityId = e.id;
+  body.userData.baseScale = def.scale ?? 1;
+  const tint = ZONE_MONSTERS[e.level]?.tint ?? def.tint; // quái vùng sâu đổi màu theo vùng
+  if (tint) body.material.color.setHex(tint);
+  if (def.weapon) {
+    // Vũ khí là vật thể nhỏ: không đổ bóng (bóng thân đã đủ), bớt 1 draw call pha bóng mỗi đơn vị
+    const weapon = createSpriteMesh(def.weapon, { billboard: false, castShadow: false });
+    weapon.position.z = SPRITE.weaponLayerOffset;
+    weapon.userData.entityId = e.id;
+    weapon.userData.role = 'weapon';
+    body.add(weapon);
+  }
+  scene.add(body);
+  meshes.set(e.id, body);
+}
+
+export function createUnits(scene, state) {
+  unitScene = scene;
+  syncUnitLifecycle(state);
+}
+
+// Tạo mesh cho đơn vị mới trong state, gỡ mesh của đơn vị đã bị xóa khỏi state (lính mới, tải save…).
+function syncUnitLifecycle(state) {
+  const alive = new Set([state.chief.id]);
+  if (!meshes.has(state.chief.id)) addUnitMesh(unitScene, state.chief);
+  for (const e of state.entities) {
+    if (!isUnit(e)) continue;
+    alive.add(e.id);
+    if (!meshes.has(e.id)) addUnitMesh(unitScene, e);
+  }
+  for (const [id, mesh] of meshes) {
+    if (alive.has(id)) continue;
+    releaseSpriteMesh(mesh);
+    meshes.delete(id);
+  }
+}
+
+// Chỉ đơn vị còn sống/hiện hình mới chọn được.
+export function getSelectableMeshes() {
+  return [...meshes.values()].filter((m) => m.visible);
+}
+
+// ---------- Tiện ích ----------
+
+function dist(a, b) {
+  return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+function clampToMap(e) {
+  const limit = MAP.halfSize - MAP.walkMargin;
+  e.x = Math.min(limit, Math.max(-limit, e.x));
+  e.z = Math.min(limit, Math.max(-limit, e.z));
+}
+
+// facing theo màn hình: dấu của hướng (vx, vz) chiếu lên trục phải của camera.
+function faceDirection(state, e, vx, vz) {
+  const yaw = state.camera.yaw;
+  const dot = vx * Math.cos(yaw) - vz * Math.sin(yaw);
+  if (Math.abs(dot) > 1e-4) e.facing = Math.sign(dot);
+}
+
+// Mặt nạ cửa bịt mà đơn vị này phải tránh: chỉ quái Fog Raid (đang tấn công) bị Hàng Rào chặn
+function closedGatesFor(e) {
+  return e.raid && !e.raidRetreat ? fenceMask : 0;
+}
+
+function computeFenceMask(state) {
+  let mask = 0;
+  for (const f of state.entities) if (f.type === 'fence' && f.status === 'ALIVE') mask |= 1 << f.gate;
+  return mask;
+}
+
+// Đi về (tx, tz), tránh vành đá (đi vòng qua cửa); tới trong bán kính stopAt thì trả về true.
+// Quái bị Hổ Phách làm chậm đi chậm hơn.
+function moveToward(state, e, tx, tz, speed, dt, stopAt = 0) {
+  if ((e.slowTimer ?? 0) > 0) speed *= 1 - (e.slowMul ?? 0);
+  const step = stepToward(e, tx, tz, speed * dt, stopAt, closedGatesFor(e));
+  if (!step) {
+    e.moving = false;
+    return true;
+  }
+  e.moving = step.moved;
+  faceDirection(state, e, step.dx, step.dz);
+  return false;
+}
+
+function getAltar(state) {
+  return state.entities.find((e) => e.type === 'altar');
+}
+
+// Quái đang ngủ đông (trại ở xa) hoặc đang rút lui sau Soft-Fail coi như không có mặt
+function isAliveMonster(e) {
+  return e && kindOf(e) === 'monster' && e.status === 'ALIVE' && !e.asleep && !e.raidRetreat;
+}
+
+// Đơn vị phe ta mà quái được phép nhắm (Trưởng làng đang ngất thì không; dân làng đang bỏ chạy/nghỉ,
+// hoặc đang trú ẩn ở Đài trong Fog Raid thì không).
+function isTargetableAlly(state, e) {
+  if (!e || e.status !== 'ALIVE') return false;
+  const k = kindOf(e);
+  return k === 'chief' || k === 'soldier' || (k === 'villager' && !e.fleeing && !state.raidActive);
+}
+
+function aliveMonsters(state) {
+  return state.entities.filter(isAliveMonster);
+}
+
+// ---------- Sát thương, chết, ngất, rơi đồ ----------
+
+// Chí mạng chỉ có ở phe ta (Trưởng làng, binh lính)
+function canCrit(e) {
+  const k = kindOf(e);
+  return k === 'chief' || k === 'soldier';
+}
+
+// Một đòn đánh: chí mạng tung 1 lần cho cả đòn. Cận chiến trúng ngay; đánh xa bắn đạn, sát thương tính khi đạn chạm.
+// armorIgnore: tỉ lệ Giáp mục tiêu được bỏ qua (Song Tiễn 3★)
+function attack(state, attacker, target, baseDamage, armorIgnore = 0) {
+  attacker.idle = 0; // đang giao tranh → chưa hồi máu
+  const style = ENTITIES[attacker.type].attackStyle;
+  const crit = canCrit(attacker) && Math.random() < critChanceOf(attacker);
+  const damage = baseDamage * (crit ? COMBAT.critMultiplier : 1);
+  state.events.push({ type: 'attack', sourceId: attacker.id, targetId: target.id, style });
+  if (style === 'melee') {
+    strike(state, attacker, target, damage, crit, true);
+    return;
+  }
+  const p = { sourceId: attacker.id, targetId: target.id, damage, crit, style, x: attacker.x, z: attacker.z };
+  if (armorIgnore) p.armorIgnore = armorIgnore;
+  const shred = breakthrough(attacker, 3)?.armorShred; // Pháp Sư 3★: đòn trúng giảm Giáp quái
+  if (shred) Object.assign(p, { shred, shredSeconds: breakthrough(attacker, 3).shredSeconds });
+  const pierce = breakthrough(attacker, 5)?.pierceTargets; // Cung Thủ 5★: tên xuyên
+  if (pierce) Object.assign(p, { pierceLeft: pierce, pierceReach: breakthrough(attacker, 5).pierceReach, hitIds: [target.id] });
+  state.projectiles.push(p);
+}
+
+// Đòn trúng mục tiêu. Kiếm Sĩ 5★: chí mạng hồi máu theo phần sát thương gây ra.
+function strike(state, attacker, target, damage, crit, melee, armorIgnore = 0) {
+  const dealt = applyDamage(state, target, damage, attacker, { crit, melee, armorIgnore });
+  const lifesteal = attacker && crit && attacker.status === 'ALIVE' ? breakthrough(attacker, 5)?.critLifesteal : 0;
+  if (lifesteal && dealt > 0) heal(state, attacker, dealt * lifesteal);
+}
+
+function heal(state, e, amount) {
+  const before = e.hp;
+  e.hp = Math.min(maxHpOf(e), e.hp + amount);
+  const gained = e.hp - before;
+  if (gained > 0) state.events.push({ type: 'heal', id: e.id, amount: gained, x: e.x, z: e.z });
+}
+
+function updateProjectiles(state, dt) {
+  const step = PROJECTILES.speed * dt;
+  state.projectiles = state.projectiles.filter((p) => {
+    const target = findEntity(state, p.targetId);
+    if (!target || target.status !== 'ALIVE') return false; // mục tiêu đã chết → đạn tan
+    const dx = target.x - p.x;
+    const dz = target.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= PROJECTILES.hitRadius + step) {
+      if (p.shred && kindOf(target) === 'monster') {
+        target.shred = p.shred;
+        target.shredTimer = p.shredSeconds;
+      }
+      const source = findEntity(state, p.sourceId);
+      if (p.splash) splashOn(state, p, source, target);
+      if (p.slow) slowMonster(target, p.slow);
+      strike(state, source, target, p.damage, p.crit, false, p.armorIgnore ?? 0);
+      return pierceOn(state, p, target);
+    }
+    p.x += (dx / d) * step;
+    p.z += (dz / d) * step;
+    return true;
+  });
+}
+
+// Chòi Canh lõi Lam Thạch+: quái quanh mục tiêu nhận một phần sát thương (lõi Hổ Phách: bị làm chậm luôn)
+function splashOn(state, p, source, hit) {
+  for (const m of aliveMonsters(state)) {
+    if (m === hit || dist(m, hit) > p.splash.radius) continue;
+    if (source?.type === 'watchtower' && ENTITIES[m.type].boss) continue; // Chòi Canh không bắn Boss
+    if (p.slow) slowMonster(m, p.slow);
+    applyDamage(state, m, p.damage * p.splash.mul, source);
+  }
+}
+
+function slowMonster(m, slow) {
+  if (kindOf(m) !== 'monster') return;
+  m.slowMul = slow.mul;
+  m.slowTimer = slow.seconds;
+}
+
+// Tên xuyên: trúng xong bay tiếp tới quái gần chỗ trúng nhất chưa bị mũi này trúng (true = đạn còn bay).
+function pierceOn(state, p, hit) {
+  if (!(p.pierceLeft > 1)) return false;
+  const next = nearest(hit, aliveMonsters(state).filter((m) => !p.hitIds.includes(m.id)), p.pierceReach);
+  if (!next) return false;
+  p.pierceLeft -= 1;
+  p.hitIds.push(next.id);
+  p.targetId = next.id;
+  return true;
+}
+
+// Giáp trừ trước (tối thiểu COMBAT.minDamage), rồi khiên Tù Và hấp thụ, phần còn lại mới trừ HP.
+// event.amount = HP thật bị mất. Trả về sát thương sau Giáp (cho hút máu).
+// trueDamage: bỏ qua Giáp (sát thương phản của Vệ Binh 5★). armorIgnore: bỏ qua floor(Giáp × tỉ lệ) (Song Tiễn).
+function applyDamage(state, target, amount, source, { crit = false, melee = false, trueDamage = false, armorIgnore = 0 } = {}) {
+  if (target.status !== 'ALIVE') return 0;
+  target.idle = 0; // bị đánh (kể cả khiên đỡ hết) → đang giao tranh
+  if (!trueDamage) {
+    const armor = armorOf(target);
+    amount = Math.max(COMBAT.minDamage, amount - (armor - Math.floor(armor * armorIgnore)));
+  }
+  const dealt = amount;
+  let absorbed = 0;
+  if ((target.shield ?? 0) > 0) {
+    absorbed = Math.min(target.shield, amount);
+    target.shield -= absorbed;
+    amount -= absorbed;
+  }
+  target.hp = Math.max(0, target.hp - amount);
+  state.events.push({ type: 'damage', targetId: target.id, sourceId: source?.id ?? null, amount, absorbed, crit, x: target.x, z: target.z });
+
+  const kind = kindOf(target);
+  // Dân làng không chết: HP không xuống dưới 1; bị đánh là bỏ việc chạy về Đài (economy.js lo việc chạy/nghỉ)
+  if (kind === 'villager') {
+    target.hp = Math.max(1, target.hp);
+    if (!target.fleeing) {
+      target.fleeing = true;
+      state.events.push({ type: 'villagerFled', id: target.id });
+    }
+    return dealt;
+  }
+  // Quái bị đánh từ ngoài tầm phát hiện vẫn quay sang đánh trả
+  if (kind === 'monster' && !target.targetId && !target.returning && source && isTargetableAlly(state, source)) {
+    target.targetId = source.id;
+  }
+  // Vệ Binh 5★ Tường Sồi: phản một phần sát thương cận chiến (bỏ qua Giáp, không phản ngược lại)
+  const reflect = melee && source && source.status === 'ALIVE' ? breakthrough(target, 5)?.reflectMelee : 0;
+  if (reflect) applyDamage(state, source, dealt * reflect, target, { trueDamage: true });
+
+  if (target.hp > 0) return dealt;
+  if (target.type === 'fence') breakFence(state, target);
+  else if (kind === 'monster') killMonster(state, target, source);
+  else if (kind === 'soldier') killSoldier(state, target);
+  else if (kind === 'chief') faintChief(state);
+  return dealt;
+}
+
+function clearReferencesTo(state, id) {
+  if (state.priorityTargetId === id) state.priorityTargetId = null;
+  if (state.selectedEntityId === id) state.selectedEntityId = null;
+}
+
+// Hàng Rào về 0 HP: vỡ hẳn, cửa mở lại ngay (muốn bịt phải xây lại đủ giá). Gỡ khỏi state ở đầu frame sau
+// (không xóa giữa vòng lặp thực thể).
+function breakFence(state, f) {
+  f.status = 'DEAD';
+  fenceMask &= ~(1 << f.gate); // cửa mở lại ngay trong frame này, không đợi tính lại đầu frame sau
+  state.events.push({ type: 'fenceBroken', id: f.id, gate: GATES[f.gate].name, x: f.x, z: f.z });
+  clearReferencesTo(state, f.id);
+}
+
+// Quái do lính tuần tra hạ (quanh Đài): đồ rơi vào thẳng kho; còn lại vào túi Trưởng làng như cũ.
+function killMonster(state, m, source) {
+  const def = ENTITIES[m.type];
+  m.status = 'DEAD';
+  m.targetId = null;
+  m.moving = false;
+  m.respawnTimer = def.respawnSeconds ?? MONSTER.respawnSeconds;
+  clearReferencesTo(state, m.id);
+
+  // Boss: lần hạ đầu và các lần sau dùng 2 bảng rơi đồ khác nhau. Bọ do Boss gọi ra không rơi đồ.
+  const table = m.summonerId ? null : def.lootRepeat && (m.kills ?? 0) > 0 ? def.lootRepeat : def.loot;
+  if (def.boss) {
+    m.kills = (m.kills ?? 0) + 1;
+    Object.assign(m, freshBossFields(def));
+    despawnSummons(state, m.id);
+    state.events.push({
+      type: 'bossKilled', id: m.id, name: def.name, kills: m.kills, x: m.x, z: m.z,
+      respawnSeconds: def.respawnSeconds ?? null, unlocks: def.unlocks ?? null,
+    });
+  }
+  const { resources: drops, items } = rollLoot(LOOT.tables[table]);
+  // Lính tuần tra hạ, Chòi Canh hạ, hoặc quái Fog Raid (đánh ngay trong làng): đồ rơi vào thẳng kho
+  const byTower = source?.type === 'watchtower';
+  const byPatrol = (source && kindOf(source) === 'soldier' && !source.squad) || m.raid || byTower;
+  const bag = byPatrol ? state.storage : state.chief.carried;
+  for (const [res, n] of Object.entries(drops)) bag[res] += n;
+  for (const [item, n] of Object.entries(items)) state.items[item] += n; // vật phẩm vào thẳng túi, không mất khi ngất
+  if (Object.keys(items).length > 0) state.events.push({ type: 'itemsGained', items });
+  state.events.push({ type: 'died', id: m.id, x: m.x, z: m.z });
+  if (Object.keys(drops).length === 0) return;
+  if (byPatrol) state.events.push({ type: 'patrolLoot', items: drops, x: m.x, z: m.z, byTower });
+  else state.events.push({ type: 'loot', items: drops, x: m.x, z: m.z });
+}
+
+function killSoldier(state, s) {
+  s.status = 'DEAD';
+  s.hp = 0;
+  s.targetId = null;
+  s.moving = false;
+  clearReferencesTo(state, s.id);
+  state.events.push({ type: 'died', id: s.id, x: s.x, z: s.z });
+}
+
+function faintChief(state) {
+  const c = state.chief;
+  c.status = 'FAINTED';
+  c.faintTimer = CHIEF.faintSeconds;
+  c.moving = false;
+  c.targetId = null;
+  state.priorityTargetId = null;
+  const lost = {};
+  for (const res of Object.keys(c.carried)) {
+    const n = Math.floor(c.carried[res] * CHIEF.carriedLossRatio);
+    if (n > 0) {
+      c.carried[res] -= n;
+      lost[res] = n;
+    }
+  }
+  state.events.push({ type: 'faint', lost });
+}
+
+function wakeChief(state) {
+  const c = state.chief;
+  const altar = getAltar(state);
+  c.status = 'ALIVE';
+  c.hp = Math.ceil(CHIEF.maxHp * CHIEF.wakeHpRatio);
+  c.x = altar.x + CHIEF.wakeOffset.x;
+  c.z = altar.z + CHIEF.wakeOffset.z;
+  c.cooldown = 0;
+  state.events.push({ type: 'wake' });
+}
+
+function depositCarried(state) {
+  const c = state.chief;
+  if (c.status !== 'ALIVE' || dist(c, getAltar(state)) > LOOT.depositRadius) return;
+  const moved = {};
+  for (const [res, n] of Object.entries(c.carried)) {
+    if (n <= 0) continue;
+    state.storage[res] += n;
+    c.carried[res] = 0;
+    moved[res] = n;
+  }
+  if (Object.keys(moved).length > 0) state.events.push({ type: 'deposit', items: moved });
+}
+
+// ---------- Trưởng làng ----------
+
+function updateChief(state, dt, axis) {
+  const c = state.chief;
+  if (c.status === 'FAINTED') {
+    c.faintTimer -= dt;
+    if (c.faintTimer <= 0) wakeChief(state);
+    return;
+  }
+
+  // Di chuyển theo camera: axis.y > 0 = lên màn hình
+  const yaw = state.camera.yaw;
+  c.moving = axis.x !== 0 || axis.y !== 0;
+  if (c.moving) {
+    const vx = Math.cos(yaw) * axis.x - Math.sin(yaw) * axis.y;
+    const vz = -Math.sin(yaw) * axis.x - Math.cos(yaw) * axis.y;
+    slideMove(c, c.x + vx * CHIEF.moveSpeed * dt, c.z + vz * CHIEF.moveSpeed * dt); // vành đá chặn, trượt dọc vách
+    c.heading = Math.atan2(vx, vz);
+    if (axis.x !== 0) c.facing = Math.sign(axis.x);
+  }
+
+  // Đánh thường: ưu tiên mục tiêu chuột phải, không thì quái gần nhất trong tầm
+  c.cooldown = Math.max(0, c.cooldown - dt);
+  const priority = findEntity(state, state.priorityTargetId);
+  let target = isAliveMonster(priority) && dist(c, priority) <= CHIEF.range ? priority : null;
+  if (!target) target = nearest(c, aliveMonsters(state), CHIEF.range);
+  c.targetId = target?.id ?? null;
+  if (target && c.cooldown <= 0) {
+    if (!c.moving) faceDirection(state, c, target.x - c.x, target.z - c.z);
+    attack(state, c, target, damageOf(state, c));
+    c.cooldown = CHIEF.attackInterval;
+  }
+}
+
+function nearest(from, list, maxDist = Infinity) {
+  let best = null;
+  let bestD = maxDist;
+  for (const e of list) {
+    const d = dist(from, e);
+    if (d <= bestD) {
+      best = e;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+// ---------- Đội hình ----------
+
+// Vị trí bán nguyệt sau lưng Trưởng làng: hàng trước = cận chiến, hàng sau = đánh xa.
+// Khi Trưởng làng ngất, cả đội rút về quanh Đài.
+function formationSlots(state) {
+  const c = state.chief;
+  const fainted = c.status === 'FAINTED';
+  const anchor = fainted ? getAltar(state) : c;
+  const heading = fainted ? Math.PI : c.heading;
+  const bx = -Math.sin(heading);
+  const bz = -Math.cos(heading);
+  const shrink = state.hornRecallTimer > 0 ? HORN.recallFormationScale : 1; // Tù Và: đội co sát lại
+  const slots = new Map();
+  for (const row of ['front', 'back']) {
+    const members = state.entities.filter((e) => e.status === 'ALIVE' && e.squad && ENTITIES[e.type].row === row);
+    const radius = (row === 'front' ? SQUAD.frontRadius : SQUAD.backRadius) * shrink;
+    const arc = ((row === 'front' ? SQUAD.frontArcDeg : SQUAD.backArcDeg) * Math.PI) / 180;
+    members.forEach((e, i) => {
+      const t = members.length === 1 ? 0 : (i / (members.length - 1) - 0.5) * arc;
+      const cos = Math.cos(t);
+      const sin = Math.sin(t);
+      slots.set(e.id, {
+        x: anchor.x + (bx * cos + bz * sin) * radius,
+        z: anchor.z + (-bx * sin + bz * cos) * radius,
+      });
+    });
+  }
+  return slots;
+}
+
+function pickSoldierTarget(state, s) {
+  const c = state.chief;
+  // Mục tiêu ưu tiên còn tồn tại nghĩa là chưa chạy xa quá priorityCancelRange (tự hủy ở updateCombat)
+  const priority = findEntity(state, state.priorityTargetId);
+  if (isAliveMonster(priority)) return priority;
+  const current = findEntity(state, s.targetId);
+  if (isAliveMonster(current) && dist(current, c) <= SQUAD.leashFromChief) return current;
+  const nearby = aliveMonsters(state).filter((m) => dist(m, c) <= SQUAD.engageRadius);
+  return nearest(s, nearby);
+}
+
+// Tiến tới trong tầm rồi đánh mục tiêu
+function engage(state, s, target, damage, interval, dt) {
+  const def = ENTITIES[s.type];
+  const range = rangeOf(s);
+  const inRange = moveToward(state, s, target.x, target.z, def.moveSpeed, dt, range * SQUAD.approachRangeRatio);
+  if (inRange || dist(s, target) <= range) {
+    faceDirection(state, s, target.x - s.x, target.z - s.z);
+    if (s.cooldown <= 0) {
+      soldierAttack(state, s, target, damage);
+      s.cooldown = interval;
+    }
+  }
+}
+
+// ---------- Kỹ năng binh chủng & đột phá Sao ----------
+
+// Đòn đánh của lính kèm kỹ năng: Vệ Binh khiêu khích (+ choáng 3★), Kiếm Sĩ chém quạt 3★,
+// Cung Thủ song tiễn 3★, Pháp Sư sóng hồi máu 5★ (giảm Giáp 3★ và tên xuyên 5★ gắn vào đạn ở attack()).
+function soldierAttack(state, s, target, damage) {
+  s.hitCount = (s.hitCount ?? 0) + 1;
+  const n = s.hitCount;
+  const b3 = breakthrough(s, 3);
+  const b5 = breakthrough(s, 5);
+  if (s.type === 'guard') {
+    taunt(state, s, b5?.tauntRadius ?? COMBAT.guardTauntRadius);
+    attack(state, s, target, damage);
+    if (b3 && n % b3.everyNthHit === 0) stun(state, target, b3.stunSeconds);
+  } else if (s.type === 'swordsman') {
+    attack(state, s, target, damage);
+    if (b3 && n % b3.everyNthHit === 0) cleave(state, s, target, damage, b3);
+  } else if (s.type === 'archer' && b3) {
+    const range = rangeOf(s);
+    const others = aliveMonsters(state).filter((m) => m !== target && dist(s, m) <= range);
+    const second = nearest(target, others) ?? target; // mũi thứ 2 bắn quái khác trong tầm nếu có
+    attack(state, s, target, damage * b3.arrowDamageMul, b3.armorIgnore);
+    attack(state, s, second, damage * b3.arrowDamageMul, b3.armorIgnore);
+  } else {
+    if (s.type === 'mage' && b5 && n % b5.everyNthHit === 0) healWave(state, s, b5);
+    attack(state, s, target, damage);
+  }
+}
+
+// Quái quanh Vệ Binh bị kéo sang đánh Vệ Binh, khóa mục tiêu trong COMBAT.tauntSeconds
+function taunt(state, guard, radius) {
+  for (const m of aliveMonsters(state)) {
+    if (dist(m, guard) > radius) continue;
+    m.tauntId = guard.id;
+    m.tauntTimer = COMBAT.tauntSeconds;
+    m.targetId = guard.id;
+    m.returning = false;
+  }
+}
+
+function stun(state, m, seconds) {
+  if (m.status !== 'ALIVE' || kindOf(m) !== 'monster') return;
+  const resist = ENTITIES[m.type].boss ? COMBAT.bossStunResist : 0; // Boss (M4) kháng một phần
+  m.stunTimer = Math.max(m.stunTimer ?? 0, seconds * (1 - resist));
+  m.moving = false;
+  // Choáng hủy chiêu Boss đang gồng (đập đất / tia quạt), hồi chiêu đếm lại từ đầu
+  const def = ENTITIES[m.type];
+  if ((m.slamWindup ?? 0) > 0) {
+    m.slamWindup = 0;
+    m.slamTimer = def.slam.cooldown;
+    state.events.push({ type: 'slamCancelled', id: m.id, x: m.x, z: m.z });
+  }
+  if ((m.beamWindup ?? 0) > 0) {
+    m.beamWindup = 0;
+    m.beamTimer = def.beam.cooldown;
+    state.events.push({ type: 'beamCancelled', id: m.id, x: m.x, z: m.z });
+  }
+  state.events.push({ type: 'stunned', id: m.id, x: m.x, z: m.z });
+}
+
+// Chém lan: thêm quái trong hình quạt trước mặt (tối đa cleaveMaxTargets kể cả mục tiêu chính), mỗi con tính chí mạng riêng
+function cleave(state, s, target, damage, b) {
+  const ax = target.x - s.x;
+  const az = target.z - s.z;
+  const al = Math.hypot(ax, az) || 1;
+  const cosHalf = Math.cos((b.cleaveArcDeg * Math.PI) / 360);
+  const extra = aliveMonsters(state)
+    .filter((m) => {
+      if (m === target) return false;
+      const d = dist(s, m);
+      if (d > b.cleaveRange) return false;
+      return d < 1e-3 || ((m.x - s.x) * ax + (m.z - s.z) * az) / (d * al) >= cosHalf;
+    })
+    .sort((a, c) => dist(s, a) - dist(s, c))
+    .slice(0, b.cleaveMaxTargets - 1);
+  state.events.push({ type: 'cleave', id: s.id, x: s.x, z: s.z, dx: ax / al, dz: az / al });
+  for (const m of extra) {
+    const crit = Math.random() < critChanceOf(s);
+    strike(state, s, m, damage * (crit ? COMBAT.critMultiplier : 1), crit, true);
+  }
+}
+
+// Sóng hồi máu: hồi healRatio MaxHP cho healTargets đồng minh (Trưởng làng + lính) thấp máu nhất quanh Pháp Sư
+function healWave(state, mage, b) {
+  const allies = [state.chief, ...state.entities]
+    .filter((e) => (e === state.chief || kindOf(e) === 'soldier') && e.status === 'ALIVE')
+    .filter((e) => dist(e, mage) <= b.healRadius && e.hp < maxHpOf(e))
+    .sort((a, c) => a.hp / maxHpOf(a) - c.hp / maxHpOf(c))
+    .slice(0, b.healTargets);
+  if (allies.length === 0) return; // không ai cần hồi: không phát sóng (vẫn tính là đòn thứ N)
+  state.events.push({ type: 'healWave', id: mage.id, x: mage.x, z: mage.z });
+  for (const e of allies) heal(state, e, maxHpOf(e) * b.healRatio);
+}
+
+// Lính tuần tra: đánh quái lọt vào gần Đài, bỏ khi quái chạy xa; rảnh thì đi loanh quanh Đài.
+function pickPatrolTarget(state, s) {
+  const altar = getAltar(state);
+  const current = findEntity(state, s.targetId);
+  if (isAliveMonster(current) && dist(current, altar) <= PATROL.leashRadius) return current;
+  return nearest(s, aliveMonsters(state).filter((m) => dist(m, altar) <= PATROL.engageRadius));
+}
+
+function updatePatrol(state, s, dt, damage, interval) {
+  const def = ENTITIES[s.type];
+  const target = pickPatrolTarget(state, s);
+  s.targetId = target?.id ?? null;
+  if (target) {
+    s.patrolX = null;
+    s.patrolZ = null;
+    engage(state, s, target, damage, interval, dt);
+    return;
+  }
+  const altar = getAltar(state);
+  if (s.patrolX === null) {
+    s.moving = false;
+    s.patrolWait -= dt;
+    if (s.patrolWait > 0) return;
+    const a = Math.random() * Math.PI * 2;
+    const r = PATROL.radius * (PATROL.minRadiusRatio + (1 - PATROL.minRadiusRatio) * Math.random());
+    s.patrolX = altar.x + Math.cos(a) * r;
+    s.patrolZ = altar.z + Math.sin(a) * r;
+  }
+  const far = dist(s, altar) > PATROL.radius + PATROL.hurryMargin; // vừa bị đổi sang tuần tra ở xa → đi nhanh về
+  const speed = def.moveSpeed * (far ? 1 : PATROL.walkRatio);
+  if (moveToward(state, s, s.patrolX, s.patrolZ, speed, dt, SQUAD.slotTolerance)) {
+    s.patrolX = null;
+    s.patrolZ = null;
+    s.patrolWait = PATROL.pauseMin + Math.random() * (PATROL.pauseMax - PATROL.pauseMin);
+  }
+}
+
+function updateSoldier(state, s, dt, slots) {
+  if (s.status !== 'ALIVE') return;
+  const def = ENTITIES[s.type];
+  s.cooldown = Math.max(0, s.cooldown - dt);
+
+  // Vòng Hào Quang: đứng gần Trưởng làng (ông còn tỉnh) thì đánh mạnh và nhanh hơn
+  const c = state.chief;
+  s.inAura = c.status === 'ALIVE' && dist(s, c) <= AURA.radius;
+  const damage = damageOf(state, s) * (s.inAura ? 1 + AURA.damageBonus : 1);
+  const interval = def.attackInterval / (s.inAura ? 1 + AURA.attackSpeedBonus : 1);
+
+  // Lính ngoài đội hình: tuần tra quanh Đài (không theo mục tiêu chuột phải, không bị Tù Và kéo về)
+  if (!s.squad) {
+    updatePatrol(state, s, dt, damage, interval);
+    return;
+  }
+
+  // Trưởng làng ngất → rút về Đài; Tù Và → bỏ mục tiêu, chạy gấp về sát Trưởng làng
+  const recalling = state.hornRecallTimer > 0;
+  const retreating = c.status === 'FAINTED';
+  const target = retreating || recalling ? null : pickSoldierTarget(state, s);
+  s.targetId = target?.id ?? null;
+
+  if (target) {
+    engage(state, s, target, damage, interval, dt);
+    return;
+  }
+
+  const slot = slots.get(s.id);
+  const d = dist(s, slot);
+  let speed = def.moveSpeed * (d > SQUAD.catchUpDistance ? SQUAD.catchUpMultiplier : 1);
+  if (recalling) speed = def.moveSpeed * HORN.recallSpeedMultiplier;
+  moveToward(state, s, slot.x, slot.z, speed, dt, SQUAD.slotTolerance);
+}
+
+// Hồi máu ngoài giao tranh (không áp dụng trong Fog Raid).
+// Trưởng làng hồi miễn phí; lính hồi nhanh khi kho còn Lương thực và trả Lương thực khi hồi đầy.
+function regenerate(state, dt) {
+  if (state.raidActive) return;
+  const c = state.chief;
+  if (c.status === 'ALIVE') {
+    c.idle += dt;
+    if (c.idle >= HEAL.outOfCombatSeconds && c.hp < CHIEF.maxHp) {
+      c.hp = Math.min(CHIEF.maxHp, c.hp + CHIEF.maxHp * HEAL.chiefPercentPerSecond * dt);
+    }
+  }
+  for (const s of state.entities) {
+    if (kindOf(s) !== 'soldier' || s.status !== 'ALIVE') continue;
+    s.idle += dt;
+    const maxHp = maxHpOf(s);
+    if (s.idle < HEAL.outOfCombatSeconds || s.hp >= maxHp) continue;
+    const hasFood = state.storage.food >= HEAL.soldierFoodOnFull;
+    const rate = hasFood ? HEAL.soldierPercentPerSecond : HEAL.soldierPercentNoFood;
+    s.hp = Math.min(maxHp, s.hp + maxHp * rate * dt);
+    if (s.hp >= maxHp) {
+      const foodSpent = state.storage.food >= HEAL.soldierFoodOnFull ? HEAL.soldierFoodOnFull : 0;
+      state.storage.food -= foodSpent;
+      state.events.push({ type: 'healedFull', id: s.id, foodSpent });
+    }
+  }
+}
+
+// Mục tiêu ưu tiên chạy xa Trưởng làng quá priorityCancelRange thì tự hủy
+function checkPriorityRange(state) {
+  const p = findEntity(state, state.priorityTargetId);
+  if (!p) return;
+  if (!isAliveMonster(p) || dist(p, state.chief) > SQUAD.priorityCancelRange) {
+    state.priorityTargetId = null;
+    state.events.push({ type: 'priorityLost', id: p.id });
+  }
+}
+
+// Khiên hết giờ thì mất phần còn lại
+function tickShield(e, dt) {
+  if ((e.shieldTimer ?? 0) <= 0) return;
+  e.shieldTimer = Math.max(0, e.shieldTimer - dt);
+  if (e.shieldTimer === 0) e.shield = 0;
+}
+
+function blowHorn(state) {
+  const c = state.chief;
+  if (c.status !== 'ALIVE') return;
+  if (c.hornCooldown > 0) {
+    state.events.push({ type: 'hornNotReady', seconds: c.hornCooldown });
+    return;
+  }
+  c.hornCooldown = HORN.cooldown;
+  state.hornRecallTimer = HORN.recallSeconds;
+  const squad = state.entities.filter((e) => kindOf(e) === 'soldier' && e.status === 'ALIVE' && e.squad); // lính tuần tra không bị gọi về
+  for (const e of [c, ...squad]) {
+    e.shield = HORN.shieldAmount;
+    e.shieldTimer = HORN.shieldSeconds;
+  }
+  for (const s of squad) s.targetId = null;
+  state.events.push({ type: 'horn', x: c.x, z: c.z });
+}
+
+// ---------- Quái ----------
+
+// Zone Culling: trại cách Trưởng làng > sleepDistance thì ngủ, < wakeDistance mới thức (có ngưỡng trễ).
+function updateCampSleep(state) {
+  const c = state.chief;
+  for (const camp of state.camps) {
+    const d = dist(camp, c);
+    const asleep = camp.asleep ? d > CULLING.wakeDistance : d > CULLING.sleepDistance;
+    if (asleep === camp.asleep) continue;
+    camp.asleep = asleep;
+    for (const m of state.entities) if (m.campId === camp.id && kindOf(m) === 'monster') m.asleep = asleep;
+  }
+  // Boss có hang riêng: ngủ đông theo khoảng cách tới hang, nhưng không bao giờ ngủ khi đang giao chiến / về hang / gồng đập
+  for (const m of state.entities) {
+    if (!ENTITIES[m.type].boss || m.raid) continue;
+    if (m.status === 'ALIVE' && (m.targetId || m.returning || bossWindingUp(m))) {
+      m.asleep = false;
+      continue;
+    }
+    const d = Math.hypot(m.homeX - c.x, m.homeZ - c.z);
+    m.asleep = m.asleep ? d > CULLING.wakeDistance : d > CULLING.sleepDistance;
+  }
+}
+
+function updateMonster(state, m, dt) {
+  const def = ENTITIES[m.type];
+  if (m.status === 'DEAD') {
+    // Đồng hồ hồi sinh chạy cả khi ngủ đông (Boss hồi sau 10 phút dù Trưởng làng ở xa)
+    if (!m.respawn) return; // quái trại: chết là hết
+    m.respawnTimer -= dt;
+    if (m.respawnTimer <= 0) respawnMonster(state, m);
+    return;
+  }
+  if (m.asleep) return; // ngủ đông: bỏ qua AI
+  m.cooldown = Math.max(0, m.cooldown - dt);
+  m.tauntTimer = Math.max(0, (m.tauntTimer ?? 0) - dt);
+  if ((m.shredTimer ?? 0) > 0) {
+    m.shredTimer = Math.max(0, m.shredTimer - dt);
+    if (m.shredTimer === 0) m.shred = 0;
+  }
+  if ((m.slowTimer ?? 0) > 0) m.slowTimer = Math.max(0, m.slowTimer - dt);
+  if ((m.stunTimer ?? 0) > 0) {
+    m.stunTimer = Math.max(0, m.stunTimer - dt); // choáng: đứng yên, không đánh
+    m.moving = false;
+    return;
+  }
+  if (m.raid) {
+    updateRaidMonster(state, m, def, dt);
+    return;
+  }
+  // Boss gọi bọ khi máu tụt qua mốc (kể cả lúc đang gồng)
+  if (def.summon) checkSummons(state, m, def);
+  // Boss đang gồng chiêu: đứng yên, không đánh; hết giờ gồng thì ra chiêu
+  if (m.slamWindup > 0) {
+    m.moving = false;
+    m.slamWindup = Math.max(0, m.slamWindup - dt);
+    if (m.slamWindup === 0) groundSlam(state, m);
+    return;
+  }
+  if (m.beamWindup > 0) {
+    m.moving = false;
+    m.beamWindup = Math.max(0, m.beamWindup - dt);
+    if (m.beamWindup === 0) beamSweep(state, m);
+    return;
+  }
+  const home = { x: m.homeX, z: m.homeZ };
+
+  // Bỏ mục tiêu khi nó chết/ngất hoặc bị kéo quá xa nhà
+  let target = findEntity(state, m.targetId);
+  // Boss: mục tiêu chết/ngất mà còn trong dây xích → chuyển sang đồng minh gần nhất, không về hang hồi máu giữa trận
+  if (def.boss && target && !isTargetableAlly(state, target) && dist(m, home) <= def.leashRadius) {
+    const allies = [state.chief, ...state.entities].filter((e) => isTargetableAlly(state, e));
+    target = nearest(m, allies, def.leashRadius);
+    m.targetId = target?.id ?? null;
+    if (!target) m.returning = true;
+  }
+  if (target && (!isTargetableAlly(state, target) || dist(m, home) > def.leashRadius)) {
+    target = null;
+    m.targetId = null;
+    m.returning = true;
+    if (dist(m, home) > def.leashRadius) m.tauntTimer = 0;
+  }
+
+  // Bị Vệ Binh khiêu khích: đánh Vệ Binh, không đổi mục tiêu tới khi hết giờ
+  if (!m.returning && m.tauntTimer > 0) {
+    const taunter = findEntity(state, m.tauntId);
+    if (isTargetableAlly(state, taunter)) {
+      target = taunter;
+      m.targetId = taunter.id;
+    }
+  }
+
+  if (m.returning) {
+    if (moveToward(state, m, home.x, home.z, def.moveSpeed, dt, MONSTER.homeTolerance)) {
+      m.returning = false;
+      // Boss về tới hang: hồi đầy máu, chiêu và mốc gọi bọ đếm lại từ đầu, bọ đã gọi biến mất
+      if (def.boss) {
+        m.hp = maxHpOf(m);
+        Object.assign(m, freshBossFields(def));
+        despawnSummons(state, m.id);
+        state.events.push({ type: 'bossReset', id: m.id, x: m.x, z: m.z });
+      }
+    }
+    return;
+  }
+
+  if (!target) {
+    const allies = [state.chief, ...state.entities].filter((e) => isTargetableAlly(state, e));
+    target = nearest(m, allies, def.aggroRadius);
+    m.targetId = target?.id ?? null;
+  }
+
+  if (target && def.slam && startGroundSlam(state, m, def, dt)) return;
+  if (target && def.beam && startBeam(state, m, def, target, dt)) return;
+
+  if (target) {
+    const inRange = moveToward(state, m, target.x, target.z, def.moveSpeed, dt, def.range * SQUAD.approachRangeRatio);
+    if (inRange || dist(m, target) <= def.range) {
+      faceDirection(state, m, target.x - m.x, target.z - m.z);
+      if (m.cooldown <= 0) {
+        attack(state, m, target, def.damage * (m.dmgMul ?? 1));
+        m.cooldown = def.attackInterval;
+      }
+    }
+    return;
+  }
+
+  // Lang thang quanh nhà
+  if (m.wanderWait > 0) {
+    m.wanderWait -= dt;
+    m.moving = false;
+    return;
+  }
+  if (moveToward(state, m, m.wanderX, m.wanderZ, def.moveSpeed * MONSTER.wanderSpeedRatio, dt, MONSTER.homeTolerance)) {
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.random() * m.wander;
+    m.wanderX = m.homeX + Math.cos(a) * r;
+    m.wanderZ = m.homeZ + Math.sin(a) * r;
+    m.wanderWait = MONSTER.wanderPauseMin + Math.random() * (MONSTER.wanderPauseMax - MONSTER.wanderPauseMin);
+  }
+}
+
+// Quái Fog Raid: tiến về Đài; gặp Trưởng làng/lính trong tầm phát hiện thì đánh (đuổi tối đa RAID.chaseRadius),
+// bị Vệ Binh khiêu khích vẫn theo; bỏ qua dân làng và mọi công trình làng. Không ngủ đông, không về nhà.
+function updateRaidMonster(state, m, def, dt) {
+  if (m.raidRetreat) {
+    // Soft-Fail: rút ra ngoài cửa rồi biến mất (raid.js gỡ khi tới nơi hoặc hết giờ)
+    m.targetId = null;
+    if (moveToward(state, m, m.homeX, m.homeZ, def.moveSpeed, dt, 1)) m.raidGone = true;
+    return;
+  }
+  const fighter = (e) => isTargetableAlly(state, e) && kindOf(e) !== 'villager';
+  let target = findEntity(state, m.targetId);
+  m.reaggroTimer = Math.max(0, (m.reaggroTimer ?? 0) - dt);
+  if (target && target.type !== 'altar') {
+    if (!fighter(target)) target = null;
+    else if (dist(m, target) > RAID.chaseRadius) {
+      // Bỏ đuổi: phớt lờ phe ta một lúc, đi thẳng về Đài (không bị thả diều chạy vòng mãi)
+      target = null;
+      m.reaggroTimer = RAID.reaggroDelay;
+    }
+  }
+  if (m.tauntTimer > 0) {
+    const taunter = findEntity(state, m.tauntId);
+    if (fighter(taunter)) target = taunter; // khiêu khích của Vệ Binh vẫn có tác dụng
+  }
+  if (!target || target.type === 'altar') {
+    const near = m.reaggroTimer > 0 ? null : nearest(m, [state.chief, ...state.entities].filter(fighter), def.aggroRadius);
+    target = near ?? getAltar(state);
+  }
+  m.targetId = target.id;
+  const fence = fenceToBash(state, m, target);
+  if (fence) {
+    bashFence(state, m, def, fence, dt);
+    return;
+  }
+  const isAltar = target.type === 'altar';
+  const reach = isAltar ? RAID.altarReach : def.range;
+  const inRange = moveToward(state, m, target.x, target.z, def.moveSpeed, dt, isAltar ? reach : reach * SQUAD.approachRangeRatio);
+  const d = dist(m, target);
+  if (isAltar && d < RAID.altarMinDistance && d > 1e-3) {
+    // Đài là khối đá: quái bị đồng bọn chen vào cũng không đứng lọt vào giữa Đài
+    m.x = target.x + ((m.x - target.x) / d) * RAID.altarMinDistance;
+    m.z = target.z + ((m.z - target.z) / d) * RAID.altarMinDistance;
+  }
+  if (!(inRange || d <= reach)) return;
+  faceDirection(state, m, target.x - m.x, target.z - m.z);
+  if (m.cooldown <= 0) {
+    attack(state, m, target, def.damage * (m.dmgMul ?? 1));
+    m.cooldown = def.attackInterval;
+  }
+}
+
+// Quái raid ở ngoài vành đá muốn vào làng (mục tiêu ở trong) mà cửa của nó bị bịt: đi vòng tới cửa mở gần nhất
+// nếu đường vòng ≤ FENCE.bashDetourMax, không thì đập Hàng Rào. Quyết định lưu trên quái, chỉ tính lại khi rào đổi.
+function fenceToBash(state, m, target) {
+  if (fenceMask === 0) return null;
+  if (Math.hypot(m.x, m.z) < RING.radius) return null;
+  if (Math.hypot(target.x, target.z) >= RING.radius) {
+    m.bashMask = undefined; // đang đuổi phe ta ở ngoài vành đá: quyết định lại từ chỗ đứng mới khi quay về đánh Đài
+    return null;
+  }
+  if (m.bashMask !== fenceMask || (m.bashFenceId && !aliveFence(state, m.bashFenceId))) decideBash(state, m);
+  return m.bashFenceId ? aliveFence(state, m.bashFenceId) : null;
+}
+
+function aliveFence(state, id) {
+  const f = findEntity(state, id);
+  return f?.status === 'ALIVE' ? f : null;
+}
+
+function decideBash(state, m) {
+  m.bashMask = fenceMask;
+  m.bashFenceId = null;
+  let open = Infinity;
+  let closed = null;
+  for (const g of GATES) {
+    const d = outsideGateDistance(m.x, m.z, g);
+    if (((fenceMask >> g.index) & 1) === 0) open = Math.min(open, d);
+    else if (!closed || d < closed.d) closed = { g, d };
+  }
+  if (open <= FENCE.bashDetourMax || !closed) return;
+  const fence = state.entities.find((e) => e.type === 'fence' && e.status === 'ALIVE' && e.gate === closed.g.index);
+  m.bashFenceId = fence?.id ?? null;
+  m.bashLat ??= (Math.random() * 2 - 1) * FENCE.bashLateral; // dàn ngang trước mặt rào
+}
+
+// Đứng ở mặt ngoài Hàng Rào và đập
+function bashFence(state, m, def, fence, dt) {
+  const p = gatePoint(GATES[fence.gate], FENCE.bashRadial, m.bashLat ?? 0);
+  const arrived = moveToward(state, m, p.x, p.z, def.moveSpeed, dt, FENCE.bashReach);
+  if (!arrived && Math.hypot(p.x - m.x, p.z - m.z) > FENCE.bashReach * 2) return;
+  m.moving = false;
+  faceDirection(state, m, fence.x - m.x, fence.z - m.z);
+  if (m.cooldown <= 0) {
+    attack(state, m, fence, def.damage * (m.dmgMul ?? 1));
+    m.cooldown = def.attackInterval;
+  }
+}
+
+// ---------- Chòi Canh Tinh Thể ----------
+
+// Bắn tia vào quái gần nhất trong tầm (không bắn quái đang bị sương che / ngủ đông / rút lui). Không chí mạng.
+function updateWatchtowers(state, dt) {
+  let monsters = null;
+  for (const t of state.entities) {
+    if (t.type !== 'watchtower') continue;
+    t.cooldown = Math.max(0, (t.cooldown ?? 0) - dt);
+    if (t.cooldown > 0) continue;
+    monsters ??= aliveMonsters(state).filter((m) => !isFogged(state, m.x, m.z) && !ENTITIES[m.type].boss); // Chòi Canh không bắn Boss
+    const target = nearest(t, monsters, WATCHTOWER.range);
+    if (!target) continue;
+    const tier = t.coreTier ?? 1;
+    const p = {
+      sourceId: t.id, targetId: target.id, damage: WATCHTOWER.damage * WEAPON_TIERS[tier - 1].damageMul, crit: false,
+      style: 'beam', tier, height: WATCHTOWER.launchHeight, dist0: dist(t, target), x: t.x, z: t.z,
+    };
+    if (tier >= WATCHTOWER.splashFromTier) p.splash = { radius: WATCHTOWER.splashRadius, mul: WATCHTOWER.splashMul };
+    if (tier >= WATCHTOWER.slowFromTier) p.slow = { mul: WATCHTOWER.slowMul, seconds: WATCHTOWER.slowSeconds };
+    state.projectiles.push(p);
+    state.events.push({ type: 'towerShot', id: t.id, tier, x: t.x, z: t.z });
+    t.cooldown = WATCHTOWER.attackInterval;
+  }
+}
+
+function respawnMonster(state, m) {
+  m.status = 'ALIVE';
+  m.hp = maxHpOf(m);
+  m.x = m.homeX;
+  m.z = m.homeZ;
+  m.cooldown = 0;
+  m.returning = false;
+  m.targetId = null;
+  Object.assign(m, { stunTimer: 0, shred: 0, shredTimer: 0, tauntId: null, tauntTimer: 0, slowTimer: 0 });
+  if (ENTITIES[m.type].boss) Object.assign(m, freshBossFields(ENTITIES[m.type]));
+  state.events.push({ type: 'respawn', id: m.id, boss: !!ENTITIES[m.type].boss, x: m.x, z: m.z });
+}
+
+// ---------- Tiểu Boss: đập đất ----------
+
+// Đang giao chiến: đếm hồi chiêu; tới giờ mà có đồng minh trong vòng đập thì bắt đầu gồng (true = đã bắt đầu)
+function startGroundSlam(state, m, def, dt) {
+  m.slamTimer = Math.max(0, m.slamTimer - dt);
+  if (m.slamTimer > 0) return false;
+  const r = def.slam.radius;
+  if (!slamVictims(state, m.x, m.z, r).length) return false; // chờ tới khi có ai lại gần
+  m.slamWindup = def.slam.windupSeconds;
+  m.slamX = m.x;
+  m.slamZ = m.z;
+  m.moving = false;
+  state.events.push({ type: 'slamWindup', id: m.id, x: m.x, z: m.z });
+  return true;
+}
+
+function slamVictims(state, x, z, r) {
+  return [state.chief, ...state.entities].filter((e) => isTargetableAlly(state, e) && Math.hypot(e.x - x, e.z - z) <= r);
+}
+
+// Hết giờ gồng: mọi đồng minh còn trong vòng nhận sát thương (qua Giáp, khiên Tù Và) rồi bị đẩy lùi ra ngoài
+function groundSlam(state, m) {
+  const { radius, damage, knockback, cooldown } = ENTITIES[m.type].slam;
+  const victims = slamVictims(state, m.slamX, m.slamZ, radius);
+  for (const v of victims) {
+    applyDamage(state, v, damage * (m.dmgMul ?? 1), m);
+    if (v.status !== 'ALIVE') continue; // lính chết / Trưởng làng ngất: không đẩy
+    let dx = v.x - m.slamX;
+    let dz = v.z - m.slamZ;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.01) {
+      dx = 1;
+      dz = 0;
+    } else {
+      dx /= d;
+      dz /= d;
+    }
+    const steps = Math.ceil(knockback / RING.sweepStep); // đẩy từng bước ngắn để không xuyên vách đá
+    for (let i = 0; i < steps; i++) slideMove(v, v.x + (dx * knockback) / steps, v.z + (dz * knockback) / steps);
+  }
+  m.slamTimer = cooldown;
+  state.events.push({ type: 'groundSlam', id: m.id, x: m.slamX, z: m.slamZ, hits: victims.length });
+}
+
+// ---------- Boss Vùng: tia quạt + gọi bọ ----------
+
+// Tới giờ mà mục tiêu trong tầm tia: khóa hướng quạt về phía mục tiêu rồi gồng (true = đã bắt đầu)
+function startBeam(state, m, def, target, dt) {
+  m.beamTimer = Math.max(0, m.beamTimer - dt);
+  if (m.beamTimer > 0) return false;
+  const d = dist(m, target);
+  if (d > def.beam.length) return false; // chờ mục tiêu vào tầm
+  m.beamWindup = def.beam.windupSeconds;
+  m.beamX = m.x;
+  m.beamZ = m.z;
+  m.beamDirX = d > 0.01 ? (target.x - m.x) / d : 0;
+  m.beamDirZ = d > 0.01 ? (target.z - m.z) / d : 1;
+  m.moving = false;
+  faceDirection(state, m, m.beamDirX, m.beamDirZ);
+  state.events.push({ type: 'beamWindup', id: m.id, x: m.x, z: m.z });
+  return true;
+}
+
+// Đồng minh nằm trong hình quạt (tâm, hướng, độ dài, góc)
+function inBeamFan(e, m, beam) {
+  const dx = e.x - m.beamX;
+  const dz = e.z - m.beamZ;
+  const d = Math.hypot(dx, dz);
+  if (d > beam.length) return false;
+  if (d < 0.01) return true;
+  const cos = (dx * m.beamDirX + dz * m.beamDirZ) / d;
+  return cos >= Math.cos((beam.angleDeg * Math.PI) / 360);
+}
+
+function beamSweep(state, m) {
+  const beam = ENTITIES[m.type].beam;
+  const victims = [state.chief, ...state.entities].filter((e) => isTargetableAlly(state, e) && inBeamFan(e, m, beam));
+  for (const v of victims) applyDamage(state, v, beam.damage * (m.dmgMul ?? 1), m);
+  m.beamTimer = beam.cooldown;
+  state.events.push({ type: 'beamSweep', id: m.id, x: m.beamX, z: m.beamZ, dirX: m.beamDirX, dirZ: m.beamDirZ, hits: victims.length });
+}
+
+// Máu tụt qua mốc nào chưa gọi thì gọi bọ (một đòn qua nhiều mốc → gọi đủ các lượt)
+function checkSummons(state, m, def) {
+  const { thresholds, count, type, level, radius } = def.summon;
+  const ratio = m.hp / maxHpOf(m);
+  while (m.summonStage < thresholds.length && ratio <= thresholds[m.summonStage]) {
+    m.summonStage += 1;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      pendingSummons.push({
+        spawn: { type, level, respawn: false, wander: 1, x: m.x + Math.cos(a) * radius, z: m.z + Math.sin(a) * radius },
+        summonerId: m.id, homeX: m.homeX, homeZ: m.homeZ, targetId: m.targetId,
+      });
+    }
+    state.events.push({ type: 'bossSummon', id: m.id, stage: m.summonStage, count, x: m.x, z: m.z });
+  }
+}
+
+// Thêm bọ vừa gọi vào state (sau vòng lặp thực thể)
+function flushSummons(state) {
+  for (const p of pendingSummons.splice(0)) {
+    const e = addEntity(state, { ...p.spawn, id: newId(state, p.spawn.type) });
+    Object.assign(e, { summonerId: p.summonerId, homeX: p.homeX, homeZ: p.homeZ, targetId: p.targetId });
+  }
+}
+
+// Boss chết / về hang: bọ đã gọi biến mất (không rơi đồ) — gỡ khỏi state ở đầu frame sau
+function despawnSummons(state, bossId) {
+  for (const e of state.entities) {
+    if (e.summonerId !== bossId || e.status === 'DEAD') continue;
+    e.status = 'DEAD';
+    e.targetId = null;
+    clearReferencesTo(state, e.id);
+    state.events.push({ type: 'summonFaded', id: e.id, x: e.x, z: e.z });
+  }
+  for (let i = pendingSummons.length - 1; i >= 0; i--) if (pendingSummons[i].summonerId === bossId) pendingSummons.splice(i, 1);
+}
+
+// ---------- Tách đơn vị chồng nhau ----------
+
+function separate(state) {
+  const units = [state.chief, ...state.entities].filter((e) => e.status === 'ALIVE' && isUnit(e) && !e.asleep);
+  for (let i = 0; i < units.length; i++) {
+    for (let j = i + 1; j < units.length; j++) {
+      const a = units[i];
+      const b = units[j];
+      const minD = SQUAD.separationRadius * ((ENTITIES[a.type].scale ?? 1) + (ENTITIES[b.type].scale ?? 1)) * 0.5;
+      let dx = b.x - a.x;
+      let dz = b.z - a.z;
+      let d = Math.hypot(dx, dz);
+      if (d >= minD) continue;
+      if (d < 1e-4) {
+        dx = Math.random() - 0.5;
+        dz = Math.random() - 0.5;
+        d = Math.hypot(dx, dz);
+      }
+      const push = minD - d;
+      const nx = dx / d;
+      const nz = dz / d;
+      // Trưởng làng không bị đẩy — người chơi điều khiển ông
+      const aShare = a === state.chief ? 0 : b === state.chief ? 1 : 0.5;
+      a.x -= nx * push * aShare;
+      a.z -= nz * push * aShare;
+      b.x += nx * push * (1 - aShare);
+      b.z += nz * push * (1 - aShare);
+    }
+  }
+}
+
+// ---------- Lệnh rời rạc ----------
+
+export function handleCommand(state, cmd) {
+  if (cmd.type === 'HORN') {
+    blowHorn(state);
+    return;
+  }
+  if (cmd.type !== 'REVIVE') return;
+  const unit = findEntity(state, cmd.unitId);
+  if (!unit || kindOf(unit) !== 'soldier' || unit.status !== 'DEAD') return;
+  if (state.raidActive) {
+    state.events.push({ type: 'reviveFailed', reason: 'raid' });
+    return;
+  }
+  if ((state.items.reviveCrystal ?? 0) <= 0) {
+    state.events.push({ type: 'reviveFailed', reason: 'noItem' });
+    return;
+  }
+  const altar = getAltar(state);
+  state.items.reviveCrystal -= 1;
+  unit.status = 'ALIVE';
+  unit.hp = maxHpOf(unit);
+  unit.x = altar.x + SQUAD.reviveOffset.x;
+  unit.z = altar.z + SQUAD.reviveOffset.z;
+  unit.cooldown = 0;
+  unit.targetId = null;
+  state.events.push({ type: 'revive', id: unit.id });
+}
+
+// ---------- Vòng cập nhật ----------
+
+export function updateCombat(state, dt, axis) {
+  const c = state.chief;
+  for (const f of state.entities.filter((e) => e.type === 'fence' && e.status === 'DEAD')) removeEntity(state, f.id);
+  // Bọ do Boss gọi ra đã chết / biến mất: gỡ hẳn (không hồi lại)
+  for (const b of state.entities.filter((e) => e.summonerId && e.status === 'DEAD')) removeEntity(state, b.id);
+  fenceMask = computeFenceMask(state);
+  c.hornCooldown = Math.max(0, c.hornCooldown - dt);
+  state.hornRecallTimer = Math.max(0, state.hornRecallTimer - dt);
+  tickShield(c, dt);
+  for (const e of state.entities) if (kindOf(e) === 'soldier') tickShield(e, dt);
+  checkPriorityRange(state);
+  updateCampSleep(state);
+  updateChief(state, dt, axis);
+  const slots = formationSlots(state);
+  for (const e of state.entities) {
+    const k = kindOf(e);
+    if (k === 'soldier') updateSoldier(state, e, dt, slots);
+    else if (k === 'monster') updateMonster(state, e, dt);
+  }
+  flushSummons(state);
+  updateWatchtowers(state, dt);
+  updateProjectiles(state, dt);
+  regenerate(state, dt);
+  separate(state);
+  clampToMap(state.chief);
+  for (const e of state.entities) if (isUnit(e)) clampToMap(e);
+  // Lực tách đơn vị có thể đẩy ai đó vào vành đá → đẩy ra chỗ trống gần nhất
+  pushOutOfRock(state.chief);
+  for (const e of state.entities) if (isUnit(e) && e.status === 'ALIVE') pushOutOfRock(e, closedGatesFor(e));
+  depositCarried(state);
+}
+
+// ---------- Diễn hoạt mesh (CLAUDE.md mục 3.4) ----------
+
+// Đọc sự kiện của frame: tấn công → lao người + kéo giãn; trúng đòn → chớp trắng + đẩy lùi.
+function readAnimationEvents(state) {
+  for (const ev of state.events) {
+    if (ev.type === 'attack') {
+      const mesh = meshes.get(ev.sourceId);
+      const source = findEntity(state, ev.sourceId);
+      const target = findEntity(state, ev.targetId);
+      if (!mesh || !source || !target) continue;
+      const d = dist(source, target) || 1;
+      const reach = ev.style === 'melee' ? FX.lungeDistance : FX.castLungeDistance;
+      mesh.userData.lunge = { t: 0, dx: ((target.x - source.x) / d) * reach, dz: ((target.z - source.z) / d) * reach };
+    } else if (ev.type === 'damage') {
+      const mesh = meshes.get(ev.targetId);
+      const source = findEntity(state, ev.sourceId);
+      if (!mesh) continue;
+      mesh.userData.flash = FX.flashSeconds;
+      if (source) {
+        const d = Math.hypot(ev.x - source.x, ev.z - source.z) || 1;
+        const k = FX.knockbackDistance;
+        mesh.userData.knock = { t: 0, dx: ((ev.x - source.x) / d) * k, dz: ((ev.z - source.z) / d) * k };
+      }
+    }
+  }
+}
+
+// Chớp trắng thân + vũ khí; hết chớp thì trả vũ khí về màu phát sáng theo bậc.
+function applyEmissive(state, mesh, e, flashing) {
+  const shielded = (e.shield ?? 0) > 0;
+  mesh.material.emissive.setHex(flashing ? 0xffffff : shielded ? FX.shieldTint : 0x000000);
+  mesh.material.emissiveIntensity = flashing ? 1 : FX.shieldTintIntensity;
+  const weapon = mesh.children.find((c) => c.userData.role === 'weapon');
+  if (!weapon) return;
+  const tierColor = weaponTierInfo(state, e).emissive;
+  weapon.userData.baseEmissive = tierColor ?? 0x000000;
+  weapon.material.emissive.setHex(flashing ? 0xffffff : weapon.userData.baseEmissive);
+  weapon.material.emissiveIntensity = 1;
+}
+
+// Dân đang mang hàng về điểm tập kết: hiện icon nguyên liệu trên đầu (mỗi loại tạo 1 lần rồi dùng lại).
+function updateCarryIcon(mesh, e) {
+  const ud = mesh.userData;
+  ud.icons ??= {};
+  const res = e.carryAmount > 0 ? e.carryRes : null;
+  if (res && !ud.icons[res]) {
+    const icon = createSpriteMesh(RESOURCE_ICONS[res], { billboard: false, castShadow: false });
+    icon.position.set(0, HAUL.iconHeight, SPRITE.weaponLayerOffset);
+    icon.scale.setScalar(HAUL.iconScale);
+    icon.userData.entityId = e.id;
+    icon.userData.role = 'icon';
+    mesh.add(icon);
+    ud.icons[res] = icon;
+  }
+  for (const [r, icon] of Object.entries(ud.icons)) icon.visible = r === res;
+}
+
+// gameDt: lao người/đẩy lùi đứng yên khi hit-stop. realDt: chớp trắng vẫn chạy trong hit-stop.
+export function syncUnitMeshes(state, gameDt = 0, realDt = 0) {
+  syncUnitLifecycle(state);
+  readAnimationEvents(state);
+  for (const e of [state.chief, ...state.entities]) {
+    const mesh = meshes.get(e.id);
+    if (!mesh) continue;
+    const alive = e.status !== 'DEAD';
+    // Quái ngủ đông hoặc bị sương che thì ẩn (không chọn được, không đổ bóng lộ vị trí)
+    const hidden = kindOf(e) === 'monster' && (e.asleep || isFogged(state, e.x, e.z));
+    mesh.visible = alive && !hidden;
+    if (!alive) {
+      mesh.userData.lunge = mesh.userData.knock = null;
+      mesh.userData.flash = 0;
+      continue;
+    }
+    const ud = mesh.userData;
+    const base = ud.baseScale;
+    const phase = state.time * SPRITE.bobSpeed;
+    const fainted = e.status === 'FAINTED';
+
+    let ox = 0;
+    let oz = 0;
+    let stretch = 0;
+    if (ud.lunge) {
+      ud.lunge.t += gameDt;
+      const s = Math.sin(Math.PI * Math.min(1, ud.lunge.t / FX.lungeSeconds));
+      ox += ud.lunge.dx * s;
+      oz += ud.lunge.dz * s;
+      stretch = s;
+      if (ud.lunge.t >= FX.lungeSeconds) ud.lunge = null;
+    }
+    if (ud.knock) {
+      ud.knock.t += gameDt;
+      const k = 1 - Math.min(1, ud.knock.t / FX.knockbackSeconds);
+      ox += ud.knock.dx * k;
+      oz += ud.knock.dz * k;
+      if (ud.knock.t >= FX.knockbackSeconds) ud.knock = null;
+    }
+    const flashing = (ud.flash ?? 0) > 0;
+    ud.flash = Math.max(0, (ud.flash ?? 0) - realDt);
+    applyEmissive(state, mesh, e, flashing);
+    if (kindOf(e) === 'villager') updateCarryIcon(mesh, e);
+
+    mesh.position.set(e.x + ox, e.moving ? Math.abs(Math.sin(phase)) * SPRITE.bobHeight : 0, e.z + oz);
+    mesh.rotation.z = fainted ? e.facing * SPRITE.faintTilt : e.moving ? Math.sin(phase) * SPRITE.tiltAngle : 0;
+    const sx = 1 + (FX.stretch.x - 1) * stretch;
+    const sy = 1 + (FX.stretch.y - 1) * stretch;
+    mesh.scale.set(e.facing * base * sx, base * sy, base);
+  }
+}

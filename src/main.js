@@ -1,0 +1,328 @@
+// Entry point: renderer, camera rig, game loop, nối các module.
+import * as THREE from 'three';
+import { CAMERA, LOOP, ENTITIES, SQUAD, SAVE } from './config.js';
+import { createNewGame, findEntity } from './state.js';
+import {
+  initInput, isHeld, wasPressed, getMoveAxis, consumeWheel, consumeDragX, endInputFrame, getPointer,
+} from './input.js';
+import { updateBillboards, isOpaqueAt } from './sprites.js';
+import {
+  createWorld,
+  updateWorld,
+  getSelectableMeshes as worldSelectables,
+  getGroundMesh,
+  showClickPing,
+  getFogClear,
+} from './world.js';
+import { handleEconomyCommand, updateEconomy, updateBuildPreview } from './economy.js';
+import {
+  createUnits,
+  updateCombat,
+  syncUnitMeshes,
+  handleCommand as combatCommand,
+  getSelectableMeshes as combatSelectables,
+} from './combat.js';
+import {
+  initUI, toggleDebug, toggleBuildMenu, closeBuildMenu, updateUI, updateSafeUI, showRecovery, showOtherTab,
+} from './ui.js';
+import { initFx, handleFxEvents, updateFx, getTimeScale, getShakeOffset } from './fx.js';
+import { initAudio } from './audio.js';
+import { updateRaid } from './raid.js';
+import {
+  loadGame, autoSave, saveGame, exportCode, importCode, deleteSave, restoreBackup, getBackupInfo, rotateBackup,
+  acquireTabLock, setSaveGate,
+} from './storage.js';
+
+// ---------- Renderer ----------
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap đã bị bỏ từ Three.js 0.187
+document.getElementById('app').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+// ---------- Camera rig: node yaw (trục Y) → camera con nghiêng cố định ----------
+const camera = new THREE.PerspectiveCamera(CAMERA.fov, window.innerWidth / window.innerHeight, 0.1, 200);
+const rig = new THREE.Object3D();
+rig.add(camera);
+scene.add(rig);
+const pitch = THREE.MathUtils.degToRad(CAMERA.pitchDeg);
+camera.rotation.x = -pitch;
+let viewDistance = CAMERA.distance;
+
+function placeCamera(distance) {
+  camera.position.set(0, Math.sin(pitch) * distance, Math.cos(pitch) * distance);
+}
+
+// ---------- Chế độ khôi phục: đọc save lỗi hoặc game gặp lỗi ----------
+// Ngừng mô phỏng và tự lưu (cổng ghi 'hold'), bản lưu giữ nguyên; chỉ còn xử lý lệnh lưu (khôi phục / ván mới / nhập / xuất).
+let recovery = null; // { reason: 'loadFailed' | 'crashed', detail }
+
+function enterRecovery(reason, err) {
+  if (recovery) return;
+  console.error(reason === 'loadFailed' ? 'Không đọc được bản lưu' : 'Game gặp lỗi, dừng mô phỏng', err);
+  recovery = { reason, detail: err?.message ?? String(err) };
+  setSaveGate('hold');
+  getBackupInfo().then(
+    (backup) => showRecovery(state, recovery, backup),
+    () => showRecovery(state, recovery, null),
+  );
+}
+
+// ---------- Game: tải bản lưu (IndexedDB) nếu có, không thì ván mới ----------
+let state = null;
+let bootEvent = null;
+let loadError = null;
+const tabOwner = await acquireTabLock(); // tab khác đang chơi cùng save → tab này chỉ xem, không ghi
+if (!tabOwner) setSaveGate('readOnly');
+try {
+  state = await loadGame();
+  if (state) bootEvent = { type: 'gameLoaded' };
+} catch (err) {
+  loadError = err;
+  setSaveGate('hold'); // không để ván mới trong bộ nhớ ghi đè bản lưu đọc lỗi
+}
+state ??= createNewGame();
+if (bootEvent) state.events.push(bootEvent);
+initInput(renderer.domElement, state.commands);
+initUI(state);
+try {
+  createWorld(scene, state);
+  createUnits(scene, state);
+  initFx(scene);
+  initAudio();
+  rig.position.set(state.chief.x, 0, state.chief.z);
+  placeCamera(viewDistance);
+} catch (err) {
+  enterRecovery('crashed', err);
+}
+if (loadError) {
+  recovery = null; // lỗi đọc save được ưu tiên báo hơn lỗi dựng thế giới phát sinh sau đó
+  enterRecovery('loadFailed', loadError);
+}
+if (!tabOwner) showOtherTab(state);
+
+function updateCameraControls(dt) {
+  const cam = state.camera;
+  if (isHeld('rotateLeft')) cam.yaw += CAMERA.rotateSpeed * dt;
+  if (isHeld('rotateRight')) cam.yaw -= CAMERA.rotateSpeed * dt;
+  cam.yaw -= consumeDragX() * CAMERA.dragSensitivity;
+
+  const wheel = consumeWheel();
+  if (wheel !== 0) {
+    cam.distance = THREE.MathUtils.clamp(cam.distance + wheel * CAMERA.zoomStep, CAMERA.minDistance, CAMERA.maxDistance);
+  }
+}
+
+// ---------- Lệnh rời rạc (state.commands) ----------
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+
+// Ưu tiên 1: thực thể (bỏ qua pixel trong suốt; xét cả sprite vũ khí con). Ưu tiên 2: mặt đất.
+// Trả về { entityId } hoặc { groundPoint } hoặc null — dùng chung cho chuột trái và chuột phải.
+function pick(ndcX, ndcY) {
+  ndc.set(ndcX, ndcY);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects([...worldSelectables(), ...combatSelectables()], true);
+  const hit = hits.find((h) => h.object.visible && isOpaqueAt(h.object, h.uv));
+  if (hit) return { entityId: hit.object.userData.entityId };
+  const groundHit = raycaster.intersectObject(getGroundMesh(), false)[0];
+  return groundHit ? { groundPoint: groundHit.point } : null;
+}
+
+function groundPointAt(ndcX, ndcY) {
+  ndc.set(ndcX, ndcY);
+  raycaster.setFromCamera(ndc, camera);
+  return raycaster.intersectObject(getGroundMesh(), false)[0]?.point ?? null;
+}
+
+function handleSelect(cmd) {
+  // Đang đặt công trình: chuột trái = xây tại ô dưới con trỏ
+  if (state.buildMode) {
+    const p = groundPointAt(cmd.ndcX, cmd.ndcY);
+    if (p) state.commands.push({ type: 'BUILD', building: state.buildMode.type, x: p.x, z: p.z });
+    return;
+  }
+  const result = pick(cmd.ndcX, cmd.ndcY);
+  state.selectedEntityId = result?.entityId ?? null;
+  if (result?.groundPoint) showClickPing(result.groundPoint);
+  // Chuột trái vào điểm khai thác: chọn + bắt đầu khai thác (docs/gameplay.md › Điều khiển)
+  const entity = findEntity(state, result?.entityId);
+  if (entity && ENTITIES[entity.type].kind === 'node') state.commands.push({ type: 'HARVEST', id: entity.id });
+}
+
+// Chuột phải lên quái → mục tiêu ưu tiên cho cả đội; lên chỗ khác → bỏ mục tiêu ưu tiên.
+function handleTarget(cmd) {
+  if (state.buildMode) {
+    state.commands.push({ type: 'BUILD_CANCEL' }); // chuột phải khi đang đặt = hủy
+    return;
+  }
+  const result = pick(cmd.ndcX, cmd.ndcY);
+  const entity = findEntity(state, result?.entityId);
+  if (entity && ENTITIES[entity.type].kind === 'monster' && entity.status === 'ALIVE') {
+    const c = state.chief;
+    if (c.status !== 'ALIVE') return;
+    if (Math.hypot(entity.x - c.x, entity.z - c.z) > SQUAD.priorityClickRange) {
+      state.events.push({ type: 'priorityTooFar', id: entity.id }); // không đặt vòng cam
+      return;
+    }
+    state.priorityTargetId = entity.id;
+    state.events.push({ type: 'priority', id: entity.id });
+    return;
+  }
+  state.priorityTargetId = null;
+  if (result?.groundPoint) showClickPing(result.groundPoint);
+}
+
+// Lưu game bất đồng bộ: kết quả báo lại qua state.events (saveCode / importFailed). Nạp save / ván mới thì tải lại trang.
+function handleSaveCommand(cmd) {
+  const fail = (type) => (err) => {
+    console.warn(type, err);
+    state.events.push({ type, reason: err?.reason ?? 'write' });
+  };
+  if (cmd.type === 'EXPORT_SAVE') {
+    // Đang khôi phục thì state trong bộ nhớ là ván tạm / ván vừa lỗi, không phải tiến trình thật → không xuất
+    if (recovery) return fail('exportFailed')({ reason: 'recovery' });
+    exportCode(state).then((code) => state.events.push({ type: 'saveCode', code }), fail('exportFailed'));
+  } else if (cmd.type === 'IMPORT_SAVE') {
+    importCode(cmd.code).then(() => location.reload(), fail('importFailed'));
+  } else if (cmd.type === 'NEW_GAME') {
+    deleteSave().then(() => location.reload(), fail('newGameFailed'));
+  } else if (cmd.type === 'RESTORE_BACKUP') {
+    restoreBackup().then(() => location.reload(), fail('restoreFailed'));
+  } else if (cmd.type === 'BACKUP_INFO') {
+    getBackupInfo().then((backup) => state.events.push({ type: 'backupInfo', backup }), fail('restoreFailed'));
+  }
+}
+const SAVE_COMMANDS = new Set(['EXPORT_SAVE', 'IMPORT_SAVE', 'NEW_GAME', 'RESTORE_BACKUP', 'BACKUP_INFO']);
+
+function processCommands() {
+  for (const cmd of state.commands) {
+    if (cmd.type === 'SELECT') handleSelect(cmd);
+    else if (cmd.type === 'TARGET') handleTarget(cmd);
+    else if (SAVE_COMMANDS.has(cmd.type)) handleSaveCommand(cmd);
+    else {
+      combatCommand(state, cmd); // HORN, REVIVE
+      handleEconomyCommand(state, cmd); // HARVEST, BUILD_TOWER, OPEN_CAGE, OPEN_CHEST, ASSIGN/UNASSIGN_WORKER, BUILD_MODE, BUILD, BUILD_CANCEL, FORGE_WEAPON, FORGE_CLOAK, CRAFT, RECRUIT, UPGRADE_STAR, SET_SQUAD
+    }
+  }
+  state.commands.length = 0;
+}
+
+// Bước mô phỏng gameplay (không render) — dùng cho cả vòng lặp lẫn kiểm thử.
+function simulate(gameDt, axis) {
+  state.time += gameDt;
+  updateCombat(state, gameDt, axis);
+  updateEconomy(state, gameDt);
+  updateRaid(state, gameDt);
+  updateWorld(state, gameDt);
+}
+
+function updateCameraRig(dt) {
+  const follow = 1 - Math.exp(-CAMERA.followLerp * dt);
+  rig.position.x += (state.chief.x - rig.position.x) * follow;
+  rig.position.z += (state.chief.z - rig.position.z) * follow;
+  rig.rotation.y = state.camera.yaw;
+
+  viewDistance += (state.camera.distance - viewDistance) * (1 - Math.exp(-CAMERA.zoomLerp * dt));
+  placeCamera(viewDistance);
+}
+
+// Chế độ khôi phục: không mô phỏng, không render, không tự lưu — chỉ lệnh lưu và thông báo
+function safeFrame(rawDt) {
+  for (const cmd of state.commands) if (SAVE_COMMANDS.has(cmd.type)) handleSaveCommand(cmd);
+  state.commands.length = 0;
+  updateSafeUI(state, rawDt);
+  state.events.length = 0;
+  endInputFrame();
+}
+
+let last = performance.now();
+let healthyTime = 0; // giây chạy liền không lỗi → đủ SAVE.backupHealthySeconds thì chép bản dự phòng
+let backupRotated = false;
+function frame(now) {
+  requestAnimationFrame(frame); // đặt trước: một lỗi trong frame không làm dừng vòng lặp
+  // Mốc rAF của frame đầu có thể sớm hơn performance.now() lúc khởi tạo `last` → kẹp ≥ 0 (không lùi giờ game / đồng hồ tự lưu)
+  const rawDt = Math.max(0, (now - last) / 1000);
+  last = now;
+  if (recovery) {
+    safeFrame(rawDt);
+    return;
+  }
+  try {
+    runFrame(rawDt);
+  } catch (err) {
+    enterRecovery('crashed', err);
+    return;
+  }
+  healthyTime += rawDt;
+  if (!backupRotated && healthyTime >= SAVE.backupHealthySeconds) {
+    backupRotated = true;
+    rotateBackup().catch((err) => console.warn('Không chép được bản dự phòng', err));
+  }
+}
+
+function runFrame(rawDt) {
+  const dt = Math.min(rawDt, LOOP.maxDt);
+  const gameDt = dt * getTimeScale(); // hit-stop: gameplay đứng yên, render/UI vẫn chạy
+
+  if (wasPressed('debug')) toggleDebug();
+  if (wasPressed('build')) toggleBuildMenu(state);
+  if (wasPressed('cancel')) {
+    state.commands.push({ type: 'BUILD_CANCEL' });
+    closeBuildMenu();
+  }
+  processCommands(); // raycast theo đúng khung hình người chơi vừa nhìn thấy
+  if (state.buildMode) {
+    const ptr = getPointer();
+    const p = ptr.inside ? groundPointAt(ptr.ndcX, ptr.ndcY) : null;
+    updateBuildPreview(state, p ? p.x : null, p ? p.z : null);
+  }
+  updateCameraControls(dt);
+
+  simulate(gameDt, getMoveAxis());
+
+  handleFxEvents(state);
+  syncUnitMeshes(state, gameDt, dt);
+  updateFx(state, gameDt, dt);
+  updateCameraRig(dt);
+  camera.position.add(getShakeOffset());
+  updateBillboards(state.camera.yaw);
+  renderer.render(scene, camera);
+
+  updateUI(state, rawDt, renderer.info);
+  autoSave(state, rawDt); // cột mốc trong state.events → lưu ngay; không thì mỗi 60 giây (giờ thật, không kẹp)
+  state.events.length = 0; // xả sự kiện sau khi mọi module (combat anim, fx, ui) đã đọc
+  endInputFrame();
+}
+requestAnimationFrame(frame);
+
+// Ẩn tab / đóng trang: lưu thêm 1 lần
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveGame(state);
+});
+
+window.addEventListener('resize', () => {
+  if (window.innerWidth === 0 || window.innerHeight === 0) return; // cửa sổ bị ẩn/thu nhỏ — giữ kích thước cũ
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Chỉ để kiểm thử/debug trong console.
+// step(n): chạy n bước mô phỏng 1/60 s ngay lập tức, trả về các sự kiện phát sinh.
+function step(frames = 1, { dt = 1 / 60, axis = { x: 0, y: 0 } } = {}) {
+  const collected = [];
+  for (let i = 0; i < frames; i++) {
+    processCommands();
+    simulate(dt, axis);
+    collected.push(...state.events);
+    state.events.length = 0;
+  }
+  return collected;
+}
+window.__game = {
+  state, renderer, camera, step, getTimeScale, getFogClear, saveGame: () => saveGame(state), getRecovery: () => recovery,
+};

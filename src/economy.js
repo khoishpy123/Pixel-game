@@ -1,0 +1,806 @@
+// Kinh tế làng: khai thác điểm tài nguyên, kênh năng lượng (khai thác, thắp trụ, phá Lồng Giam, mở rương),
+// xây công trình bám lưới, dân làng (nhàn rỗi, khuân vác, bỏ chạy khi bị đánh), Lò Rèn, Trại Huấn Luyện.
+// Không chạm DOM — báo ra ngoài bằng state.events.
+import {
+  ENTITIES, NODES, TOWER, BUILD, VILLAGE, MAP, HAUL, CAGE, CHEST, LOOT, FORGE, ITEMS, WEAPON_CLASSES, WEAPON_TIERS,
+  TRAINING, COMMANDER_CLOAK, FENCE, WATCHTOWER, RING,
+} from './config.js';
+import {
+  findEntity, campCleared, addEntity, removeEntity, sectorOf, isSectorLit, nodeMaxStock, nodeRegenSeconds,
+  populationOf, capacityOf, isNodeWorkable, maxHpOf, newId, rollLoot, isSoldier, squadCap, squadCount, fillSquad, fenceMaxHp,
+} from './state.js';
+import { stepToward, isRingCellAt, GATES, gatePoint } from './terrain.js';
+
+function dist(a, b) {
+  return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+function hasResources(storage, cost) {
+  return Object.entries(cost).every(([res, n]) => (storage[res] ?? 0) >= n);
+}
+
+// Chi phí có thể gồm cả tài nguyên (trừ từ kho) lẫn vật phẩm như Mảnh Bản Vẽ (trừ từ túi vật phẩm).
+function costBag(state, key) {
+  return key in ITEMS ? state.items : state.storage;
+}
+
+export function canAfford(state, cost) {
+  return Object.entries(cost).every(([k, n]) => (costBag(state, k)[k] ?? 0) >= n);
+}
+
+function payCost(state, cost) {
+  for (const [k, n] of Object.entries(cost)) costBag(state, k)[k] -= n;
+}
+
+export function towerCost(pedestal) {
+  return pedestal.tower === 'OFF' ? TOWER.relightCost : TOWER.buildCost;
+}
+
+// Lý do không xây/thắp được trụ ở bệ này (null = được). UI dùng để hiện nút và chú thích.
+export function towerBlockReason(state, pedestal) {
+  if (pedestal.tower === 'LIT') return 'lit';
+  if (state.raidActive) return 'raid'; // thắp/thắp lại chỉ sau khi Fog Raid kết thúc
+  if (!campCleared(state, pedestal.campId)) return 'camp';
+  if (!hasResources(state.storage, towerCost(pedestal))) return 'resources';
+  if (state.chief.status !== 'ALIVE' || dist(state.chief, pedestal) > TOWER.interactRange) return 'far';
+  return null;
+}
+
+// Lý do chưa phá được Lồng Giam (null = được).
+export function cageBlockReason(state, cage) {
+  if (!campCleared(state, cage.campId)) return 'camp';
+  if (state.chief.status !== 'ALIVE' || dist(state.chief, cage) > CAGE.interactRange) return 'far';
+  return null;
+}
+
+// Lý do chưa mở được Rương Chiến Lợi Phẩm (null = được).
+// Rương Sương Mù (thắng Fog Raid) không gắn trại quái — mở ngay được.
+function chestCampCleared(state, chest) {
+  return ENTITIES[chest.type].noCamp || campCleared(state, chest.campId);
+}
+
+export function chestBlockReason(state, chest) {
+  if (!chestCampCleared(state, chest)) return 'camp';
+  if (state.chief.status !== 'ALIVE' || dist(state.chief, chest) > CHEST.interactRange) return 'far';
+  return null;
+}
+
+// ---------- Kênh năng lượng (khai thác, thắp trụ, phá lồng, mở rương) ----------
+// Bị ngắt (reset về 0) nếu Trưởng làng di chuyển, ngất, hoặc mất HP thật (khiên đỡ hết thì vẫn kênh tiếp).
+
+function startChannel(state, kind, target, duration) {
+  if (state.channel) return false;
+  state.channel = { kind, targetId: target.id, t: 0, duration, hp: state.chief.hp };
+  state.events.push({ type: 'channelStart', kind, id: target.id });
+  return true;
+}
+
+function cancelChannel(state, reason) {
+  const ch = state.channel;
+  state.channel = null;
+  state.events.push({ type: 'channelCancelled', kind: ch.kind, id: ch.targetId, reason });
+}
+
+function finishChannel(state) {
+  const ch = state.channel;
+  state.channel = null;
+  const target = findEntity(state, ch.targetId);
+  if (!target) return;
+  if (ch.kind === 'harvest') {
+    const amount = Math.min(NODES.harvestAmount, target.stock);
+    if (amount <= 0) return;
+    target.stock -= amount;
+    state.chief.carried[target.resource] += amount;
+    state.events.push({ type: 'harvested', id: target.id, resource: target.resource, amount, x: target.x, z: target.z });
+  } else if (ch.kind === 'tower') {
+    // Trừ tài nguyên chỉ khi kênh hoàn tất 100% (docs/gameplay.md › Trụ Ánh Sáng, khai thác & hồi máu); kiểm tra lại phòng khi kho đã đổi
+    const cost = towerCost(target);
+    if (!campCleared(state, target.campId) || !hasResources(state.storage, cost) || state.raidActive) {
+      state.events.push({ type: 'towerFailed', id: target.id, reason: 'resources' });
+      return;
+    }
+    for (const [res, n] of Object.entries(cost)) state.storage[res] -= n;
+    const relit = target.tower === 'OFF';
+    target.tower = 'LIT';
+    state.events.push({ type: 'towerLit', id: target.id, relit, x: target.x, z: target.z });
+  } else if (ch.kind === 'cage') {
+    if (!campCleared(state, target.campId)) return;
+    rescueFromCage(state, target);
+  } else if (ch.kind === 'chest') {
+    if (!chestCampCleared(state, target)) return;
+    openChest(state, target);
+  }
+}
+
+// Rương mở: vật phẩm vào thẳng túi (không mất khi ngất), quặng vào đồ mang theo như đồ quái rơi. Rương biến mất.
+function openChest(state, chest) {
+  removeEntity(state, chest.id);
+  const rows = chest.type === 'fogChest' ? LOOT.fogRaidChest : [...(LOOT.chestByZone[chest.zone] ?? []), ...LOOT.chestBonus];
+  const { resources, items } = rollLoot(rows);
+  for (const [res, n] of Object.entries(resources)) state.chief.carried[res] += n;
+  for (const [item, n] of Object.entries(items)) state.items[item] += n;
+  state.events.push({ type: 'chestOpened', id: chest.id, resources, items, x: chest.x, z: chest.z });
+}
+
+// Lồng vỡ: dân được cứu tự đi về Đài; dân số đầy thì đứng chờ ở Đài (WAITING) đến khi có thêm Nhà Gỗ.
+function rescueFromCage(state, cage) {
+  removeEntity(state, cage.id);
+  let pop = populationOf(state);
+  const cap = capacityOf(state);
+  let waiting = 0;
+  for (let i = 0; i < CAGE.villagers; i++) {
+    const a = (i / CAGE.villagers) * Math.PI * 2;
+    const job = pop < cap ? null : 'WAITING';
+    if (job) waiting++;
+    else pop++;
+    addEntity(state, {
+      id: newId(state, 'villager'), type: 'villager', job,
+      x: cage.x + Math.cos(a) * CAGE.rescueSpread, z: cage.z + Math.sin(a) * CAGE.rescueSpread,
+    });
+  }
+  state.events.push({ type: 'cageOpened', id: cage.id, rescued: CAGE.villagers, waiting, x: cage.x, z: cage.z });
+}
+
+function updateChannel(state, dt) {
+  const ch = state.channel;
+  if (!ch) return;
+  const c = state.chief;
+  if (c.status !== 'ALIVE') return cancelChannel(state, 'faint');
+  if (c.moving) return cancelChannel(state, 'moved');
+  if (c.hp < ch.hp) return cancelChannel(state, 'hurt');
+  ch.hp = c.hp; // hồi máu trong lúc kênh không sao
+  ch.t += dt;
+  if (ch.t >= ch.duration) finishChannel(state);
+}
+
+// ---------- Xây dựng bám lưới ----------
+
+// Nền móng (m). Hàng Rào (gate) nằm dọc cửa: cells khai báo theo cửa Bắc/Nam, cửa Đông/Tây xoay 90° — truyền (x, z).
+export function footprintOf(type, x = 0, z = 0) {
+  const b = BUILD.buildings[type];
+  const [cw, ch] = b.gate && Math.abs(x) > Math.abs(z) ? [b.cells[1], b.cells[0]] : b.cells;
+  return { w: cw * BUILD.gridSize, h: ch * BUILD.gridSize };
+}
+
+// Cửa có tâm gần (x, z) nhất trong FENCE.snapRadius (null nếu không có)
+function gateNear(x, z) {
+  let best = null;
+  for (const g of GATES) {
+    const d = Math.hypot(g.center.x - x, g.center.z - z);
+    if (d <= FENCE.snapRadius && (!best || d < best.d)) best = { g, d };
+  }
+  return best?.g ?? null;
+}
+
+// Hàng Rào đang bịt cửa có chỉ số gateIndex
+export function fenceAtGate(state, gateIndex) {
+  return state.entities.find((e) => e.type === 'fence' && e.gate === gateIndex) ?? null;
+}
+
+// Tâm công trình bám lưới: số ô lẻ → tâm giữa ô; số ô chẵn → tâm ở giao điểm lưới.
+// Hàng Rào bám vào tâm cửa gần con trỏ (không có cửa gần thì vẫn bám lưới để hiện bóng đỏ).
+export function snapToGrid(type, x, z) {
+  if (BUILD.buildings[type].gate) {
+    const g = gateNear(x, z);
+    if (g) return gatePoint(g, RING.radius);
+  }
+  const { w, h } = footprintOf(type, x, z);
+  const g = BUILD.gridSize;
+  const snap = (v, size) => ((size / g) % 2 === 1 ? (Math.floor(v / g) + 0.5) * g : Math.round(v / g) * g);
+  return { x: snap(x, w), z: snap(z, h) };
+}
+
+export function buildingCount(state, type) {
+  return state.entities.filter((e) => e.type === type).length;
+}
+
+function circleHitsRect(cx, cz, r, x0, x1, z0, z1) {
+  const nx = Math.max(x0, Math.min(cx, x1));
+  const nz = Math.max(z0, Math.min(cz, z1));
+  return Math.hypot(cx - nx, cz - nz) < r;
+}
+
+// Hàng Rào: chỉ ở cửa ngõ, mỗi cửa 1 rào, không dựng trong lúc Fog Raid
+function fenceBlockReason(state, x, z) {
+  const b = BUILD.buildings.fence;
+  if (state.raidActive) return 'raid';
+  if (buildingCount(state, 'fence') >= b.max) return 'max';
+  const g = gateNear(x, z);
+  if (!g || Math.hypot(g.center.x - x, g.center.z - z) > 0.01) return 'gate';
+  if (fenceAtGate(state, g.index)) return 'gateTaken';
+  if (!hasResources(state.storage, b.cost)) return 'resources';
+  return null;
+}
+
+// Lý do không đặt được công trình tại (x, z) đã bám lưới (null = được).
+export function placementBlockReason(state, type, x, z) {
+  const b = BUILD.buildings[type];
+  if (b.gate) return fenceBlockReason(state, x, z);
+  if (b.max !== undefined && buildingCount(state, type) >= b.max) return 'max';
+  if (!hasResources(state.storage, b.cost)) return 'resources';
+  const { w, h } = footprintOf(type, x, z);
+  const x0 = x - w / 2;
+  const x1 = x + w / 2;
+  const z0 = z - h / 2;
+  const z1 = z + h / 2;
+  const limit = MAP.halfSize - MAP.walkMargin;
+  if (x0 < -limit || x1 > limit || z0 < -limit || z1 > limit) return 'bounds';
+  // Chỉ xây trên đất đã quang sương: Vùng 0 hoặc khu đã thắp trụ (xét 4 góc + tâm)
+  for (const [px, pz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1], [x, z]]) {
+    const s = sectorOf(px, pz);
+    if (s && !isSectorLit(state, s.id)) return 'fog';
+  }
+  // Không xây lên vành đá hay chặn cửa ngõ (xét tâm từng ô của nền móng)
+  for (let cx = x0 + BUILD.gridSize / 2; cx < x1; cx += BUILD.gridSize) {
+    for (let cz = z0 + BUILD.gridSize / 2; cz < z1; cz += BUILD.gridSize) if (isRingCellAt(cx, cz)) return 'ring';
+  }
+  for (const e of state.entities) {
+    const kind = ENTITIES[e.type].kind;
+    if (kind === 'building') {
+      const o = footprintOf(e.type, e.x, e.z);
+      if (x0 < e.x + o.w / 2 && x1 > e.x - o.w / 2 && z0 < e.z + o.h / 2 && z1 > e.z - o.h / 2) return 'blocked';
+    } else {
+      const r = e.type === 'altar' ? BUILD.blockRadius.altar : BUILD.blockRadius[kind];
+      if (r && circleHitsRect(e.x, e.z, r, x0, x1, z0, z1)) return 'blocked';
+    }
+  }
+  return null;
+}
+
+// main.js gọi mỗi frame khi đang đặt công trình, với điểm mặt đất dưới con trỏ chuột.
+export function updateBuildPreview(state, groundX, groundZ) {
+  const bm = state.buildMode;
+  if (!bm) return;
+  if (groundX === null) {
+    bm.x = null;
+    bm.z = null;
+    bm.reason = 'bounds';
+    return;
+  }
+  const p = snapToGrid(bm.type, groundX, groundZ);
+  bm.x = p.x;
+  bm.z = p.z;
+  bm.reason = placementBlockReason(state, bm.type, p.x, p.z);
+}
+
+function placeBuilding(state, type, x, z) {
+  const reason = placementBlockReason(state, type, x, z);
+  if (reason) {
+    state.events.push({ type: 'buildFailed', building: type, reason });
+    return;
+  }
+  for (const [res, n] of Object.entries(BUILD.buildings[type].cost)) state.storage[res] -= n;
+  const e = addEntity(state, { id: newId(state, type), type, x, z });
+  if (ENTITIES[type].kind === 'node') e.stock = 0; // Vườn Nấm mới xây: nấm mọc dần
+  if (type === 'fence') Object.assign(e, { gate: gateNear(x, z).index, maxHp: fenceMaxHp(state), hp: fenceMaxHp(state) });
+  if (type === 'watchtower') Object.assign(e, { coreTier: 1, cooldown: 0 });
+  state.buildMode = null;
+  state.events.push({ type: 'built', id: e.id, building: type, x, z });
+}
+
+// ---------- Dân làng: nhàn rỗi, khuân vác, bỏ chạy ----------
+
+function isVillager(e) {
+  return ENTITIES[e.type].kind === 'villager';
+}
+
+function getAltar(state) {
+  return state.entities.find((e) => e.type === 'altar');
+}
+
+// facing theo màn hình (giống combat.js): dấu của hướng đi chiếu lên trục phải của camera.
+function face(state, v, dx, dz) {
+  const yaw = state.camera.yaw;
+  const dot = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+  if (Math.abs(dot) > 1e-4) v.facing = Math.sign(dot);
+}
+
+// Đi về (tx, tz), tránh vành đá (đi vòng qua cửa); tới trong bán kính reach thì dừng và trả về true.
+// Dùng bán kính chứ không đòi đúng điểm, vì lực tách đơn vị (separate) luôn đẩy dân khỏi chỗ đông.
+function walkTo(state, v, tx, tz, speed, dt, reach) {
+  const step = stepToward(v, tx, tz, speed * dt, reach);
+  if (!step) {
+    v.moving = false;
+    return true;
+  }
+  v.moving = step.moved;
+  face(state, v, step.dx, step.dz);
+  return false;
+}
+
+export function workersAt(state, nodeId) {
+  return state.entities.filter((e) => isVillager(e) && e.job === 'HAUL' && e.nodeId === nodeId);
+}
+
+function idleVillagers(state) {
+  return state.entities.filter((e) => isVillager(e) && e.job === null && !e.fleeing);
+}
+
+// Lý do không giao thêm dân cho điểm này (null = được). UI dùng để bật/tắt nút "+".
+export function assignBlockReason(state, node) {
+  if (!isNodeWorkable(state, node)) return 'locked';
+  if (workersAt(state, node.id).length >= HAUL.maxWorkersPerNode) return 'full';
+  if (idleVillagers(state).length === 0) return 'noIdle';
+  return null;
+}
+
+function assignWorker(state, node) {
+  const reason = assignBlockReason(state, node);
+  if (reason) {
+    state.events.push({ type: 'assignFailed', id: node.id, reason });
+    return;
+  }
+  let best = null;
+  for (const v of idleVillagers(state)) if (!best || dist(v, node) < dist(best, node)) best = v;
+  Object.assign(best, { job: 'HAUL', nodeId: node.id, phase: 'TO_NODE', timer: 0, targetX: null, targetZ: null, wanderWait: 0 });
+  state.events.push({ type: 'workerAssigned', id: best.id, nodeId: node.id });
+}
+
+// Thôi việc: về nhàn rỗi, bỏ mẻ đang mang dở (nếu có).
+function stopWork(v) {
+  Object.assign(v, { job: null, nodeId: null, phase: null, timer: 0, dropId: null, carryRes: null, carryAmount: 0 });
+}
+
+function unassignWorker(state, node) {
+  const workers = workersAt(state, node.id);
+  if (workers.length === 0) return;
+  // Ưu tiên rút người chưa mang hàng để đỡ mất mẻ
+  const v = workers.find((w) => w.carryAmount === 0) ?? workers[workers.length - 1];
+  stopWork(v);
+  state.events.push({ type: 'workerUnassigned', id: v.id, nodeId: node.id });
+}
+
+function nearestDropOff(state, from) {
+  let best = null;
+  for (const e of state.entities) {
+    if (!HAUL.dropOffTypes.includes(e.type)) continue;
+    if (!best || dist(e, from) < dist(best, from)) best = e;
+  }
+  return best;
+}
+
+function updateHaul(state, v, node, dt) {
+  const speed = ENTITIES.villager.moveSpeed;
+  if (v.phase === 'TO_NODE') {
+    if (walkTo(state, v, node.x, node.z, speed, dt, HAUL.nodeReach)) {
+      v.phase = 'GATHER';
+      v.timer = HAUL.gatherSeconds;
+    }
+    return;
+  }
+  if (v.phase === 'GATHER') {
+    v.moving = false;
+    v.timer -= dt;
+    if (v.timer > 0) return;
+    const amount = Math.min(HAUL.batchSize, node.stock);
+    if (amount <= 0) {
+      v.timer = HAUL.emptyRetrySeconds; // điểm cạn: đứng chờ tái sinh
+      return;
+    }
+    node.stock -= amount;
+    v.carryRes = node.resource;
+    v.carryAmount = amount;
+    v.phase = 'TO_DROP';
+    v.dropId = nearestDropOff(state, v)?.id ?? null;
+    return;
+  }
+  // TO_DROP: điểm tập kết bị mất (sau này phá công trình) thì tìm cái gần nhất khác
+  let drop = findEntity(state, v.dropId);
+  if (!drop) {
+    drop = nearestDropOff(state, v);
+    v.dropId = drop?.id ?? null;
+    if (!drop) return;
+  }
+  if (!walkTo(state, v, drop.x, drop.z, speed, dt, HAUL.dropReach[drop.type])) return;
+  state.storage[v.carryRes] += v.carryAmount;
+  state.events.push({ type: 'villagerDeposit', id: v.id, resource: v.carryRes, amount: v.carryAmount, x: v.x, z: v.z });
+  v.carryRes = null;
+  v.carryAmount = 0;
+  v.dropId = null;
+  v.phase = 'TO_NODE';
+}
+
+// Bị quái đánh (combat.js bật fleeing): chạy về Đài, nghỉ hồi đầy máu rồi quay lại việc cũ.
+function updateFlee(state, v, dt) {
+  const altar = getAltar(state);
+  const speed = ENTITIES.villager.moveSpeed * VILLAGE.fleeSpeedRatio;
+  if (!walkTo(state, v, altar.x, altar.z, speed, dt, VILLAGE.restRadius)) return;
+  const maxHp = maxHpOf(v);
+  v.hp = Math.min(maxHp, v.hp + maxHp * VILLAGE.restHealPerSecond * dt);
+  if (v.hp < maxHp) return;
+  v.fleeing = false;
+  v.targetX = null;
+  v.targetZ = null;
+  if (v.job === 'HAUL' && v.phase === 'GATHER') v.phase = 'TO_NODE'; // đang làm dở thì đi lại từ đầu
+  state.events.push({ type: 'villagerRecovered', id: v.id });
+}
+
+// Nhàn rỗi / chờ chỗ ở: đi loanh quanh gần Đài. Ở xa (vừa được cứu) thì đi nhanh về.
+function updateIdle(state, v, dt) {
+  if (v.wanderWait > 0) {
+    v.wanderWait -= dt;
+    v.moving = false;
+    return;
+  }
+  const altar = getAltar(state);
+  if (v.targetX === null) {
+    const a = Math.random() * Math.PI * 2;
+    const r = VILLAGE.idleMinRadius + Math.random() * (VILLAGE.idleMaxRadius - VILLAGE.idleMinRadius);
+    v.targetX = altar.x + Math.cos(a) * r;
+    v.targetZ = altar.z + Math.sin(a) * r;
+  }
+  const far = dist(v, altar) > VILLAGE.farFromAltar;
+  const speed = ENTITIES.villager.moveSpeed * (far ? 1 : VILLAGE.idleWalkRatio);
+  if (!walkTo(state, v, v.targetX, v.targetZ, speed, dt, VILLAGE.idleArriveRadius)) return;
+  v.targetX = null;
+  v.targetZ = null;
+  v.wanderWait = VILLAGE.idlePauseMin + Math.random() * (VILLAGE.idlePauseMax - VILLAGE.idlePauseMin);
+}
+
+// Fog Raid: mọi dân bỏ việc dở, trú quanh Đài (giữ nguyên việc được giao để làm tiếp khi raid kết thúc).
+function updateShelter(state, v, dt) {
+  const altar = getAltar(state);
+  if (!v.sheltering) {
+    v.sheltering = true;
+    v.targetX = null;
+    v.targetZ = null;
+    v.wanderWait = 0;
+    if (v.job === 'HAUL' && v.phase === 'GATHER') v.phase = 'TO_NODE'; // đang khai thác dở thì làm lại từ đầu
+  }
+  if (dist(v, altar) > VILLAGE.restRadius) {
+    walkTo(state, v, altar.x, altar.z, ENTITIES.villager.moveSpeed * VILLAGE.fleeSpeedRatio, dt, VILLAGE.restRadius);
+    return;
+  }
+  const maxHp = maxHpOf(v);
+  v.hp = Math.min(maxHp, v.hp + maxHp * VILLAGE.restHealPerSecond * dt);
+  v.fleeing = false;
+  v.moving = false;
+}
+
+function updateVillagers(state, dt) {
+  const capacity = capacityOf(state);
+  let pop = populationOf(state);
+  for (const v of state.entities) {
+    if (!isVillager(v)) continue;
+    if (state.raidActive) {
+      updateShelter(state, v, dt);
+      continue;
+    }
+    v.sheltering = false;
+    // Dân đang chờ chỗ ở: có chỗ trống thì nhập làng
+    if (v.job === 'WAITING' && pop < capacity) {
+      v.job = null;
+      pop++;
+      state.events.push({ type: 'villagerSettled', id: v.id });
+    }
+    if (v.fleeing) {
+      updateFlee(state, v, dt);
+      continue;
+    }
+    if (v.job === 'HAUL') {
+      const node = findEntity(state, v.nodeId);
+      if (!node || !isNodeWorkable(state, node)) {
+        // Điểm mất hoặc khu bị sương phủ lại (Soft-Fail, M4) → thôi việc
+        stopWork(v);
+        state.events.push({ type: 'workerStopped', id: v.id });
+      } else {
+        updateHaul(state, v, node, dt);
+        continue;
+      }
+    }
+    updateIdle(state, v, dt);
+  }
+}
+
+// ---------- Lò Rèn ----------
+// Rèn từ xa được (không cần đứng gần), nhưng làng phải có Lò Rèn.
+
+function hasForge(state) {
+  return buildingCount(state, 'forge') > 0;
+}
+
+// Chi phí rèn vũ khí của binh chủng lên bậc kế tiếp (null nếu đã tối đa).
+export function nextWeaponCost(state, weaponClass) {
+  return FORGE.weaponCost[state.classWeaponTier[weaponClass] + 1] ?? null;
+}
+
+// Lý do chưa rèn được (null = được): 'noForge' | 'max' | 'blueprint' (thiếu Mảnh Bản Vẽ) | 'resources'
+function costBlockReason(state, cost) {
+  if (!canAfford(state, cost)) {
+    const missingBlueprint = (cost.blueprint ?? 0) > (state.items.blueprint ?? 0);
+    return missingBlueprint ? 'blueprint' : 'resources';
+  }
+  return null;
+}
+
+export function forgeWeaponBlockReason(state, weaponClass) {
+  if (!hasForge(state)) return 'noForge';
+  const cost = nextWeaponCost(state, weaponClass);
+  if (!cost) return 'max';
+  return costBlockReason(state, cost);
+}
+
+export function craftBlockReason(state, recipe) {
+  if (!hasForge(state)) return 'noForge';
+  return costBlockReason(state, recipe.cost);
+}
+
+function forgeWeapon(state, weaponClass) {
+  if (!WEAPON_CLASSES.includes(weaponClass)) return;
+  const reason = forgeWeaponBlockReason(state, weaponClass);
+  if (reason) {
+    state.events.push({ type: 'forgeFailed', weaponClass, reason });
+    return;
+  }
+  payCost(state, nextWeaponCost(state, weaponClass));
+  const tier = ++state.classWeaponTier[weaponClass];
+  state.events.push({ type: 'forged', weaponClass, tier, name: WEAPON_TIERS[tier - 1].name });
+}
+
+// ---------- Chòi Canh: nâng lõi riêng từng chòi (bấm từ xa được, không cần Lò Rèn) ----------
+
+export function coreTierOf(tower) {
+  return tower.coreTier ?? 1;
+}
+
+// Chi phí nâng lõi chòi lên bậc kế tiếp (null nếu đã tối đa).
+export function nextCoreCost(tower) {
+  return WATCHTOWER.coreCost[coreTierOf(tower) + 1] ?? null;
+}
+
+export function coreUpgradeBlockReason(state, tower) {
+  const cost = nextCoreCost(tower);
+  if (!cost) return 'max';
+  return costBlockReason(state, cost);
+}
+
+function upgradeCore(state, tower) {
+  const reason = coreUpgradeBlockReason(state, tower);
+  if (reason) {
+    state.events.push({ type: 'coreFailed', id: tower.id, reason });
+    return;
+  }
+  payCost(state, nextCoreCost(tower));
+  tower.coreTier = coreTierOf(tower) + 1;
+  state.events.push({ type: 'coreUpgraded', id: tower.id, tier: tower.coreTier, name: WEAPON_TIERS[tower.coreTier - 1].name, x: tower.x, z: tower.z });
+}
+
+// Chi phí nâng Áo Choàng lên bậc kế tiếp (null nếu đã tối đa).
+export function nextCloakCost(state) {
+  return FORGE.cloakCost[state.cloakTier + 1] ?? null;
+}
+
+export function forgeCloakBlockReason(state) {
+  if (!hasForge(state)) return 'noForge';
+  const cost = nextCloakCost(state);
+  if (!cost) return 'max';
+  return costBlockReason(state, cost);
+}
+
+function forgeCloak(state) {
+  const reason = forgeCloakBlockReason(state);
+  if (reason) {
+    state.events.push({ type: 'forgeFailed', reason });
+    return;
+  }
+  payCost(state, nextCloakCost(state));
+  state.cloakTier = Math.min(COMMANDER_CLOAK.maxTier, state.cloakTier + 1);
+  fillSquad(state); // lính tuần tra tuyển sớm nhất tự vào chỗ mới
+  state.events.push({ type: 'cloakForged', tier: state.cloakTier, cap: squadCap(state) });
+}
+
+// Khảm Lõi Cổ Thụ vào Áo Choàng: cần Lò Rèn + Áo Choàng bậc 4 + 1 Lõi Cổ Thụ → đội hình tối đa 10 lính
+export function socketCoreBlockReason(state) {
+  if (state.cloakCore) return 'socketed';
+  if (!hasForge(state)) return 'noForge';
+  if (state.cloakTier < COMMANDER_CLOAK.maxTier) return 'cloakTier';
+  if ((state.items.ancientCore ?? 0) < 1) return 'noCore';
+  return null;
+}
+
+function socketCore(state) {
+  const reason = socketCoreBlockReason(state);
+  if (reason) {
+    state.events.push({ type: 'forgeFailed', reason });
+    return;
+  }
+  state.items.ancientCore -= 1;
+  state.cloakCore = true;
+  fillSquad(state); // lính tuần tra tuyển sớm nhất tự vào chỗ mới
+  state.events.push({ type: 'coreSocketed', cap: squadCap(state) });
+}
+
+function craft(state, recipeId) {
+  const recipe = FORGE.recipes.find((r) => r.id === recipeId);
+  if (!recipe) return;
+  const reason = craftBlockReason(state, recipe);
+  if (reason) {
+    state.events.push({ type: 'forgeFailed', recipe: recipe.id, reason });
+    return;
+  }
+  payCost(state, recipe.cost);
+  state.items[recipe.item] += recipe.amount;
+  state.events.push({ type: 'crafted', recipe: recipe.id, item: recipe.item, amount: recipe.amount });
+}
+
+// ---------- Trại Huấn Luyện ----------
+// Bấm từ xa được, nhưng làng phải có Trại Huấn Luyện.
+
+function hasTrainingCamp(state) {
+  return buildingCount(state, 'trainingCamp') > 0;
+}
+
+// Lý do chưa biên chế được (null = được): 'noCamp' | 'resources' | 'noIdle'
+export function recruitBlockReason(state) {
+  if (!hasTrainingCamp(state)) return 'noCamp';
+  if (!canAfford(state, TRAINING.recruitCost)) return 'resources';
+  if (idleVillagers(state).length === 0) return 'noIdle';
+  return null;
+}
+
+// Dân nhàn rỗi gần Trại nhất thành lính tại chỗ (dân số không đổi). Còn chỗ trong đội thì vào đội, không thì tuần tra.
+function recruit(state, soldierType) {
+  if (!TRAINING.recruitClasses.includes(soldierType)) return;
+  const reason = recruitBlockReason(state);
+  if (reason) {
+    state.events.push({ type: 'recruitFailed', reason });
+    return;
+  }
+  const camp = state.entities.find((e) => e.type === 'trainingCamp');
+  let v = null;
+  for (const c of idleVillagers(state)) if (!v || dist(c, camp) < dist(v, camp)) v = c;
+  payCost(state, TRAINING.recruitCost);
+  removeEntity(state, v.id);
+  const squad = squadCount(state) < squadCap(state);
+  const s = addEntity(state, { id: newId(state, soldierType), type: soldierType, x: v.x, z: v.z, squad });
+  state.events.push({ type: 'recruited', id: s.id, soldierType, squad, x: s.x, z: s.z });
+}
+
+// Chi phí nâng lính lên Sao kế tiếp (null nếu đã tối đa).
+export function nextStarCost(unit) {
+  return TRAINING.starCost[unit.stars + 1] ?? null;
+}
+
+// 'noCamp' | 'max' | 'dead' | 'blueprint' | 'resources' | null
+export function starBlockReason(state, unit) {
+  if (!hasTrainingCamp(state)) return 'noCamp';
+  const cost = nextStarCost(unit);
+  if (!cost) return 'max';
+  if (unit.status !== 'ALIVE') return 'dead';
+  return costBlockReason(state, cost);
+}
+
+function upgradeStar(state, unit) {
+  const reason = starBlockReason(state, unit);
+  if (reason) {
+    state.events.push({ type: 'starFailed', id: unit.id, reason });
+    return;
+  }
+  payCost(state, nextStarCost(unit));
+  const before = maxHpOf(unit);
+  unit.stars += 1;
+  unit.hp += maxHpOf(unit) - before; // phần HP tăng thêm được cộng ngay
+  state.events.push({ type: 'starUp', id: unit.id, stars: unit.stars, x: unit.x, z: unit.z });
+}
+
+// Đổi lính giữa đội hình và tuần tra
+function setSquad(state, unit, inSquad) {
+  if (unit.squad === inSquad) return;
+  if (inSquad && squadCount(state) >= squadCap(state)) {
+    state.events.push({ type: 'squadFull', cap: squadCap(state) });
+    return;
+  }
+  unit.squad = inSquad;
+  unit.targetId = null;
+  unit.patrolX = null;
+  unit.patrolZ = null;
+  state.events.push({ type: 'squadChanged', id: unit.id, squad: inSquad });
+}
+
+// ---------- Lệnh ----------
+
+export function handleEconomyCommand(state, cmd) {
+  if (cmd.type === 'BUILD_MODE') {
+    if (!BUILD.buildings[cmd.building]?.inMenu) return;
+    state.buildMode = { type: cmd.building, x: null, z: null, reason: null };
+    state.events.push({ type: 'buildModeStart', building: cmd.building });
+    return;
+  }
+  if (cmd.type === 'BUILD_CANCEL') {
+    state.buildMode = null;
+    return;
+  }
+  if (cmd.type === 'BUILD') {
+    const p = snapToGrid(cmd.building, cmd.x, cmd.z);
+    placeBuilding(state, cmd.building, p.x, p.z);
+    return;
+  }
+  if (cmd.type === 'HARVEST') {
+    const node = findEntity(state, cmd.id);
+    if (!node || ENTITIES[node.type].kind !== 'node') return;
+    if (state.chief.status !== 'ALIVE') return;
+    if (!isNodeWorkable(state, node)) {
+      state.events.push({ type: 'nodeLocked', id: node.id });
+      return;
+    }
+    if (dist(state.chief, node) > NODES.harvestRange) {
+      state.events.push({ type: 'harvestTooFar', id: node.id });
+      return;
+    }
+    if (node.stock <= 0) {
+      state.events.push({ type: 'nodeEmpty', id: node.id });
+      return;
+    }
+    startChannel(state, 'harvest', node, NODES.harvestSeconds);
+  } else if (cmd.type === 'BUILD_TOWER') {
+    const pedestal = findEntity(state, cmd.id);
+    if (!pedestal || ENTITIES[pedestal.type].kind !== 'pedestal') return;
+    const reason = towerBlockReason(state, pedestal);
+    if (reason) {
+      state.events.push({ type: 'towerFailed', id: pedestal.id, reason });
+      return;
+    }
+    startChannel(state, 'tower', pedestal, TOWER.channelSeconds);
+  } else if (cmd.type === 'OPEN_CAGE') {
+    const cage = findEntity(state, cmd.id);
+    if (!cage || ENTITIES[cage.type].kind !== 'cage') return;
+    const reason = cageBlockReason(state, cage);
+    if (reason) {
+      state.events.push({ type: 'cageFailed', id: cage.id, reason });
+      return;
+    }
+    startChannel(state, 'cage', cage, CAGE.channelSeconds);
+  } else if (cmd.type === 'OPEN_CHEST') {
+    const chest = findEntity(state, cmd.id);
+    if (!chest || ENTITIES[chest.type].kind !== 'chest') return;
+    const reason = chestBlockReason(state, chest);
+    if (reason) {
+      state.events.push({ type: 'chestFailed', id: chest.id, reason });
+      return;
+    }
+    startChannel(state, 'chest', chest, CHEST.channelSeconds);
+  } else if (cmd.type === 'UPGRADE_CORE') {
+    const tower = findEntity(state, cmd.id);
+    if (tower?.type === 'watchtower') upgradeCore(state, tower);
+  } else if (cmd.type === 'FORGE_WEAPON') {
+    forgeWeapon(state, cmd.weaponClass);
+  } else if (cmd.type === 'CRAFT') {
+    craft(state, cmd.recipe);
+  } else if (cmd.type === 'FORGE_CLOAK') {
+    forgeCloak(state);
+  } else if (cmd.type === 'SOCKET_CORE') {
+    socketCore(state);
+  } else if (cmd.type === 'RECRUIT') {
+    recruit(state, cmd.soldierType);
+  } else if (cmd.type === 'UPGRADE_STAR' || cmd.type === 'SET_SQUAD') {
+    const unit = findEntity(state, cmd.id);
+    if (!unit || !isSoldier(unit)) return;
+    if (cmd.type === 'UPGRADE_STAR') upgradeStar(state, unit);
+    else setSquad(state, unit, cmd.squad);
+  } else if (cmd.type === 'ASSIGN_WORKER' || cmd.type === 'UNASSIGN_WORKER') {
+    const node = findEntity(state, cmd.id);
+    if (!node || ENTITIES[node.type].kind !== 'node') return;
+    if (cmd.type === 'ASSIGN_WORKER') assignWorker(state, node);
+    else unassignWorker(state, node);
+  }
+}
+
+// ---------- Vòng cập nhật ----------
+
+export function updateEconomy(state, dt) {
+  // Điểm khai thác tái sinh dần
+  for (const e of state.entities) {
+    if (ENTITIES[e.type].kind !== 'node') continue;
+    const max = nodeMaxStock(e);
+    const every = nodeRegenSeconds(e);
+    if (e.stock >= max) continue;
+    e.regenTimer += dt;
+    while (e.regenTimer >= every && e.stock < max) {
+      e.regenTimer -= every;
+      e.stock += 1;
+    }
+    if (e.stock >= max) e.regenTimer = 0;
+  }
+  updateVillagers(state, dt);
+  updateChannel(state, dt);
+}

@@ -1,0 +1,155 @@
+# CLAUDE.md — Làng Rêu Tinh Thạch (2.5D HD-Pixel Web Game)
+
+## 1. Tổng quan Dự án
+- **Tên game:** Làng Rêu Tinh Thạch
+- **Thể loại:** Squad-Command Action RPG + Xây dựng & Quản lý Làng + Khám phá Sương Mù (Fog of War) + Thủ Thành (Fog Raid).
+- **Nền tảng:** Trình duyệt Web PC (ưu tiên điều khiển Chuột + Bàn phím, mục tiêu ổn định **60 FPS**).
+- **Phong cách đồ họa:** **2.5D HD-Pixel** — Môi trường mặt đất, địa hình, ánh sáng động và sương mù dựng bằng **Three.js**; toàn bộ nhân vật, quái vật, cây cối và công trình sử dụng **2D Pixel Sprite** dựng đứng (Y-axis Billboard) có đổ bóng và phản xạ ánh sáng.
+- **Nguyên tắc thiết kế:** Dữ liệu cấu hình tách biệt hoàn toàn khỏi logic; **không dùng bước build**: Vanilla JS ES Modules + Three.js qua CDN bằng `<script type="importmap">`, **ghim một phiên bản cụ thể** (không dùng `@latest`). Chạy thử bằng `node tools/serve.mjs` (static server không phụ thuộc gói ngoài, mở http://localhost:5173) vì ES Modules không chạy từ `file://`. Chạy test logic (không cần trình duyệt, Node ≥ 22.15, đã thử trên 24.18): `node --import ./tests/hooks.mjs --test "tests/*.test.mjs"`. Mọi đường dẫn asset dùng đường dẫn tương đối để deploy thẳng lên GitHub Pages.
+
+---
+
+## 2. Kiến trúc Thư mục & Phân tách Module
+
+```text
+Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
+├── index.html          # Viewport full-screen, HUD tối giản, font pixel sắc nét, importmap Three.js
+├── CLAUDE.md           # Tài liệu quy chuẩn kiến trúc & luật thiết kế (file này)
+├── TODO.md             # Danh sách công việc chia theo từng Milestone
+├── docs/               # Tài liệu chi tiết — đọc phần liên quan trước khi sửa (xem mục 2, 4, 5, 6)
+│   ├── architecture.md # Chi tiết từng module: rào, Boss, raid, đạn, lệnh, kênh năng lượng
+│   ├── gameplay.md     # Toàn bộ luật gameplay (trước đây là mục 5)
+│   ├── balance.md      # Số đo, kết quả mô phỏng, ghi chú "cân bằng để sau"
+│   ├── save-system.md  # Lưu game, an toàn save, lịch sử saveVersion
+│   └── decisions.md    # Điểm thiết kế cần chốt + số đo thử (trước đây là mục 6)
+├── .claude/
+│   └── launch.json     # Cấu hình chạy thử trong khung trình duyệt của Claude
+├── tools/
+│   └── serve.mjs       # Static server cục bộ (chỉ dùng khi phát triển)
+├── tests/              # Test node:test cho logic thuần (state, terrain, raid, storage, economy, mô phỏng có seed)
+│   ├── hooks.mjs       # Thay sprites.js bằng bản giả ném lỗi nếu bị gọi → mô phỏng không được đụng mesh
+│   └── helpers.mjs     # RNG có seed, step() chạy combat → economy → raid như main.js (bỏ world)
+├── assets/
+│   └── sprites/        # File .png pixel art (32x32, 48x48, 64x64)
+└── src/
+    ├── main.js         # Entry point, WebGLRenderer, Camera rig sa bàn, game loop (dt), nối các module, raycast chọn đối tượng
+    ├── config.js       # Toàn bộ hằng số, chỉ số lính/quái, công thức rèn, bảng sao
+    ├── state.js        # Trạng thái runtime (dữ liệu thuần) & hàm khởi tạo ván mới
+    ├── input.js        # Bàn phím/chuột → lệnh rời rạc (SELECT…) vào state.commands
+    ├── sprites.js      # Bộ tạo Procedural Pixel Canvas (giai đoạn đầu) & loader PNG
+    ├── terrain.js      # Vành đá quanh Vùng 0 + 4 cửa ngõ: va chạm lưới, chỉ đường đi vòng qua cửa (hàm thuần)
+    ├── raid.js         # Áp Lực Sương, báo động, xuất quái Fog Raid, thắng (Rương Sương Mù) / Soft-Fail
+    ├── world.js        # Mặt đất 3D, vùng sương mù, chu kỳ ngày/đêm, đặt công trình
+    ├── combat.js       # Điều khiển Trưởng làng, AI đội hình bám đuôi, AI quái, Fog Raid
+    ├── economy.js      # Tài nguyên, phân công dân làng, công thức Lò Rèn, Trại Huấn Luyện
+    ├── fx.js           # Object Pool (đạn, hạt, số sát thương), hit-stop, rung camera
+    ├── audio.js        # Âm thanh tổng hợp Web Audio API (không cần file mp3/wav)
+    ├── storage.js      # Lưu bất đồng bộ IndexedDB (3 slots) & Export/Import Save Code
+    └── ui.js           # Cập nhật DOM HUD, bảng Lò Rèn, Trại Huấn Luyện, thông báo
+```
+
+**Quy tắc phụ thuộc (Dependency Rules):**
+- `config.js` không import bất kỳ module nào khác.
+- `terrain.js` chỉ import `config.js`, gồm hàm thuần (không mesh, không state): ô đá, va chạm (`slideMove`, `pushOutOfRock`) và chỉ đường qua cửa (`stepToward`). **Mọi bước đi của đơn vị** đi qua `stepToward()` (`moveToward` ở `combat.js`, `walkTo` ở `economy.js`); Trưởng làng đi WASD dùng `slideMove()`. `world.js` đọc `rockCells()` để vẽ đá.
+  - Chi tiết mặt nạ cửa bịt (Hàng Rào): `docs/architecture.md` › Va chạm & chỉ đường (`terrain.js`).
+- `state.js` chỉ import `config.js`. **`state` chỉ chứa dữ liệu thuần (số, chuỗi, mảng, object phẳng) — không chứa mesh, material hay đối tượng Three.js**, để luôn serialize được khi lưu. Mesh được giữ trong `Map<entityId, mesh>`: `combat.js` giữ mesh đơn vị (Trưởng làng, lính, quái — vì combat còn diễn hoạt lao người/đẩy lùi); `world.js` giữ công trình, cây và decal mặt đất.
+- `combat.js`, `world.js`, `economy.js` cập nhật `state.js` (và điều khiển mesh với combat/world); **không import `ui.js` và không chạm DOM**. Khi cần báo UI (thông báo, mở bảng), đẩy sự kiện vào hàng đợi `state.events`. Người đọc hàng đợi: `combat.js` (diễn hoạt lao người/chớp trắng/đẩy lùi), `fx.js` (hiệu ứng, và gọi `audio.js` để phát âm — `audio.js` không tự đọc sự kiện), `ui.js` (thông báo), `storage.js` (sự kiện cột mốc → tự lưu, qua `autoSave()` do `main.js` gọi). **`main.js` xả hàng đợi một lần ở cuối frame** sau khi mọi module đã đọc.
+- **Thêm/bớt thực thể lúc đang chơi** chỉ qua `addEntity()` / `removeEntity()` trong `state.js`. `combat.js` (đơn vị) và `world.js` (công trình, điểm khai thác, Bệ Đá Cổ) tự tạo mesh cho thực thể mới và gỡ mesh (`releaseSpriteMesh`) của thực thể đã xóa ngay frame sau — không module nào tự `new` mesh cho thực thể ngoài luồng này. Id của thực thể sinh ra lúc chơi lấy qua `newId(state, type)` (bỏ qua id đã có, vd. dân khởi đầu `villager-1`), không tự ghép chuỗi từ `state.nextId`.
+- **Thêm / gỡ thực thể giữa vòng lặp thực thể:** không xóa giữa vòng lặp — đánh dấu `DEAD`, gỡ ở đầu frame sau; thực thể sinh ra trong vòng lặp thì gom hàng chờ, `addEntity()` **sau** vòng lặp (vd. Hàng Rào vỡ, bọ triệu hồi).
+- **Chiều UI / đầu vào:** `ui.js` chỉ đọc `state` và đẩy lệnh vào `state.commands`; `input.js` chỉ ghi lệnh rời rạc vào `state.commands` (trạng thái phím giữ nằm trong module). Logic xử lý lệnh ở `economy.js` / `combat.js` / `main.js` (bảng đầy đủ: `docs/architecture.md` › Đạn bay, đầu vào & lệnh).
+- `main.js` là nơi duy nhất nối các module và gọi `update(dt)` theo thứ tự cố định: `combat` → `economy` → `raid` → `world`.
+  - `step()` trong `tests/helpers.mjs` chép lại thứ tự này (và cách xử lý `state.commands`): đổi vòng lặp ở `main.js` thì sửa cả `step()`, không test nào tự báo lệch.
+- **Boss:** khai báo chiêu (`slam`, `beam`, `summon`) và hiệu ứng lúc bị hạ (`deathFx`) bằng trường trong `ENTITIES`, **không rẽ nhánh theo tên loại** (`tests/config.test.mjs` canh luật này).
+- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), kênh năng lượng.
+
+---
+
+## 3. Quy chuẩn Kỹ thuật Đồ họa 2.5D HD-Pixel (BẮT BUỘC)
+
+Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `combat.js`, `fx.js`) phải tuân thủ nghiêm ngặt 5 quy tắc sau:
+
+1. **Khóa bộ lọc điểm ảnh sắc nét:**
+   ```js
+   texture.magFilter = THREE.NearestFilter;
+   texture.minFilter = THREE.NearestFilter;
+   texture.colorSpace = THREE.SRGBColorSpace;
+   texture.generateMipmaps = false;
+   ```
+2. **Xử lý viền trong suốt chuẩn chiều sâu 3D:**
+   - Sử dụng `alphaTest: 0.5` và `transparent: false` trên vật liệu sprite (`THREE.MeshStandardMaterial`) để tránh lỗi sắp xếp chiều sâu (Z-fighting / transparency sorting bug) khi nhiều nhân vật đứng chồng chéo lên nhau.
+   - **Decal mặt đất** (vòng chọn, vòng phản hồi click, Vòng Hào Quang, tầm bắn Chòi Canh, vòng đỏ cảnh báo Golem đập đất, quạt tím cảnh báo tia quét Cổ Thụ): plane nằm phẳng ở `y = 0.02`, `MeshBasicMaterial` + `alphaTest`, `polygonOffset` để không nhấp nháy chồng với mặt cỏ, không billboard, không đổ/nhận bóng. Hiệu ứng biến mất bằng thu nhỏ/nhấp nháy, **không làm mờ alpha**. Mỗi loại decal dùng lại 1 mesh, không tạo mới mỗi lần.
+   - **Raycast lên sprite** phải bỏ qua pixel trong suốt (đọc alpha tại `uv` điểm trúng) và chỉ xét thực thể chọn được (không xét cây), để không bấm trúng khoảng trống quanh hình.
+   - **Texture dùng chung, material riêng:** mỗi thực thể có thể nhấp nháy/đổi màu (lính, quái, Trưởng làng) phải có **material riêng** (`material.clone()`, vẫn dùng chung `texture`). Nếu dùng chung material, chớp trắng 1 con sẽ làm chớp cả đàn.
+   - **Ngoại lệ cho sương mù (`world.js`):** một mặt phẳng `ShaderMaterial` phủ cả bản đồ ở độ cao `FOG.height` (cao hơn sprite cao nhất). Shader tính điểm mặt đất phía sau mỗi điểm sương theo tia nhìn từ camera, rồi `discard` theo ma trận lốm đốm Bayer 4×4 → sương tan/mở kiểu **lốm đốm pixel**, vẫn không dùng alpha mờ. Logic "điểm nào bị sương che" viết lại trong JS (`isFogged()` ở `state.js`) để ẩn quái — hai bên phải khớp nhau.
+   - **Cây** vẽ gộp bằng `InstancedMesh` (`createSpriteInstances`), chỉ cập nhật ma trận khi `cameraYaw` đổi.
+   - **Ngoại lệ cho hiệu ứng trong `fx.js`:** hạt, đạn bay và số sát thương dùng `MeshBasicMaterial` (không chịu ánh sáng, vẫn `alphaTest`). Số sát thương tắt `depthTest` + `renderOrder` cao để luôn nổi trên sprite. Đơn vị còn khiên Tù Và thì thân phát sáng xanh nhạt (`emissive` theo `FX.shieldTint`), chớp trắng vẫn ưu tiên hơn.
+3. **Tâm tọa độ & Góc xoay Billboard:**
+   - Mọi `PlaneGeometry` của sprite phải dịch tâm lên `y = height / 2` (`geometry.translate(0, height / 2, 0)`) để chân nhân vật/công trình chạm đúng mặt đất `y = 0`.
+   - Quy ước tỉ lệ: hằng số `PIXELS_PER_METER` trong `config.js` quyết định kích thước plane từ kích thước ảnh, để sprite 32/48/64 px có tỉ lệ thống nhất.
+   - Camera dùng **rig 2 tầng** (node yaw xoay trục Y → camera con nghiêng 42°). Mỗi frame chỉ đọc **một giá trị `cameraYaw`** từ rig rồi gán `spriteMesh.rotation.y = cameraYaw` cho mọi sprite (chỉ xoay trục Y, không nghiêng trục X). **Không** dùng `camera.rotation.y` trực tiếp — với camera vừa nghiêng vừa xoay, giá trị Euler đó không phải góc yaw thật.
+4. **Diễn hoạt bằng Code (Procedural Animation — Không cần Sprite Sheet nhiều frame):**
+   - **Di chuyển:** Nhún nảy theo `Math.abs(Math.sin(time * speed))` kết hợp nghiêng nhẹ `rotation.z`.
+   - **Tấn công:** Lao nhanh về phía mục tiêu `0.35m` + kéo giãn `scale.set(0.85, 1.25, 1)` rồi nảy về trạng thái gốc.
+   - **Trúng đòn:** Chớp sáng trắng (`emissive.setHex(0xffffff)`, `emissiveIntensity = 1.0`) trong `80ms` + đẩy lùi nhẹ (knockback).
+   - **Cảm giác lực (Game Feel):** *Hit-stop* `50ms` + rung nhẹ camera **chỉ ở đòn kết liễu hạ gục quái** và **cú đập đất của Golem** (rung theo `GOLEM.slam.shake`), cả hai chỉ khi Trưởng làng ở trong `FX.feelRange`. Tia quét của Cổ Thụ **không hit-stop**, chỉ rung nhẹ theo `ANCIENT_TREE.beam.shake`. **Tù Và không dùng hit-stop** — chỉ sóng xung kích lan ra + rung nhẹ `120ms`, để phản hồi rút lui tức thì.
+   - **Game loop:** `dt` luôn được kẹp tối đa (vd. `0.05s`) để tránh nhảy cóc khi đổi tab. Hit-stop thực hiện bằng `timeScale = 0` cho gameplay trong `main.js` (render, rung camera và UI vẫn chạy), không dùng `setTimeout` chặn vòng lặp.
+5. **Tối ưu Ánh sáng & Bóng đổ:**
+   - Bật `renderer.shadowMap.enabled = true` với `THREE.PCFShadowMap` (`PCFSoftShadowMap` đã bị bỏ từ Three.js 0.187).
+   - **Hướng nắng xoay theo `cameraYaw`:** mặt trời (DirectionalLight) bám theo Trưởng làng và giữ góc cố định so với camera. Nếu để nắng cố định trong thế giới, khi xoay camera 90° bóng sprite chỉ còn vệt mỏng và ở 180° sprite bị ngược sáng tối hẳn.
+   - Chỉ bật `castShadow = true` cho Trưởng làng, binh lính, quái vật và các công trình lớn; cây, vật thể nhỏ và cỏ không đổ bóng để giữ vững 60 FPS.
+     - **Vật thể nhỏ** khai báo bằng cờ `noShadow` trong `ENTITIES`: điểm Gỗ / Đá, Vườn Nấm, 3 loại mỏ, Lồng Giam, 2 loại rương, Hàng Rào. **Vũ khí con** của lính / Trưởng làng không đổ bóng (bóng thân đã đủ). Bệ Đá Cổ / Trụ Ánh Sáng, Đài và nhà vẫn đổ bóng.
+     - Audit vòng 2 (cảnh 10 lính + 4 Chòi Canh, chưa raid): tắt bóng vũ khí + vật thể nhỏ giảm `85 → 64` draw call.
+   - Vũ khí nâng cấp theo 4 bậc đổi màu phát sáng (`emissive`): **Gỗ Sồi** (tắt), **Đồng Đỏ** (`#ea580c`), **Lam Thạch** (`#38bdf8`), **Hổ Phách** (`#fbbf24`).
+     - Vũ khí là **sprite con riêng** gắn vào thân nhân vật (material riêng), để màu phát sáng chỉ áp lên vũ khí chứ không lên cả người. Chớp trắng khi trúng đòn đặt `emissive` tạm thời rồi **khôi phục về màu bậc vũ khí** (lưu màu gốc trong `userData`), không reset về đen.
+   - **Giới hạn đèn động:** tổng số `PointLight` cố định và ít (khai báo trong `config.js`), không bật bóng cho `PointLight`. Không thêm/xóa đèn lúc đang chơi (gây biên dịch lại shader, giật khung hình) — chỉ đổi `intensity`. Tinh thể, đèn lồng ban đêm ưu tiên dùng `emissive` + sprite quầng sáng thay vì đèn thật.
+   - `renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))` để màn hình độ phân giải cao không kéo FPS xuống.
+
+---
+
+## 4. Tối ưu Hiệu năng & Quản lý Dữ liệu
+
+- **Tuyệt đối không dùng `localStorage` trong vòng lặp game:** Tránh gây khựng khung hình (synchronous blocking).
+- **Lưu game (`storage.js`):** IndexedDB + Export / Import Save Code, an toàn save, lịch sử `saveVersion` — chi tiết ở `docs/save-system.md`, **đọc trước khi sửa `storage.js` hoặc đổi cấu trúc `state`**. Luôn giữ:
+  - Đổi cấu trúc `state` → tăng `SAVE_VERSION` + viết `migrate[v]`.
+  - Kiểm thử trong trình duyệt chỉ với `?saveDb=tên` (mở thẳng URL đó), không đụng save thật.
+  - Đọc save lỗi thì **không ghi đè**; từ chối lưu NaN / Infinity.
+- **Object Pooling:** Khởi tạo sẵn pool (trong `fx.js`) cho đạn bay (projectiles), hạt hiệu ứng tinh thể và chữ số sát thương nảy lên; tái sử dụng mesh thay vì `new` và `dispose()` liên tục trong giao tranh.
+- **Zone Culling:** Các trại quái nằm trong vùng sương mù cách Trưởng làng trên `25m` phải chuyển sang trạng thái *Ngủ đông* (bỏ qua cập nhật AI và ẩn mesh).
+  - Dùng ngưỡng trễ (vd. ngủ khi > `25m`, thức khi < `22m`) để quái không bật/tắt liên tục ở đường biên.
+  - **Ngoại lệ:** quái thuộc đợt *Fog Raid* đang tấn công làng và Boss đang giao chiến **không bao giờ** ngủ đông.
+- **Theo dõi hiệu năng:** luôn có bộ đếm FPS/draw calls bật được bằng phím debug (vd. `F3`) từ Milestone 1; kiểm tra ở mỗi milestone, không đợi đến cuối.
+
+---
+
+## 5. Luật Gameplay & Cân bằng Cốt lõi
+
+- **Mọi chỉ số phải đọc từ `src/config.js`:** Không hardcode máu, sát thương, tốc độ đánh, thời gian hồi, chi phí hay tỉ lệ phần trăm ở bất kỳ module nào khác. Các con số trong `docs/gameplay.md` chỉ là giá trị mặc định ban đầu của `config.js`.
+- **Luật chi tiết ở `docs/gameplay.md`** — đọc phần liên quan trước khi sửa / thêm tính năng: «Lính, Trưởng làng & đồ mang theo» · «Bản đồ, vành đá & phòng thủ» · «Boss» · «Fog Raid & Soft-Fail» · «Trụ Ánh Sáng, khai thác & hồi máu» · «Làng: dân, mỏ, lồng, rương, xây dựng» · «Trang bị, huấn luyện & chiến đấu» · «Lương thực & Mảnh Bản Vẽ» · «Điều khiển».
+- **Số đo & cân bằng để sau** (rào, Golem, độ khó raid, thả diều, audit mô phỏng): `docs/balance.md`.
+
+---
+
+## 6. Điểm thiết kế cần chốt (Open Questions)
+
+Claude **không tự quyết** các điểm trong `docs/decisions.md` (kèm chi tiết và số đo thử); hỏi người dùng khi bắt đầu làm tính năng liên quan, chốt xong thì cập nhật luật vào `docs/gameplay.md` và xóa điểm đó khỏi **cả** `docs/decisions.md` lẫn danh sách tên ở `CLAUDE.md` mục 6. Các điểm đang mở:
+
+- Chỉ số chiến đấu tạm (lính, quái, Đài, đội hình, Hào Quang, Tù Và, quái trại theo vùng).
+- Chi phí & số làng tạm (`BUILD`, `ENTITIES`: nhà, kho, Vườn Nấm).
+- Số tạm đợt 2B (dân làng, khuân vác, mỏ, lồng).
+- Luật nhỏ Claude tự đặt ở đợt 2B (rút dân mất mẻ; quái thôi nhắm dân chạy về Đài).
+- Vị trí nhà Bọ lang thang Vùng 0 gần điểm khai thác.
+- Số tạm đợt 3C (Giáp quái, khiêu khích, kháng choáng Boss, kỹ năng đột phá Sao).
+- Số tạm đợt 3B (Trại Huấn Luyện, Sao, Áo Choàng, tuần tra).
+- Luật nhỏ Claude tự đặt ở đợt 3B (tuần tra, đồ rơi vào kho, tự xếp đội khi nâng Áo Choàng…).
+- Số tạm đợt 3A (Lò Rèn, bậc vũ khí, Tinh Thạch Hồi Sinh, Rương).
+- Luật nhỏ Claude tự đặt ở đợt 3A (mở rương, rèn từ xa, công thức Tinh Thạch).
+- Số tạm Boss Cổ Thụ Hắc Ám (chỉ số, tia quét, gọi bọ, rơi đồ, hiệu ứng lúc hạ).
+- Tên & nhãn tạm (Kiếm Sĩ, Cung Thủ, Pháp Sư, Bọ Chúa Rêu, nhãn vai trò).
+
+---
+
+## 7. Quy trình làm việc với Claude
+
+- Trả lời và viết tài liệu bằng **tiếng Việt**; tên biến, hàm, file trong code dùng tiếng Anh.
+- **Luôn hỏi người dùng trước khi chỉnh sửa bất kỳ file nào** (tài liệu hay code): nêu đề xuất kèm lý do, chờ đồng ý rồi mới sửa.
+- **Mỗi lần nhận yêu cầu mới**, rà nhanh xem yêu cầu đó có mâu thuẫn hoặc làm lỗi thời nội dung trong `CLAUDE.md` / `docs/*.md` / `TODO.md` không. Nếu có (lỗi kỹ thuật, mâu thuẫn, thiếu sót kiến trúc, luật gameplay cần chốt, hạng mục `TODO.md` đã xong cần đánh dấu `[x]`), liệt kê trong một khối ngắn **"📝 Đề xuất cập nhật tài liệu"** ở cuối câu trả lời, mỗi mục kèm 1 dòng lý do. Không có gì thì không cần khối này.
