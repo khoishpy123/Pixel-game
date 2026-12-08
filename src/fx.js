@@ -1,10 +1,11 @@
 // Phản hồi đánh đấm: Object Pool (số sát thương, hạt, đạn bay, đồ rơi), hit-stop, rung camera, âm thanh.
 // Chỉ đọc state.events / state.projectiles — không đổi gameplay. Mesh tạo một lần rồi dùng lại.
 import * as THREE from 'three';
-import { FX, PROJECTILES, ENTITIES, SELECTION, RESOURCE_ICONS, WEAPON_TIERS, AUDIO } from './config.js';
+import { FX, PIXEL_FX, PROJECTILES, ENTITIES, SELECTION, RESOURCE_ICONS, WEAPON_TIERS, AUDIO } from './config.js';
 import { findEntity } from './state.js';
 import { applyPixelRules, createSpriteMesh, createGroundRing } from './sprites.js';
 import { playSound } from './audio.js';
+import { initPixelFx, spawnPixelFx, updatePixelFx, updateFireflies } from './pixelfx.js';
 
 let hitStopTimer = 0;
 let shake = { timer: 0, duration: 1, strength: 0 };
@@ -80,6 +81,8 @@ export function initFx(scene) {
   }
 
   // Sóng xung kích Tù Và (1 decal dùng lại)
+  initPixelFx(scene);
+
   shockwave.mesh = createGroundRing({ size: 64, thickness: 3 });
   shockwave.mesh.material.color.setHex(SELECTION.colors.aura);
   scene.add(shockwave.mesh);
@@ -175,6 +178,19 @@ function nearChief(state, ev) {
   return Math.hypot(ev.x - state.chief.x, ev.z - state.chief.z) <= FX.feelRange;
 }
 
+// Hiệu ứng pixelfx chỉ sinh khi đủ gần Trưởng làng (xa hơn thì nằm ngoài màn hình)
+function pixelFxAt(state, kind, x, z, opts) {
+  if (Math.hypot(x - state.chief.x, z - state.chief.z) > PIXEL_FX.maxDistance) return null;
+  return spawnPixelFx(kind, x, z, opts);
+}
+
+// Tia lửa bay theo hướng đòn: hướng gốc của hiệu ứng là sang phải màn hình → lật nếu đòn đi sang trái
+function blowFlip(state, source, target) {
+  if (!source) return false;
+  const yaw = state.camera.yaw;
+  return (target.x - source.x) * Math.cos(yaw) - (target.z - source.z) * Math.sin(yaw) < 0;
+}
+
 // Khai báo của Boss phát ra sự kiện (chiêu `slam` / `beam`, `deathFx`): đọc theo trường, không theo tên loại.
 // Boss đã chết vẫn nằm trong state (status DEAD) nên vẫn tra được.
 function bossDef(state, id) {
@@ -224,6 +240,9 @@ export function handleFxEvents(state) {
       if (ev.amount > 0 || !(ev.absorbed > 0)) {
         const color = ev.crit ? FX.numberColors.crit : enemy ? FX.numberColors.toEnemy : FX.numberColors.toAlly;
         spawnNumber(ev.amount, ev.x, ev.z, height + (ev.crit ? 0.2 : 0), color); // chí mạng: số vàng, nổi cao hơn
+      }
+      if (enemy && ev.amount > 0) {
+        pixelFxAt(state, ev.crit ? 'crit' : 'hit', ev.x, ev.z, { flip: blowFlip(state, findEntity(state, ev.sourceId), target) });
       }
       playSound(enemy ? 'hit' : ENTITIES[target.type].kind === 'building' ? 'bash' : 'hurt');
     } else if (ev.type === 'towerShot') {
@@ -318,7 +337,7 @@ export function handleFxEvents(state) {
       const e = findEntity(state, ev.id);
       if (!e) continue;
       if (ENTITIES[e.type].kind === 'monster') {
-        burst(ev.x, ev.z, ['#84cc16', '#3f6212', '#a3e635', '#292524'], FX.deathBurst);
+        if (!pixelFxAt(state, 'poof', ev.x, ev.z)) burst(ev.x, ev.z, ['#84cc16', '#3f6212', '#a3e635', '#292524'], FX.deathBurst);
         // Cảm giác lực chỉ khi trận đánh ở gần Trưởng làng (lính tuần tra hạ quái ở Đài thì không khựng màn hình)
         if (Math.hypot(ev.x - state.chief.x, ev.z - state.chief.z) <= FX.feelRange) {
           requestHitStop(FX.hitStopSeconds);
@@ -379,7 +398,8 @@ export function handleFxEvents(state) {
       requestShake(FX.hornShake);
       playSound('anvil');
     } else if (ev.type === 'towerLit') {
-      for (let i = 0; i < 3; i++) sparkle(ev.x, ev.z, FX.sparkleBurst);
+      if (!pixelFxAt(state, 'pillar', ev.x, ev.z)) for (let i = 0; i < 2; i++) sparkle(ev.x, ev.z, FX.sparkleBurst);
+      sparkle(ev.x, ev.z, FX.sparkleBurst);
       requestShake(FX.hornShake);
       playSound('revive');
     } else if (ev.type === 'revive') {
@@ -440,6 +460,8 @@ export function updateFx(state, gameDt, realDt) {
   hitStopTimer = Math.max(0, hitStopTimer - realDt);
   const yaw = state.camera.yaw;
   updateWorkSounds(state, gameDt);
+  updateFireflies(state);
+  updatePixelFx(gameDt, realDt, yaw);
 
   // Rung camera
   if (shake.timer > 0) {

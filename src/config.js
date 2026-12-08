@@ -255,6 +255,40 @@ export const FX = {
   lootFlySpeed: 14, // m/giây
 };
 
+// Hiệu ứng pixelfx (thư viện ngoài, MIT — src/vendor/pixelfx): mỗi hiệu ứng vẽ vào khung pixel riêng rồi đẩy lên
+// DataTexture của một billboard MeshBasicMaterial + alphaTest (không mờ alpha). Mỗi loại có pool cố định.
+// module: tên trong bảng MODULES ở src/effects/index.js. pixelsPerMeter: độ to (16 = cùng cỡ điểm ảnh với sprite).
+// glow (mặc định 1): nhân độ sáng quầng — quầng mờ được vẽ thành lốm đốm Bayer, glow nhỏ thì lốm đốm thưa hơn.
+export const PIXEL_FX = {
+  enabled: true,
+  redrawFps: 30, // mỗi ô vẽ lại texture chừng này lần/giây (hiệu ứng gốc 30 fps), nhịp riêng từng ô nên không dồn vào 1 frame
+  maxDistance: 24, // m — xa Trưởng làng hơn thì không sinh hiệu ứng (ngoài màn hình, đỡ tốn)
+  towardCamera: 0.35, // m — đẩy billboard về phía camera để không lẫn vào sprite mục tiêu
+  kinds: {
+    // Tia lửa khi lính / Trưởng làng đánh trúng quái
+    hit: { module: 'hitSpark', pool: 10, pixelsPerMeter: 20, options: { height: 22 } },
+    // Chí mạng: vòng sáng vàng + tia lửa to hơn
+    crit: { module: 'critHit', pool: 3, pixelsPerMeter: 32, options: {} },
+    // Quái chết: khói "poof" màu rêu
+    poof: {
+      module: 'poof', pool: 6, pixelsPerMeter: 24,
+      options: { palette: ['#1c2414', '#3f4a2a', '#6b7a4a', '#a3b38a', '#dfe8cc', '#ffffff'], stars: ['#84cc16', '#d9f99d', '#ffffff'] },
+    },
+    // Thắp Trụ Ánh Sáng: cột sáng thánh màu ngọc lam (hợp màu tinh thể)
+    pillar: {
+      module: 'holyPillar', pool: 1, pixelsPerMeter: 24,
+      options: { palette: ['#083344', '#0e7490', '#22d3ee', '#67e8f9', '#cffafe', '#ffffff'] },
+    },
+    // Đom đóm ban đêm (hiệu ứng tự viết theo chuẩn pixelfx: src/effects/night-fireflies.js)
+    fireflies: { module: 'fireflies', pool: 4, pixelsPerMeter: 16, options: {} },
+  },
+  fireflies: {
+    minNight: 0.6, // bật khi nightFactor ≥ chừng này (0 ngày → 1 đêm hẳn)
+    radius: { min: 4, max: 11 }, // m quanh Trưởng làng, chỉ chỗ không bị sương che
+    relocateDistance: 15, // m — bầy cách Trưởng làng xa hơn thì dời tới chỗ mới
+  },
+};
+
 // Đạn bay của đơn vị đánh xa: sát thương tính khi đạn chạm mục tiêu
 export const PROJECTILES = {
   speed: 22, // m/giây

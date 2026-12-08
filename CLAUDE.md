@@ -45,6 +45,9 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
     ├── combat.js       # Điều khiển Trưởng làng, AI đội hình bám đuôi, AI quái, Fog Raid
     ├── economy.js      # Tài nguyên, phân công dân làng, công thức Lò Rèn, Trại Huấn Luyện
     ├── fx.js           # Object Pool (đạn, hạt, số sát thương), hit-stop, rung camera
+    ├── pixelfx.js      # Cầu nối pixelfx → Three.js: pool billboard DataTexture cho hiệu ứng pixel (chỉ fx.js gọi)
+    ├── effects/        # Bảng module hiệu ứng (index.js), ghép lốm đốm Bayer (dither.js), hiệu ứng tự viết theo chuẩn pixelfx
+    ├── vendor/pixelfx/ # Thư viện pixelfx (MIT) chép nguyên, không sửa — nguồn & commit ở VENDOR.md
     ├── audio.js        # Âm thanh tổng hợp Web Audio API (không cần file mp3/wav)
     ├── storage.js      # Lưu bất đồng bộ IndexedDB (3 slots) & Export/Import Save Code
     └── ui.js           # Cập nhật DOM HUD, bảng Lò Rèn, Trại Huấn Luyện, thông báo
@@ -86,6 +89,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
    - **Ngoại lệ cho sương mù (`world.js`):** một mặt phẳng `ShaderMaterial` phủ cả bản đồ ở độ cao `FOG.height` (cao hơn sprite cao nhất). Shader tính điểm mặt đất phía sau mỗi điểm sương theo tia nhìn từ camera, rồi `discard` theo ma trận lốm đốm Bayer 4×4 → sương tan/mở kiểu **lốm đốm pixel**, vẫn không dùng alpha mờ. Logic "điểm nào bị sương che" viết lại trong JS (`isFogged()` ở `state.js`) để ẩn quái — hai bên phải khớp nhau.
    - **Cây** vẽ gộp bằng `InstancedMesh` (`createSpriteInstances`), chỉ cập nhật ma trận khi `cameraYaw` đổi.
    - **Ngoại lệ cho hiệu ứng trong `fx.js`:** hạt, đạn bay và số sát thương dùng `MeshBasicMaterial` (không chịu ánh sáng, vẫn `alphaTest`). Số sát thương tắt `depthTest` + `renderOrder` cao để luôn nổi trên sprite. Đơn vị còn khiên Tù Và thì thân phát sáng xanh nhạt (`emissive` theo `FX.shieldTint`), chớp trắng vẫn ưu tiên hơn.
+   - **Ngoại lệ cho hiệu ứng pixelfx (`pixelfx.js`):** mỗi hiệu ứng vẽ vào khung pixel riêng rồi đẩy lên `DataTexture` (lọc Nearest, sRGB, không mipmap) của billboard `MeshBasicMaterial` + `alphaTest`, không đổ/nhận bóng. Quầng sáng và khói mỏng (alpha lẻ) đổi thành **lốm đốm Bayer 4×4** (`effects/dither.js`), không dùng alpha mờ. Pool cố định theo loại (`PIXEL_FX.kinds`), mỗi ô vẽ lại tối đa `PIXEL_FX.redrawFps` lần/giây. Hiệu ứng vẽ sẵn nhân vật mẫu của pixelfx (vd. `impacts/hit-flash`) không dùng được.
 3. **Tâm tọa độ & Góc xoay Billboard:**
    - Mọi `PlaneGeometry` của sprite phải dịch tâm lên `y = height / 2` (`geometry.translate(0, height / 2, 0)`) để chân nhân vật/công trình chạm đúng mặt đất `y = 0`.
    - Quy ước tỉ lệ: hằng số `PIXELS_PER_METER` trong `config.js` quyết định kích thước plane từ kích thước ảnh, để sprite 32/48/64 px có tỉ lệ thống nhất.
