@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { S, newGame, seedRandom, entitiesOf } from './helpers.mjs';
-import { VILLAGE, COMMANDER_CLOAK, WEAPON_TIERS, ENTITIES, TRAINING, ZONES } from '../src/config.js';
+import { VILLAGE, COMMANDER_CLOAK, WEAPON_TIERS, ENTITIES, TRAINING, ZONES, MAP } from '../src/config.js';
 
 test('ván mới: id không trùng, đủ thực thể khởi đầu', () => {
   const s = newGame();
@@ -94,4 +94,30 @@ test('sương: Vùng 0 luôn sáng, khu sương bị che tới khi thắp trụ'
   assert.equal(S.isFogged(s, far.x, far.z), false);
   ped.tower = 'OFF';
   assert.equal(S.isFogged(s, far.x, far.z), true, 'trụ Tắt sau Soft-Fail thì sương phủ lại');
+});
+
+test('sương: tầm sóng thắp trụ phủ hết khu (cả góc vuông bản đồ), không thừa quá xa', () => {
+  const restore = seedRandom(7);
+  for (let zone = 1; zone < ZONES.length; zone++) {
+    for (let q = 0; q < 4; q++) {
+      const c = S.sectorCenter(zone, q);
+      const reach = S.sectorReach(zone, q);
+      let far = 0;
+      for (let i = 0; i < 4000; i++) {
+        // Lấy mẫu theo góc + bán kính trong khu (vùng ngoài cùng tới tận góc vuông bản đồ), rồi kiểm lại bằng sectorOf
+        const a = (q + Math.random()) * (Math.PI / 2);
+        const r = ZONES[zone].inner + Math.random() * (MAP.halfSize * Math.SQRT2 - ZONES[zone].inner);
+        const x = Math.cos(a) * r;
+        const z = -Math.sin(a) * r;
+        if (Math.abs(x) > MAP.halfSize || Math.abs(z) > MAP.halfSize) continue;
+        const s = S.sectorOf(x, z);
+        if (!s || s.zone !== zone || s.quadrant !== q) continue;
+        far = Math.max(far, Math.hypot(x - c.x, z - c.z));
+      }
+      assert.ok(far <= reach + 1e-6, `khu ${zone}-${q}: điểm cách bệ ${far.toFixed(1)} m vượt tầm ${reach.toFixed(1)} m`);
+      assert.ok(reach - far < 2, `khu ${zone}-${q}: tầm ${reach.toFixed(1)} m thừa xa so với ${far.toFixed(1)} m`);
+    }
+  }
+  assert.ok(S.sectorReach(1, 0, 3.5) >= S.sectorReach(1, 0), 'nới mép trong không làm tầm ngắn lại');
+  restore();
 });
