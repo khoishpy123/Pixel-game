@@ -10,6 +10,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet" />
     <style>
+      :root {
+        /* Nền chữ HUD nổi trên bản đồ: tối, gần đặc, viền sáng mảnh — chữ vẫn rõ khi trời tối, có bloom, ở mép tilt-shift */
+        --hud-plate: rgba(11, 20, 16, 0.84);
+        --hud-edge: rgba(231, 245, 220, 0.3);
+      }
       html,
       body {
         margin: 0;
@@ -29,16 +34,33 @@
         pointer-events: none;
         user-select: none;
       }
+      #title,
+      #resources,
+      #raid,
+      #horn,
+      #hint,
+      #channel,
+      #build-hint,
+      #save-bar .save-status:not(:empty) {
+        background: var(--hud-plate);
+        border: 2px solid var(--hud-edge);
+        box-sizing: border-box;
+      }
       #title {
         top: 10px;
         left: 16px;
         font-size: 32px;
+        line-height: 1;
+        padding: 2px 8px 3px;
       }
       #hint {
         bottom: 10px;
         left: 16px;
+        max-width: calc(100vw - 32px);
         font-size: 20px;
-        opacity: 0.85;
+        line-height: 1.05;
+        padding: 2px 8px;
+        color: #cfdcc6; /* dịu hơn chữ chính, nhưng nền vẫn đặc (không dùng opacity cho cả khối) */
       }
       #debug {
         top: 66px; /* dưới thanh lưu game */
@@ -46,7 +68,7 @@
         font-size: 18px;
         line-height: 1.15;
         padding: 6px 10px;
-        background: rgba(11, 20, 16, 0.7);
+        background: var(--hud-plate);
         white-space: pre;
         display: none;
       }
@@ -147,15 +169,18 @@
         cursor: not-allowed;
       }
       #resources {
-        top: 46px;
+        top: 56px;
         left: 16px;
         font-size: 20px;
+        line-height: 1.05;
+        padding: 3px 8px 4px;
         white-space: pre;
       }
       #horn {
-        bottom: 56px;
+        bottom: 66px; /* trên dòng hướng dẫn phím (2 dòng khi cửa sổ hẹp) */
         left: 16px;
-        width: 220px;
+        width: 236px;
+        padding: 1px 8px 6px;
         font-size: 20px;
       }
       #horn .horn-bar {
@@ -172,7 +197,7 @@
         background: #5eead4;
       }
       #build-menu {
-        bottom: 104px; /* góc dưới trái, trên thanh Tù Và — không che chỗ đặt công trình */
+        bottom: 122px; /* góc dưới trái, trên thanh Tù Và — không che chỗ đặt công trình */
         left: 16px;
         width: 340px;
         padding: 6px 10px 8px;
@@ -207,19 +232,19 @@
         cursor: not-allowed;
       }
       #build-hint {
-        bottom: 64px; /* trên dòng hướng dẫn phím, không đè danh sách tài nguyên */
+        bottom: 70px; /* trên dòng hướng dẫn phím, không đè danh sách tài nguyên */
         left: 50%;
         transform: translateX(-50%);
         font-size: 20px;
         padding: 2px 10px;
-        background: rgba(11, 20, 16, 0.8);
         display: none;
       }
       #channel {
         bottom: 150px;
         left: 50%;
         transform: translateX(-50%);
-        width: 260px;
+        width: 276px;
+        padding: 1px 8px 6px;
         font-size: 20px;
         text-align: center;
         display: none;
@@ -245,13 +270,13 @@
         font-size: 18px;
       }
       #save-bar .save-status {
-        width: 100%; /* dòng riêng dưới các nút, không đè tiêu đề khi cửa sổ hẹp */
+        width: fit-content; /* khung ôm vừa chữ, sát mép phải */
+        padding: 0 8px;
         text-align: right;
-        opacity: 0.8;
+        color: #cfdcc6;
       }
       #save-bar .save-status.warn {
         color: #f87171; /* không lưu được / tab chỉ xem — luôn hiện, không mờ */
-        opacity: 1;
       }
       #save-panel button {
         font-family: 'VT323', monospace;
@@ -301,8 +326,9 @@
         top: 10px;
         left: 50%;
         transform: translateX(-50%);
-        width: 420px;
+        width: 436px;
         max-width: 40vw;
+        padding: 1px 8px 5px;
         font-size: 20px;
         text-align: center;
       }
@@ -329,14 +355,14 @@
         background: #22d3ee;
       }
       #toast {
-        top: 150px; /* dưới tiêu đề và danh sách tài nguyên để không đè chữ */
+        top: 204px; /* dưới tiêu đề và khung tài nguyên (kể cả dòng Lính) để không đè chữ */
         max-width: 60vw;
         text-align: center;
         left: 50%;
         transform: translateX(-50%);
         font-size: 22px;
         padding: 4px 12px;
-        background: rgba(11, 20, 16, 0.8);
+        background: var(--hud-plate);
         border: 2px solid #e7f5dc;
         display: none;
       }
