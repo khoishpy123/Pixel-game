@@ -1,6 +1,6 @@
 // Bộ tạo Procedural Pixel Canvas + mesh billboard (tuân thủ CLAUDE.md mục 3).
 import * as THREE from 'three';
-import { PIXELS_PER_METER, ENV_MOTION, ANIM } from './config.js';
+import { PIXELS_PER_METER, ENV_MOTION, ANIM, GRAPHICS } from './config.js';
 
 const OUTLINE = [22, 26, 34, 255];
 
@@ -21,23 +21,45 @@ function mixHex(a, b, t) {
 
 // ---------- Vẽ pixel ----------
 
-function painter(ctx) {
+// glowMask (tùy chọn, Uint8Array w×h): điểm ảnh tô trong p.glow(() => …) đánh dấu 1 (tinh thể phát sáng khi hậu kỳ bật),
+// tô đè ngoài p.glow thì xóa dấu — mask luôn khớp hình cuối cùng.
+function painter(ctx, glowMask = null) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  let glowing = 0;
+  const mark = (x, y, w, h) => {
+    if (!glowMask) return;
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(W, Math.floor(x + w));
+    const y1 = Math.min(H, Math.floor(y + h));
+    const v = glowing > 0 ? 1 : 0;
+    for (let yy = y0; yy < y1; yy++) glowMask.fill(v, yy * W + x0, yy * W + Math.max(x0, x1));
+  };
+  const fill = (x, y, w, h) => {
+    ctx.fillRect(x, y, w, h);
+    mark(x, y, w, h);
+  };
   const p = {
     rect(x, y, w, h, color) {
       ctx.fillStyle = color;
-      ctx.fillRect(x, y, w, h);
+      fill(x, y, w, h);
     },
     px(x, y, color) {
       ctx.fillStyle = color;
-      ctx.fillRect(x, y, 1, 1);
+      fill(x, y, 1, 1);
     },
     clear(x, y, w = 1, h = 1) {
       ctx.clearRect(x, y, w, h);
+      const g = glowing;
+      glowing = 0;
+      mark(x, y, w, h);
+      glowing = g;
     },
     // Vẽ nhiều điểm cùng màu: [[x, y], …]
     pts(list, color) {
       ctx.fillStyle = color;
-      for (const [x, y] of list) ctx.fillRect(x, y, 1, 1);
+      for (const [x, y] of list) fill(x, y, 1, 1);
     },
     ellipse(cx, cy, rx, ry, color, clip = null) {
       ctx.fillStyle = color;
@@ -45,8 +67,17 @@ function painter(ctx) {
         for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
           const dx = (x + 0.5 - cx) / rx;
           const dy = (y + 0.5 - cy) / ry;
-          if (dx * dx + dy * dy <= 1 && (!clip || clip(x, y))) ctx.fillRect(x, y, 1, 1);
+          if (dx * dx + dy * dy <= 1 && (!clip || clip(x, y))) fill(x, y, 1, 1);
         }
+      }
+    },
+    // Phần vẽ bên trong là tinh thể / ngọc phát sáng (hậu kỳ bloom): chỉ đánh dấu, không đổi màu vẽ
+    glow(fn) {
+      glowing++;
+      try {
+        fn();
+      } finally {
+        glowing--;
       }
     },
     // Khối có đổ bóng theo nắng (nắng chiếu từ phải-trước, khớp LIGHTING.sunOffset):
@@ -285,16 +316,19 @@ function stoneWall(p, x, y, w, h, ramp, brickW = 8, brickH = 6) {
 }
 
 // Tinh thể 2 mặt: mặt trái tối, mặt phải sáng, sống giữa trắng. halfAt(y) = nửa bề rộng.
+// Tinh thể tự đánh dấu phát sáng (p.glow) cho hậu kỳ bloom.
 function crystal(p, cx, y0, y1, halfAt, [dark, base, light, white]) {
-  for (let y = y0; y <= y1; y++) {
-    const half = Math.max(1, Math.round(halfAt(y)));
-    p.rect(cx - half, y, half, 1, dark);
-    p.rect(cx, y, half, 1, base);
-    p.px(cx + half - 1, y, light);
-  }
-  const mid = Math.round((y0 + y1) * 0.45);
-  p.rect(cx, y0 + 2, 1, mid - y0, white);
-  p.px(cx - 1, y0 + 3, light);
+  p.glow(() => {
+    for (let y = y0; y <= y1; y++) {
+      const half = Math.max(1, Math.round(halfAt(y)));
+      p.rect(cx - half, y, half, 1, dark);
+      p.rect(cx, y, half, 1, base);
+      p.px(cx + half - 1, y, light);
+    }
+    const mid = Math.round((y0 + y1) * 0.45);
+    p.rect(cx, y0 + 2, 1, mid - y0, white);
+    p.px(cx - 1, y0 + 3, light);
+  });
 }
 
 // Măng đá / cột đá nhọn: thon từ đáy (nửa bề rộng baseHalf) lên đỉnh nhọn ở y0; mặt trái tối, mép phải sáng, vân lớp đá.
@@ -534,12 +568,14 @@ const SPRITES = {
       p.pts([[22, 4], [22, 5], [23, 6], [23, 7], [27, 4], [27, 5], [26, 6], [26, 7]], '#7c4a21');
       p.pts([[22, 3], [27, 3]], '#9a5f2d');
       // tinh thể Lam Ngọc
-      p.rect(23, 1, 4, 6, '#2dd4bf');
-      p.rect(24, 0, 2, 8, '#2dd4bf');
-      p.rect(23, 1, 1, 6, '#14b8a6');
-      p.rect(24, 6, 1, 2, '#0f766e');
-      p.rect(25, 1, 1, 3, '#99f6e4');
-      p.px(25, 1, '#ffffff');
+      p.glow(() => {
+        p.rect(23, 1, 4, 6, '#2dd4bf');
+        p.rect(24, 0, 2, 8, '#2dd4bf');
+        p.rect(23, 1, 1, 6, '#14b8a6');
+        p.rect(24, 6, 1, 2, '#0f766e');
+        p.rect(25, 1, 1, 3, '#99f6e4');
+        p.px(25, 1, '#ffffff');
+      });
     },
   },
   spear: {
@@ -603,12 +639,14 @@ const SPRITES = {
       p.px(24, 17, '#3b2410');
       p.rect(23, 11, 3, 1, '#ca8a04');
       // ngọc tím
-      p.rect(23, 6, 3, 5, '#8b5cf6');
-      p.rect(22, 7, 5, 3, '#8b5cf6');
-      p.rect(22, 7, 1, 3, '#6d28d9');
-      p.rect(23, 9, 2, 1, '#6d28d9');
-      p.rect(25, 7, 1, 2, '#c4b5fd');
-      p.px(25, 7, '#f5f3ff');
+      p.glow(() => {
+        p.rect(23, 6, 3, 5, '#8b5cf6');
+        p.rect(22, 7, 5, 3, '#8b5cf6');
+        p.rect(22, 7, 1, 3, '#6d28d9');
+        p.rect(23, 9, 2, 1, '#6d28d9');
+        p.rect(25, 7, 1, 2, '#c4b5fd');
+        p.px(25, 7, '#f5f3ff');
+      });
       p.pts([[21, 5], [27, 4], [27, 11]], '#ddd6fe'); // tia lấp lánh
     },
   },
@@ -1595,11 +1633,13 @@ const SPRITES = {
       p.block(19, 18, 10, 24, ['#57534e', '#78716c', '#a8a29e', '#d6d3d1']);
       p.rect(17, 17, 14, 2, '#57534e');
       p.rect(17, 17, 14, 1, '#a8a29e');
-      for (const y of [24, 30, 36]) {
-        p.rect(23, y, 2, 2, '#22d3ee');
-        p.px(24, y, '#cffafe');
-        p.pts([[22, y], [25, y + 1]], '#67e8f9');
-      }
+      p.glow(() => {
+        for (const y of [24, 30, 36]) {
+          p.rect(23, y, 2, 2, '#22d3ee');
+          p.px(24, y, '#cffafe');
+          p.pts([[22, y], [25, y + 1]], '#67e8f9');
+        }
+      });
       // tinh thể lớn
       crystal(p, 24, 0, 13, (y) => (y <= 5 ? y * 1.1 + 1.5 : (14 - y) * 0.75 + 0.5), ['#0891b2', '#67e8f9', '#a5f3fc', '#ecfeff']);
     },
@@ -1649,14 +1689,16 @@ function oreMine(p, c) {
   const bottom = (x, y) => y <= 30;
   p.orb(16, 22, 14, 9, ['#1c1917', '#44403c', '#57534e', '#78716c'], bottom);
   // các cụm tinh thể: mặt trái tối, mặt phải sáng, đỉnh nhọn
-  for (const [x, top, h] of [[8, 13, 8], [14, 7, 13], [20, 10, 10], [25, 16, 6]]) {
-    p.rect(x, top, 2, h, c[0]);
-    p.rect(x + 2, top, 2, h, c[1]);
-    p.rect(x + 2, top + 1, 1, h - 3, c[2]);
-    p.px(x + 1, top - 1, c[0]);
-    p.px(x + 2, top - 1, c[1]);
-    p.px(x + 2, top - 2, c[2]);
-  }
+  p.glow(() => {
+    for (const [x, top, h] of [[8, 13, 8], [14, 7, 13], [20, 10, 10], [25, 16, 6]]) {
+      p.rect(x, top, 2, h, c[0]);
+      p.rect(x + 2, top, 2, h, c[1]);
+      p.rect(x + 2, top + 1, 1, h - 3, c[2]);
+      p.px(x + 1, top - 1, c[0]);
+      p.px(x + 2, top - 1, c[1]);
+      p.px(x + 2, top - 2, c[2]);
+    }
+  });
   p.pts([[6, 24], [27, 25], [18, 26], [11, 27]], c[1]);
   p.pts([[5, 19], [24, 21], [4, 22]], '#4d7c3a');
 }
@@ -1678,6 +1720,7 @@ function drawPedestal(p, oy) {
 
 const textureCache = new Map();
 const alphaCache = new Map(); // name → { w, h, data } để raycast bỏ qua pixel trong suốt
+const glowCache = new Map(); // name → texture chỉ chứa điểm ảnh tinh thể (hậu kỳ bloom)
 const geometryCache = new Map();
 const sharedMaterials = new Map();
 const billboards = [];
@@ -1697,12 +1740,33 @@ export function getTexture(name) {
   canvas.width = def.w;
   canvas.height = def.h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  def.draw(painter(ctx));
+  const mask = new Uint8Array(def.w * def.h);
+  def.draw(painter(ctx, mask));
   if (!def.noOutline) addOutline(ctx, def.w, def.h); // lớp phát sáng chồng lên sprite khác thì không viền
-  alphaCache.set(name, { w: def.w, h: def.h, data: ctx.getImageData(0, 0, def.w, def.h).data });
+  const img = ctx.getImageData(0, 0, def.w, def.h);
+  alphaCache.set(name, { w: def.w, h: def.h, data: img.data });
   const texture = applyPixelRules(new THREE.CanvasTexture(canvas));
   textureCache.set(name, texture);
+  // Ảnh phát sáng (hậu kỳ bloom): chỉ giữ điểm ảnh tinh thể đã đánh dấu. Sprite có khung diễn hoạt thì bỏ (mask chỉ khớp khung đầu).
+  if (!def.frames && mask.includes(1)) {
+    const glow = new ImageData(def.w, def.h);
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i] || img.data[i * 4 + 3] < 128) continue;
+      for (let c = 0; c < 4; c++) glow.data[i * 4 + c] = img.data[i * 4 + c];
+    }
+    const gc = document.createElement('canvas');
+    gc.width = def.w;
+    gc.height = def.h;
+    gc.getContext('2d').putImageData(glow, 0, 0);
+    glowCache.set(name, applyPixelRules(new THREE.CanvasTexture(gc)));
+  }
   return texture;
+}
+
+// Ảnh phát sáng của sprite (null nếu sprite không có tinh thể đánh dấu)
+function getGlowTexture(name) {
+  getTexture(name);
+  return glowCache.get(name) ?? null;
 }
 
 // ---------- Khung hình diễn hoạt (M6 đợt 6D) ----------
@@ -1932,12 +1996,24 @@ const motionShared = {
   uBobSeconds: { value: ENV_MOTION.bobSeconds },
   uPressRecover: { value: ENV_MOTION.grass.recoverSeconds },
   uPressSquash: { value: ENV_MOTION.grass.squash },
+  uGlowBoost: { value: 0 },
 };
 
 // time: thời gian chạy (state.time); swayAmp: −1…1, hướng & độ mạnh gió theo chiều ngang màn hình.
 export function setSpriteMotion(time, swayAmp) {
   motionShared.uMotionTime.value = time;
   motionShared.uSwayAmp.value = swayAmp;
+}
+
+// Hậu kỳ bloom: điểm ảnh tinh thể cộng thêm màu của chính nó × boost (0 = tắt, nhìn y như không có hậu kỳ).
+// postfx.js đặt khi đổi kiểu hậu kỳ; từng material nhân thêm material.userData.glowGain (world.js tắt khi trụ / mỏ tắt).
+const NO_GLOW = (() => {
+  const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
+  t.needsUpdate = true;
+  return t;
+})();
+export function setSpriteGlowBoost(boost) {
+  motionShared.uGlowBoost.value = boost;
 }
 
 const MOTION_VERTEX_HEAD = /* glsl */ `
@@ -1979,6 +2055,9 @@ uniform float uWaveSpeed;
 uniform float uWaveRipple;
 uniform float uBobSeconds;
 uniform float uDissolve;
+uniform sampler2D uGlowMap;
+uniform float uGlowBoost;
+uniform float uGlowGain;
 varying float vSway;
 varying float vPhase;
 const float SPRITE_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -2014,6 +2093,21 @@ const MOTION_MAP_FRAGMENT = /* glsl */ `
   diffuseColor *= sampledDiffuseColor;
 #endif
 `;
+// Hậu kỳ bloom (uGlowBoost > 0): phần chịu sáng của sprite kẹp dưới trắng (chớp trắng trúng đòn không lóa quầng), rồi
+// điểm ảnh tinh thể (cùng ô pixel đã dời ở trên) cộng thêm màu của chính nó → vượt trắng → chỉ tinh thể tỏa quầng.
+// uGlowBoost = 0 (hậu kỳ tắt): không đổi gì.
+const GLOW_OPAQUE_FRAGMENT = /* glsl */ `
+#include <opaque_fragment>
+if (uGlowBoost > 0.0) {
+  gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(0.98));
+#ifdef USE_MAP
+  if (uGlowGain > 0.0 && !motionOut) {
+    vec4 glowTexel = texture2D(uGlowMap, vec2((sx + 0.5) / uTexSize.x, 1.0 - (sy + 0.5) / uTexSize.y));
+    gl_FragColor.rgb += glowTexel.rgb * glowTexel.a * uGlowBoost * uGlowGain;
+  }
+#endif
+}
+`;
 
 function makeMaterial(name, { press = false } = {}) {
   const def = SPRITES[name];
@@ -2034,13 +2128,19 @@ function makeMaterial(name, { press = false } = {}) {
     uWave: { value: def.motion?.wave ?? 0 },
     uBob: { value: def.motion?.bob ?? 0 },
     uDissolve: { value: 0 }, // 0 → 1: tan biến lốm đốm (combat.js đặt qua material.userData.dissolve)
+    uGlowMap: { value: getGlowTexture(name) ?? NO_GLOW },
+    uGlowGain: { value: GRAPHICS.postProcessing.glow.spriteGain[name] ?? 1 }, // world.js nhân thêm theo trạng thái
   };
   material.userData.dissolve = own.uDissolve;
+  material.userData.glowGain = own.uGlowGain;
+  material.userData.glowGainBase = own.uGlowGain.value;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, motionShared, own);
     if (press) shader.defines = { ...shader.defines, PIXEL_PRESS: '' };
     shader.vertexShader = MOTION_VERTEX_HEAD + shader.vertexShader.replace('#include <begin_vertex>', MOTION_VERTEX_BODY);
-    shader.fragmentShader = MOTION_FRAGMENT_HEAD + shader.fragmentShader.replace('#include <map_fragment>', MOTION_MAP_FRAGMENT);
+    shader.fragmentShader = MOTION_FRAGMENT_HEAD + shader.fragmentShader
+      .replace('#include <map_fragment>', MOTION_MAP_FRAGMENT)
+      .replace('#include <opaque_fragment>', GLOW_OPAQUE_FRAGMENT);
   };
   material.customProgramCacheKey = () => (press ? 'pixel-motion-press' : 'pixel-motion');
   return material;

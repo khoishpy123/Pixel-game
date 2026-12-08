@@ -5,6 +5,7 @@ import { FX, PIXEL_FX, PROJECTILES, ENTITIES, SELECTION, RESOURCE_ICONS, WEAPON_
 import { findEntity } from './state.js';
 import { applyPixelRules, createSpriteMesh, createGroundRing } from './sprites.js';
 import { playSound } from './audio.js';
+import { isBloomActive } from './quality.js';
 import { initPixelFx, spawnPixelFx, updatePixelFx, updateFireflies } from './pixelfx.js';
 
 let hitStopTimer = 0;
@@ -532,6 +533,7 @@ export function updateFx(state, gameDt, realDt) {
       y += (p.height - PROJECTILES.launchHeight) * Math.min(1, d / (p.dist0 || 1));
     }
     mesh.material.color.setHex(color);
+    if (isBloomActive()) mesh.material.color.multiplyScalar(PROJECTILES.styles[p.style]?.bloom ?? 1); // vượt trắng → tỏa quầng
     mesh.position.set(p.x, y, p.z);
     mesh.rotation.y = yaw;
     if (gameDt > 0 && Math.random() < 0.6) {

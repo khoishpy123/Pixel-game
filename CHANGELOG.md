@@ -2,6 +2,12 @@
 
 Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở màn hình chính). Phiên bản dữ liệu lưu (`SAVE_VERSION`) tách riêng — lịch sử ở `docs/save-system.md`.
 
+## Chưa phát hành
+
+### Hậu kỳ (Cài đặt › Hậu kỳ)
+- Bloom: tinh thể trên Đài, Trụ Ánh Sáng đang sáng, mỏ Lam Thạch / Hổ Phách, gậy Trưởng làng, ngọc Pháp Sư, đạn phép, đom đóm và đèn lồng ban đêm tỏa quầng sáng. Chọn Bloom mượt (mặc định) hoặc Bloom pixel (quầng bậc màu lốm đốm), hoặc Tắt; mức Nhẹ luôn tắt.
+- Tilt-shift (làm mờ mép trên / dưới kiểu sa bàn): bật riêng trong Cài đặt, mặc định tắt.
+
 ## 1.2.0 — 2026-12-08
 
 Sương mù đẹp hơn và làm đẹp theo vùng. Chỉ đổi phần nhìn và âm nền, không đổi luật chơi; save cũ mở bình thường (không tăng `SAVE_VERSION`).

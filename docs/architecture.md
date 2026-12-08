@@ -90,6 +90,15 @@ Tách từ `CLAUDE.md` mục 2 (mục đó giữ cây thư mục và các luật
 - **Đèn ẩn đổi số đèn trong shader:** mọi material có đèn biên dịch lại 1 lần ở frame sau khi bấm nút (đo: `13 → 16` chương trình khi sang Nhẹ, quay lại Đầy đủ dùng lại chương trình cũ). Chấp nhận vì chỉ xảy ra trong menu.
 - **Biên dịch sẵn:** sau `createWorld` / `createUnits` / `initFx`, `main.js` gọi `renderer.compile(scene, camera)` — three.js duyệt mọi mesh kể cả đang ẩn → đom đóm, hiệu ứng pixelfx, lớp bị ẩn ở mức Nhẹ đều có chương trình từ đầu. Vì vậy ẩn bằng `visible = false` giờ an toàn (luật "thu nhỏ thay vì ẩn" của sương sát đất không còn bắt buộc, vẫn giữ).
 
+## Hậu kỳ: bloom & tilt-shift (`postfx.js`, sau 1.2)
+
+- **Đường vẽ:** `EffectComposer` (render target HalfFloat) → `RenderPass` → `ScaledBloomPass` (UnrealBloomPass tính ở `bloom.resolutionScale` độ phân giải, lọc sáng theo kênh màu mạnh nhất thay cho độ chói để tinh thể lam / tím vẫn qua ngưỡng) → tilt-shift 2 lượt ngang / dọc (9 mẫu, giữa màn hình chỉ 1 mẫu) → `OutputPass` (tuyến tính → sRGB). Kiểu `'off'` thì `main.js` vẽ thẳng `renderer.render` như trước, không tốn gì thêm. Import qua importmap `"three/addons/"` (cùng bản three đã ghim).
+- **Bloom mượt / pixel:** cùng các mức mờ của UnrealBloomPass; kiểu pixel chỉ thay `bloom.blendMaterial` bằng shader cộng màu lấy mẫu theo ô `pixelBloom.cellPx`, chia `bands` bậc, mép mỗi bậc lốm đốm Bayer, bỏ hẳn đuôi quầng dưới `cut`.
+- **Chọn lọc:** shader sprite chung (sau `opaque_fragment`, chỉ khi `uGlowBoost > 0`) kẹp màu chịu sáng ≤ 0.98 rồi cộng ảnh phát sáng × `uGlowBoost` (`glow.sprite`) × `uGlowGain` (mỗi material; `glow.spriteGain[tên]`, `world.js` đặt 0 khi trụ chưa sáng / mỏ cạn). Ảnh phát sáng nướng cùng texture: điểm ảnh vẽ trong `p.glow()` (mask đi theo hình cuối, vẽ đè ngoài `p.glow` thì xóa dấu); sprite có khung diễn hoạt thì bỏ. Đạn `bolt` / `orb` và đom đóm nhân màu theo trường `bloom`; đèn lồng / lửa lò ban đêm (`NIGHT_LIGHTS.glowIntensity` 1.5) tự vượt ngưỡng.
+- **Giữ màu khi qua render target:** chương trình shader của render target tuyến tính khác chương trình vẽ ra màn hình. Sương xuất `sRGBTransferEOTF(col)` + `colorspace_fragment` → khớp đúng cả hai đường. Vũng sáng hòa "screen" nên không khớp đúng được: khi vẽ vào render target (nhận biết bằng `linearToOutputTexel(vec4(0.5)).r < 0.6`) màu nguồn được đổi để khớp đúng ở mặt đất sáng `poolGround`, sai lệch nhỏ quanh đó.
+- **Biên dịch sẵn / đếm draw call:** `compilePostFx()` biên dịch cảnh cho render target sau `renderer.compile`; đổi kiểu trong menu biên dịch lại 1 lần. `renderer.info.autoReset = false`, `main.js` reset đầu frame.
+- **Chi phí (đo trình duyệt CPU, 2026-12-08):** bloom +14 draw call, thời gian vẽ +20–25%; tilt-shift thêm +2 draw call, +~20%. Chưa đo trên GPU thật (Intel UHD 620) — máy yếu dùng mức Nhẹ.
+
 ## Đạn bay, đầu vào & lệnh
 
 - **Đạn bay là dữ liệu gameplay:** đòn đánh xa (Trưởng làng, Cung thủ, Pháp sư) tạo phần tử trong `state.projectiles`; sát thương tính khi đạn chạm mục tiêu, mục tiêu chết giữa đường thì đạn tan. `fx.js` chỉ vẽ đạn theo `state.projectiles`.
