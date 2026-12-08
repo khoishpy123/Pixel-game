@@ -30,14 +30,12 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 ├── tests/              # Test node:test cho logic thuần (state, terrain, raid, storage, economy, mô phỏng có seed)
 │   ├── hooks.mjs       # Thay sprites.js bằng bản giả ném lỗi nếu bị gọi → mô phỏng không được đụng mesh
 │   └── helpers.mjs     # RNG có seed, step() chạy combat → economy → raid như main.js (bỏ world)
-├── assets/
-│   └── sprites/        # File .png pixel art (32x32, 48x48, 64x64)
 └── src/
     ├── main.js         # Entry point, WebGLRenderer, Camera rig sa bàn, game loop (dt), nối các module, raycast chọn đối tượng
     ├── config.js       # Toàn bộ hằng số, chỉ số lính/quái, công thức rèn, bảng sao
     ├── state.js        # Trạng thái runtime (dữ liệu thuần) & hàm khởi tạo ván mới
     ├── input.js        # Bàn phím/chuột → lệnh rời rạc (SELECT…) vào state.commands
-    ├── sprites.js      # Bộ tạo Procedural Pixel Canvas (giai đoạn đầu) & loader PNG
+    ├── sprites.js      # Vẽ sprite pixel bằng code (canvas → texture), mesh billboard, decal mặt đất
     ├── terrain.js      # Vành đá quanh Vùng 0 + 4 cửa ngõ: va chạm lưới, chỉ đường đi vòng qua cửa (hàm thuần)
     ├── raid.js         # Áp Lực Sương, báo động, xuất quái Fog Raid, thắng (Rương Sương Mù) / Soft-Fail, Thách Thức Sương Đêm
     ├── daynight.js     # Chu kỳ Ngày – Đêm: giờ trong ngày, mốc ánh sáng, hệ số ban đêm (hàm thuần từ state.time)
@@ -74,7 +72,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 
 ## 3. Quy chuẩn Kỹ thuật Đồ họa 2.5D HD-Pixel (BẮT BUỘC)
 
-Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `combat.js`, `fx.js`) phải tuân thủ nghiêm ngặt 5 quy tắc sau:
+Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `combat.js`, `fx.js`) phải tuân thủ nghiêm ngặt 6 quy tắc sau:
 
 1. **Khóa bộ lọc điểm ảnh sắc nét:**
    ```js
@@ -112,6 +110,14 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
      - Vũ khí là **sprite con riêng** gắn vào thân nhân vật (material riêng), để màu phát sáng chỉ áp lên vũ khí chứ không lên cả người. Chớp trắng khi trúng đòn đặt `emissive` tạm thời rồi **khôi phục về màu bậc vũ khí** (lưu màu gốc trong `userData`), không reset về đen.
    - **Giới hạn đèn động:** tổng số `PointLight` cố định và ít (khai báo trong `config.js`), không bật bóng cho `PointLight`. Không thêm/xóa đèn lúc đang chơi (gây biên dịch lại shader, giật khung hình) — chỉ đổi `intensity`. Tinh thể, đèn lồng ban đêm ưu tiên dùng `emissive` + sprite quầng sáng thay vì đèn thật.
    - `renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))` để màn hình độ phân giải cao không kéo FPS xuống.
+
+6. **Luật vẽ sprite bằng code (`sprites.js`) — không dùng file PNG, không thuê họa sĩ:**
+   - Giữ nguyên kích thước khung (`w`, `h`) của sprite đã có: kích thước plane, raycast và vị trí vũ khí con phụ thuộc vào nó.
+   - **Nắng chiếu từ bên phải** (khớp `LIGHTING.sunOffset`, bóng đổ sang trái): mặt trái / đáy tối, mép phải sáng.
+   - Mỗi chất liệu dùng dải 4 tông `[tối, bóng, nền, sáng]`; vẽ khối bằng `p.block()` / `p.orb()`, mái bằng `roof()`, tường bằng `planks()` / `stoneWall()`, tinh thể bằng `crystal()`.
+   - Viền 1 px do `addOutline()` tự thêm theo kiểu **chọn màu** (lấy sắc pixel kề kéo về tối), không tự vẽ viền đen.
+   - Người 32×32 dùng `humanoid()`: đầu chibi 10×9, nắm tay phải ở (23–25, 20–22); sprite vũ khí đặt cán ở `x = 24` để vẽ đè lên nắm tay. Người không cầm vũ khí (dân làng) dùng `grip: false`.
+   - Quái có `tint` / màu theo vùng (`ZONE_MONSTERS`) nhân với màu sprite: giữ tông nền đủ sáng để đổi màu vẫn rõ.
 
 ---
 
