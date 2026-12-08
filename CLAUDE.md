@@ -15,6 +15,9 @@
 ```text
 Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 ├── index.html          # Viewport full-screen, HUD tối giản, font pixel sắc nét, importmap Three.js
+├── .nojekyll           # Bắt buộc: không có thì GitHub Pages (Jekyll) bỏ các file `_lib.js` của pixelfx → màn hình đen
+├── README.md           # Giới thiệu game, link chơi, phím, cách chạy / test (cho người ngoài)
+├── CHANGELOG.md        # Lịch sử phiên bản phát hành (`GAME_VERSION` trong config.js)
 ├── CLAUDE.md           # Tài liệu quy chuẩn kiến trúc & luật thiết kế (file này)
 ├── TODO.md             # Danh sách công việc chia theo từng Milestone
 ├── docs/               # Tài liệu chi tiết — đọc phần liên quan trước khi sửa (xem mục 2, 4, 5, 6)
@@ -49,6 +52,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
     ├── audio.js        # Âm thanh tổng hợp Web Audio API (không cần file mp3/wav)
     ├── storage.js      # Lưu bất đồng bộ IndexedDB (3 ô lưu) & Export/Import Save Code
     ├── menu.js         # Màn hình chính (chọn ô lưu), menu tạm dừng Esc, Cài đặt âm lượng, Hướng dẫn (chỉ DOM)
+    ├── stress.js       # Cảnh thử tải hiệu năng, chỉ bật bằng `?saveDb=tên&stress=raid|challenge` (main.js gọi)
     └── ui.js           # Cập nhật DOM HUD, bảng Lò Rèn, Trại Huấn Luyện, thông báo
 ```
 
@@ -62,6 +66,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 - **Thêm/bớt thực thể lúc đang chơi** chỉ qua `addEntity()` / `removeEntity()` trong `state.js`. `combat.js` (đơn vị) và `world.js` (công trình, điểm khai thác, Bệ Đá Cổ) tự tạo mesh cho thực thể mới và gỡ mesh (`releaseSpriteMesh`) của thực thể đã xóa ngay frame sau — không module nào tự `new` mesh cho thực thể ngoài luồng này. Id của thực thể sinh ra lúc chơi lấy qua `newId(state, type)` (bỏ qua id đã có, vd. dân khởi đầu `villager-1`), không tự ghép chuỗi từ `state.nextId`.
 - **Thêm / gỡ thực thể giữa vòng lặp thực thể:** không xóa giữa vòng lặp — đánh dấu `DEAD`, gỡ ở đầu frame sau; thực thể sinh ra trong vòng lặp thì gom hàng chờ, `addEntity()` **sau** vòng lặp (vd. Hàng Rào vỡ, bọ triệu hồi).
 - **Màn hình chính & tạm dừng (`menu.js`):** chỉ DOM, không logic gameplay. Màn hình chính chạy trước khi có ván (gọi thẳng `storage.js` để xem / xóa ô); trong ván `main.js` hỏi `isPaused()` — đang dừng thì không mô phỏng. Chi tiết: `docs/architecture.md` › Đạn bay, đầu vào & lệnh.
+- **Cảnh thử tải (`stress.js`):** chỉ import `config.js`, `state.js`, `terrain.js`, `daynight.js`; chỉ sửa `state` qua `addEntity()` / `state.commands` (không mesh). `main.js` gọi khi URL có cả `?saveDb` lẫn `?stress`, không bao giờ trên save thật.
 - **Chiều UI / đầu vào:** `ui.js` chỉ đọc `state` và đẩy lệnh vào `state.commands`; `input.js` chỉ ghi lệnh rời rạc vào `state.commands` (trạng thái phím giữ nằm trong module). Logic xử lý lệnh ở `economy.js` / `combat.js` / `main.js` (bảng đầy đủ: `docs/architecture.md` › Đạn bay, đầu vào & lệnh).
 - `main.js` là nơi duy nhất nối các module và gọi `update(dt)` theo thứ tự cố định: `combat` → `economy` → `raid` → `world`.
   - `step()` trong `tests/helpers.mjs` chép lại thứ tự này (và cách xử lý `state.commands`): đổi vòng lặp ở `main.js` thì sửa cả `step()`, không test nào tự báo lệch.
@@ -89,7 +94,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
    - **Ngoại lệ cho sương mù (`world.js`):** một mặt phẳng `ShaderMaterial` phủ cả bản đồ ở độ cao `FOG.height` (cao hơn sprite cao nhất). Shader tính điểm mặt đất phía sau mỗi điểm sương theo tia nhìn từ camera, rồi `discard` theo ma trận lốm đốm Bayer 4×4 → sương tan/mở kiểu **lốm đốm pixel**, vẫn không dùng alpha mờ. Logic "điểm nào bị sương che" viết lại trong JS (`isFogged()` ở `state.js`) để ẩn quái — hai bên phải khớp nhau.
    - **Cây** vẽ gộp bằng `InstancedMesh` (`createSpriteInstances`), chỉ cập nhật ma trận khi `cameraYaw` đổi.
    - **Ngoại lệ cho hiệu ứng trong `fx.js`:** hạt, đạn bay và số sát thương dùng `MeshBasicMaterial` (không chịu ánh sáng, vẫn `alphaTest`). Số sát thương tắt `depthTest` + `renderOrder` cao để luôn nổi trên sprite. Đơn vị còn khiên Tù Và thì thân phát sáng xanh nhạt (`emissive` theo `FX.shieldTint`), chớp trắng vẫn ưu tiên hơn.
-   - **Ngoại lệ cho hiệu ứng pixelfx (`pixelfx.js`):** mỗi hiệu ứng vẽ vào khung pixel riêng rồi đẩy lên `DataTexture` (lọc Nearest, sRGB, không mipmap) của billboard `MeshBasicMaterial` + `alphaTest`, không đổ/nhận bóng. Quầng sáng và khói mỏng (alpha lẻ) đổi thành **lốm đốm Bayer 4×4** (`effects/dither.js`), không dùng alpha mờ. Pool cố định theo loại (`PIXEL_FX.kinds`), mỗi ô vẽ lại tối đa `PIXEL_FX.redrawFps` lần/giây. Hiệu ứng vẽ sẵn nhân vật mẫu của pixelfx (vd. `impacts/hit-flash`) không dùng được.
+   - **Ngoại lệ cho hiệu ứng pixelfx (`pixelfx.js`):** mỗi hiệu ứng vẽ vào khung pixel riêng rồi đẩy lên `DataTexture` (lọc Nearest, sRGB, không mipmap) của billboard `MeshBasicMaterial` + `alphaTest`, không đổ/nhận bóng. Quầng sáng và khói mỏng (alpha lẻ) đổi thành **lốm đốm Bayer 4×4** (`effects/dither.js`), không dùng alpha mờ. Pool cố định theo loại (`PIXEL_FX.kinds`), mỗi ô vẽ lại tối đa `PIXEL_FX.redrawFps` lần/giây, cả frame vẽ trong ngân sách `PIXEL_FX.paintBudgetMs` (điểm nóng CPU lớn nhất — `docs/balance.md` › Hiệu năng). Hiệu ứng vẽ sẵn nhân vật mẫu của pixelfx (vd. `impacts/hit-flash`) không dùng được.
 3. **Tâm tọa độ & Góc xoay Billboard:**
    - Mọi `PlaneGeometry` của sprite phải dịch tâm lên `y = height / 2` (`geometry.translate(0, height / 2, 0)`) để chân nhân vật/công trình chạm đúng mặt đất `y = 0`.
    - Quy ước tỉ lệ: hằng số `PIXELS_PER_METER` trong `config.js` quyết định kích thước plane từ kích thước ảnh, để sprite 32/48/64 px có tỉ lệ thống nhất.

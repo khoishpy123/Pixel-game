@@ -10,6 +10,8 @@ import { compositeDithered } from './effects/dither.js';
 import { MODULES } from './effects/index.js';
 
 const pools = {}; // kind → slot[]
+const allSlots = []; // mọi ô của mọi pool, để chia ngân sách vẽ lại theo vòng
+let paintStart = 0; // ô bắt đầu xét vẽ lại ở frame này (xoay vòng → không ô nào bị bỏ đói)
 let seedCounter = 1;
 
 function makeSlot(scene, mod, ppm) {
@@ -43,6 +45,7 @@ export function initPixelFx(scene) {
   for (const [kind, def] of Object.entries(PIXEL_FX.kinds)) {
     const mod = MODULES[def.module];
     pools[kind] = Array.from({ length: def.pool }, () => makeSlot(scene, mod, def.pixelsPerMeter));
+    allSlots.push(...pools[kind]);
   }
 }
 
@@ -58,6 +61,7 @@ export function spawnPixelFx(kind, x, z, { flip = false, slot = null } = {}) {
   s.age = 0;
   s.x = x;
   s.z = z;
+  s.fresh = true; // chưa vẽ lần nào → chưa hiện (texture còn hình của hiệu ứng trước)
   s.redrawTimer = 0; // vẽ ngay frame đầu; sau đó mỗi ô tự đếm nhịp riêng → các ô vẽ lại lệch frame nhau
   return s;
 }
@@ -85,31 +89,39 @@ function paint(s) {
 }
 
 // gameDt dừng khi hit-stop → hiệu ứng đứng hình cùng gameplay. yaw: góc camera để billboard và đẩy về phía camera.
+// Vẽ lại texture tốn CPU nhất (Kiểm thử hiệu năng cuối M5): mỗi frame chỉ vẽ tới khi hết PIXEL_FX.paintBudgetMs,
+// ô tới lượt mà hết ngân sách thì chờ frame sau (vẫn chạy hoạt ảnh, chỉ giữ hình cũ thêm 1 frame).
 export function updatePixelFx(gameDt, realDt, yaw) {
   const toward = PIXEL_FX.towardCamera;
   const cx = Math.sin(yaw) * toward;
   const cz = Math.cos(yaw) * toward;
-  for (const pool of Object.values(pools)) {
-    for (const s of pool) {
-      if (!s.fx) continue;
-      s.fx.update(gameDt);
-      s.age += gameDt;
-      if (s.fx.done()) {
-        s.fx = null;
-        s.mesh.visible = false;
-        continue;
-      }
-      s.redrawTimer -= realDt;
-      if (s.redrawTimer <= 0) {
-        paint(s);
-        s.redrawTimer += 1 / PIXEL_FX.redrawFps;
-        if (s.redrawTimer <= 0) s.redrawTimer = 1 / PIXEL_FX.redrawFps;
-      }
-      s.mesh.visible = true;
-      s.mesh.position.set(s.x + cx, 0, s.z + cz);
-      s.mesh.rotation.y = yaw;
+  const n = allSlots.length;
+  const deadline = performance.now() + PIXEL_FX.paintBudgetMs;
+  let painted = 0;
+  for (let k = 0; k < n; k++) {
+    const s = allSlots[(paintStart + k) % n];
+    if (!s.fx) continue;
+    s.fx.update(gameDt);
+    s.age += gameDt;
+    if (s.fx.done()) {
+      s.fx = null;
+      s.mesh.visible = false;
+      continue;
     }
+    s.redrawTimer -= realDt;
+    // Luôn vẽ ít nhất 1 ô mỗi frame, kể cả máy chậm hơn ngân sách
+    if (s.redrawTimer <= 0 && (painted === 0 || performance.now() < deadline)) {
+      paint(s);
+      s.fresh = false;
+      painted++;
+      s.redrawTimer += 1 / PIXEL_FX.redrawFps;
+      if (s.redrawTimer <= 0) s.redrawTimer = 1 / PIXEL_FX.redrawFps;
+    }
+    s.mesh.visible = !s.fresh;
+    s.mesh.position.set(s.x + cx, 0, s.z + cz);
+    s.mesh.rotation.y = yaw;
   }
+  if (n > 0) paintStart = (paintStart + 1) % n;
 }
 
 // Đom đóm ban đêm: vài bầy quanh Trưởng làng, chỉ ở chỗ không bị sương che. Ban ngày tắt dần (stop → mờ theo

@@ -31,6 +31,7 @@ import { initFx, handleFxEvents, updateFx, getTimeScale, getShakeOffset } from '
 import { initAudio, updateMusic, cycleAudioMode } from './audio.js';
 import { updateRaid } from './raid.js';
 import { secondsToNextPhase, dayNightEvent } from './daynight.js';
+import { stressSceneFromUrl, setupStress, updateStress } from './stress.js';
 import {
   loadGame, autoSave, saveGame, exportCode, importCode, deleteSave, restoreBackup, getBackupInfo, rotateBackup,
   acquireTabLock, setSaveGate, resumeSlot, setActiveSlot, forgetActiveSlot, saveAndClose,
@@ -94,6 +95,9 @@ try {
 }
 state ??= createNewGame();
 if (bootEvent) state.events.push(bootEvent);
+// Cảnh thử tải (?saveDb=tên&stress=raid|challenge): dựng ngay trên ván vừa vào, F3 xem FPS
+const stressScene = loadError ? null : stressSceneFromUrl(location.search);
+if (stressScene) setupStress(state, stressScene);
 initInput(renderer.domElement, state.commands);
 initUI(state, slot);
 initPauseMenu(state);
@@ -112,7 +116,7 @@ if (loadError) {
   enterRecovery('loadFailed', loadError);
 }
 if (!tabOwner) showOtherTab(state);
-else if (!bootEvent && !recovery) openPause('guide'); // ván mới: mở hướng dẫn 1 lần (game dừng tới khi bấm Vào chơi)
+else if (!bootEvent && !recovery && !stressScene) openPause('guide'); // ván mới: mở hướng dẫn 1 lần (game dừng tới khi bấm Vào chơi)
 
 function updateCameraControls(dt) {
   const cam = state.camera;
@@ -339,6 +343,7 @@ function runFrame(rawDt) {
     updateBuildPreview(state, p ? p.x : null, p ? p.z : null);
   }
   updateCameraControls(dt);
+  if (stressScene) updateStress(state);
 
   simulate(gameDt, getMoveAxis());
 
