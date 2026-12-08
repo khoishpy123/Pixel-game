@@ -72,6 +72,13 @@ Tách từ `CLAUDE.md` mục 2 (mục đó giữ cây thư mục và các luật
 - **Xác chết:** `syncUnitLifecycle` thấy thực thể đã bị gỡ khỏi `state` mà mesh đang ở khung chết thì chuyển mesh sang `corpses`; `updateCorpses` diễn nốt rồi `releaseSpriteMesh`. Đơn vị gỡ vì lý do khác (tải save, giải tán) gỡ mesh ngay.
 - **Tan Bayer:** shader sprite chung có `uniform float uDissolve` (0 → 1) và bảng Bayer 4×4 theo ô pixel; mỗi material có uniform riêng (`material.userData.dissolve`) nên không thêm chương trình shader.
 
+## Mức đồ họa & biên dịch sẵn shader (M6 đợt 6E)
+
+- **Giữ lựa chọn (`quality.js`):** `getQuality()` / `cycleQuality()` / `pixelRatioFor()`; `GRAPHICS.levels` `['full', 'light']`, khóa `GRAPHICS.storageKey`. Nút "Đồ họa" ở Cài đặt (`menu.js`, cả màn hình chính lẫn tạm dừng).
+- **Áp (`main.js` › `syncQuality`, mỗi frame so 1 chuỗi, cả lúc tạm dừng):** đổi `renderer.setPixelRatio` (Nhẹ tối đa `GRAPHICS.lightPixelRatio`) rồi gọi `world.js` › `applyGraphicsQuality(light)`: ẩn đèn dùng chung (`visible`), 2 `InstancedMesh` bụi cỏ (và bỏ cập nhật giẫm cỏ), `ambient.js` › `setAmbientEnabled` (sương sát đất + hạt, bỏ cập nhật), uniform `uWisps` của sương (bỏ lớp mây trên). Lúc dựng thế giới cũng gọi 1 lần trước khi biên dịch sẵn.
+- **Đèn ẩn đổi số đèn trong shader:** mọi material có đèn biên dịch lại 1 lần ở frame sau khi bấm nút (đo: `13 → 16` chương trình khi sang Nhẹ, quay lại Đầy đủ dùng lại chương trình cũ). Chấp nhận vì chỉ xảy ra trong menu.
+- **Biên dịch sẵn:** sau `createWorld` / `createUnits` / `initFx`, `main.js` gọi `renderer.compile(scene, camera)` — three.js duyệt mọi mesh kể cả đang ẩn → đom đóm, hiệu ứng pixelfx, lớp bị ẩn ở mức Nhẹ đều có chương trình từ đầu. Vì vậy ẩn bằng `visible = false` giờ an toàn (luật "thu nhỏ thay vì ẩn" của sương sát đất không còn bắt buộc, vẫn giữ).
+
 ## Đạn bay, đầu vào & lệnh
 
 - **Đạn bay là dữ liệu gameplay:** đòn đánh xa (Trưởng làng, Cung thủ, Pháp sư) tạo phần tử trong `state.projectiles`; sát thương tính khi đạn chạm mục tiêu, mục tiêu chết giữa đường thì đạn tan. `fx.js` chỉ vẽ đạn theo `state.projectiles`.

@@ -1,7 +1,7 @@
 // Toàn bộ hằng số và bảng cân bằng. Không import module nào khác.
 // Các chỉ số dưới đây đã được người dùng chốt (2026-12-08); luật gameplay ở docs/gameplay.md.
 
-export const GAME_VERSION = '1.0.0'; // phiên bản phát hành (CHANGELOG.md), hiện ở màn hình chính; khác SAVE_VERSION
+export const GAME_VERSION = '1.1.0'; // phiên bản phát hành (CHANGELOG.md), hiện ở màn hình chính; khác SAVE_VERSION
 export const SAVE_VERSION = 6; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge)
 
 // Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
@@ -347,6 +347,17 @@ export const PROJECTILES = {
     orb: { color: 0xc4b5fd }, // Pháp sư
     beam: { color: 0xa7f3d0 }, // Chòi Canh (lõi Gỗ); lõi bậc 2–4 lấy màu WEAPON_TIERS
   },
+};
+
+// Chất lượng đồ họa (M6 đợt 6E, quality.js): chọn trong Cài đặt, ghi nhớ cho lần sau (chỉ ghi khi bấm, ngoài vòng lặp).
+// 'light' cho máy yếu (vd. Intel UHD 620): tắt đèn dùng chung trên sprite, bụi cỏ, sương sát đất, hạt không khí / khói /
+// tàn lửa, lớp mây trên của sương; độ phân giải điểm ảnh tối đa lightPixelRatio. Đổi mức thì các shader có đèn biên dịch
+// lại 1 lần (số đèn đổi) — chỉ xảy ra lúc bấm nút trong menu, không lúc đang chơi.
+export const GRAPHICS = {
+  levels: ['full', 'light'],
+  storageKey: 'lrtt-graphics',
+  fullPixelRatio: 2, // trần devicePixelRatio ở mức Đầy đủ
+  lightPixelRatio: 1,
 };
 
 // Âm thanh (audio.js): hiệu ứng tổng hợp + nhạc nền theo trạng thái. Số âm lượng, nhịp, vùng nghe là số TẠM (chỉnh bằng tai).

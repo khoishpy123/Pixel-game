@@ -4,6 +4,8 @@ Game 2.5D HD-Pixel chạy thẳng trên trình duyệt PC: dẫn một đội l�
 
 **▶ Chơi ngay:** https://khoishpy123.github.io/Pixel-game/
 
+![Làng ban đêm, bản 1.1](docs/anh/lang-dem-1.1.jpg)
+
 - Thể loại: Squad-Command Action RPG + xây dựng & quản lý làng + khám phá sương mù + thủ thành.
 - Mặt đất, ánh sáng động, chu kỳ ngày – đêm và sương mù dựng bằng Three.js; nhân vật, quái, cây và công trình là sprite pixel **vẽ hoàn toàn bằng code**, âm thanh và nhạc nền **tổng hợp bằng Web Audio** — không có file ảnh hay file âm thanh nào.
 - Lưu tự động vào trình duyệt (IndexedDB), 3 ô lưu, xuất / nhập **Save Code** để chuyển save sang máy khác.
@@ -19,12 +21,12 @@ Game 2.5D HD-Pixel chạy thẳng trên trình duyệt PC: dẫn một đội l�
 | `B` | Bảng xây dựng |
 | `Q` / `E`, giữ chuột giữa | Xoay camera · Con lăn: zoom |
 | `M` | Bật / tắt nhạc và hiệu ứng âm thanh |
-| `Esc` | Menu tạm dừng (cài đặt âm lượng, hướng dẫn, Save Code) |
+| `Esc` | Menu tạm dừng (âm lượng, đồ họa Đầy đủ / Nhẹ, hướng dẫn, Save Code) |
 | `F3` | Bảng thông số (FPS, draw call) |
 
 Vòng lặp chính: dọn trại quái → thắp Trụ Ánh Sáng để sương tan → giải cứu dân, khai thác mỏ mới → rèn trang bị, huấn luyện lính → giữ làng qua các đợt Fog Raid → hạ Boss vùng → mở chế độ vô tận **Thách Thức Sương Đêm**. Luật chi tiết: [`docs/gameplay.md`](docs/gameplay.md).
 
-Yêu cầu: trình duyệt PC có WebGL2 (Chrome, Edge, Firefox bản mới), chuột + bàn phím.
+Yêu cầu: trình duyệt PC có WebGL2 (Chrome, Edge, Firefox bản mới), chuột + bàn phím. Máy yếu (card tích hợp): chọn **Đồ họa: Nhẹ** trong Cài đặt.
 
 ## Chạy trên máy
 
