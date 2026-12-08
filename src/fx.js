@@ -1,7 +1,7 @@
 // Phản hồi đánh đấm: Object Pool (số sát thương, hạt, đạn bay, đồ rơi), hit-stop, rung camera, âm thanh.
 // Chỉ đọc state.events / state.projectiles — không đổi gameplay. Mesh tạo một lần rồi dùng lại.
 import * as THREE from 'three';
-import { FX, PROJECTILES, ENTITIES, SELECTION, RESOURCE_ICONS, WEAPON_TIERS } from './config.js';
+import { FX, PROJECTILES, ENTITIES, SELECTION, RESOURCE_ICONS, WEAPON_TIERS, AUDIO } from './config.js';
 import { findEntity } from './state.js';
 import { applyPixelRules, createSpriteMesh, createGroundRing } from './sprites.js';
 import { playSound } from './audio.js';
@@ -15,6 +15,7 @@ const particles = [];
 const projectileMeshes = [];
 const loot = Object.fromEntries(Object.keys(RESOURCE_ICONS).map((res) => [res, []]));
 const shockwave = { mesh: null, t: 0 };
+const workTimers = { chief: 0, villagers: 0 }; // nhịp tiếng đào / chặt
 let numberCursor = 0;
 let particleCursor = 0;
 
@@ -213,7 +214,7 @@ function spawnLoot(resource, count, x, z) {
 export function handleFxEvents(state) {
   for (const ev of state.events) {
     if (ev.type === 'attack') {
-      playSound(ev.style === 'melee' ? 'swing' : 'bolt');
+      playSound(ev.style === 'melee' ? 'swing' : ev.style); // bolt (gậy) / arrow (cung) / orb (phép)
     } else if (ev.type === 'damage') {
       const target = findEntity(state, ev.targetId);
       if (!target) continue;
@@ -342,6 +343,7 @@ export function handleFxEvents(state) {
       playSound('revive');
     } else if (ev.type === 'harvested') {
       burst(ev.x, ev.z, ev.resource === 'wood' ? ['#9a5f2d', '#d6a565'] : ['#a8a29e', '#84cc16'], 6, 0.8);
+      playSound(ev.resource === 'wood' ? 'chop' : 'mine');
       playSound('pickup');
     } else if (ev.type === 'built') {
       burst(ev.x, ev.z, ['#a8a29e', '#d6a565', '#78716c'], 14, 0.3);
@@ -402,9 +404,42 @@ export function handleFxEvents(state) {
 // ---------- Cập nhật mỗi frame ----------
 
 // gameDt dừng khi hit-stop (hạt, đạn, đồ rơi đứng hình); realDt đếm hit-stop, rung và số sát thương.
+// Tiếng chặt gỗ / đào đá-quặng theo nhịp: Trưởng làng đang kênh khai thác, và dân đang khai thác gần Trưởng làng
+function updateWorkSounds(state, dt) {
+  const ch = state.channel;
+  const node = ch?.kind === 'harvest' ? findEntity(state, ch.targetId) : null;
+  if (node) {
+    workTimers.chief -= dt;
+    if (workTimers.chief <= 0) {
+      workTimers.chief = AUDIO.harvestTapSeconds;
+      playSound(node.resource === 'wood' ? 'chop' : 'mine');
+    }
+  } else {
+    workTimers.chief = 0; // nhát đầu vang ngay khi bắt đầu kênh
+  }
+
+  workTimers.villagers -= dt;
+  if (workTimers.villagers > 0) return;
+  workTimers.villagers = AUDIO.gatherTapSeconds;
+  let nearest = null;
+  let best = AUDIO.gatherHearRange;
+  for (const v of state.entities) {
+    if (v.job !== 'HAUL' || v.phase !== 'GATHER' || v.status !== 'ALIVE') continue;
+    const d = Math.hypot(v.x - state.chief.x, v.z - state.chief.z);
+    if (d <= best) {
+      best = d;
+      nearest = v;
+    }
+  }
+  if (!nearest) return;
+  const res = findEntity(state, nearest.nodeId)?.resource;
+  playSound(res === 'wood' ? 'chopSoft' : 'mineSoft');
+}
+
 export function updateFx(state, gameDt, realDt) {
   hitStopTimer = Math.max(0, hitStopTimer - realDt);
   const yaw = state.camera.yaw;
+  updateWorkSounds(state, gameDt);
 
   // Rung camera
   if (shake.timer > 0) {

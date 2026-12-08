@@ -26,7 +26,7 @@ import {
   initUI, toggleDebug, toggleBuildMenu, closeBuildMenu, updateUI, updateSafeUI, showRecovery, showOtherTab,
 } from './ui.js';
 import { initFx, handleFxEvents, updateFx, getTimeScale, getShakeOffset } from './fx.js';
-import { initAudio } from './audio.js';
+import { initAudio, updateMusic, cycleAudioMode } from './audio.js';
 import { updateRaid } from './raid.js';
 import { secondsToNextPhase, dayNightEvent } from './daynight.js';
 import {
@@ -280,6 +280,7 @@ function runFrame(rawDt) {
   if (wasPressed('debug')) toggleDebug();
   if (wasPressed('skipTime')) skipToNextPhase();
   if (wasPressed('build')) toggleBuildMenu(state);
+  if (wasPressed('audio')) state.events.push({ type: 'audioMode', mode: cycleAudioMode() }); // ui.js báo chế độ mới
   if (wasPressed('cancel')) {
     state.commands.push({ type: 'BUILD_CANCEL' });
     closeBuildMenu();
@@ -297,6 +298,7 @@ function runFrame(rawDt) {
   handleFxEvents(state);
   syncUnitMeshes(state, gameDt, dt);
   updateFx(state, gameDt, dt);
+  updateMusic(state, rawDt); // giữ nhạc chiến đấu theo giờ thật
   updateCameraRig(dt);
   camera.position.add(getShakeOffset());
   updateBillboards(state.camera.yaw);
