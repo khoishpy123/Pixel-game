@@ -61,10 +61,10 @@
 - [x] Sửa N1 (`hydrate` ở `storage.js` chưa bù trường thiếu của từng thực thể, vd. lính thiếu `idle` → NaN chặn lưu), rồi bỏ cờ `todo` ở test tương ứng trong `tests/storage.test.mjs`. *(Audit vòng 3, D3 — xong cùng N2–N7)*
 - **Xong khi:** thủ thắng một đợt Fog Raid có Hàng Rào + Chòi Canh; để thua thì Soft-Fail chạy đúng luật; hạ được Golem Đá.
 
-## Milestone 5: Lưu Trữ Dữ Liệu, Tối Ưu Hiệu Năng & Thay Thế Pixel Art Thật
-- [ ] Hoàn thiện `src/storage.js`: nâng lên **3 Save Slots** (chọn slot ở màn hình chính). *(Auto-save 60 giây, Export / Import Save Code và khung migrate theo `saveVersion` đã có từ M3.)*
-- [ ] Màn hình chính & luồng chơi: menu chọn slot, tạm dừng (`Esc`), cài đặt âm lượng, hướng dẫn điều khiển cho người chơi mới.
-- [ ] Tích hợp công cụ tạo ảnh Pixel Art (PixelLab / Retro Diffusion / Itch.io) để xuất bộ sprite `.png` chuẩn lưới (32x32, 48x48 và 64x64) thay thế cho các sprite tạm trong `src/sprites.js`.
-- [ ] Kiểm thử hiệu năng cuối (Stress test 10 lính + 40 quái trong đợt Fog Raid cao cấp, có sprite PNG thật), tinh chỉnh Zone Culling và Object Pool để khóa ổn định 60 FPS.
-- [ ] Đóng gói và triển khai bản chơi chính thức lên GitHub Pages. *(Bản chạy thử đã lên từ 2026-12-08: https://khoishpy123.github.io/Pixel-game/ — tự triển khai mỗi lần đẩy lên `main`. Còn chờ 3 Save Slots, màn hình chính, sprite PNG.)*
+## Milestone 5: Lưu Trữ Dữ Liệu, Tối Ưu Hiệu Năng & Trau Chuốt Pixel Art
+- [x] Hoàn thiện `src/storage.js`: nâng lên **3 Save Slots** (chọn slot ở màn hình chính). *(Save cũ tự thành Ô 1; mỗi ô có bản dự phòng riêng; xóa ô còn hoàn tác được — `docs/save-system.md`.)*
+- [x] Màn hình chính & luồng chơi: menu chọn slot, tạm dừng (`Esc`), cài đặt âm lượng, hướng dẫn điều khiển cho người chơi mới. *(`src/menu.js`: thẻ 3 ô + Chơi tiếp; menu tạm dừng gom các nút lưu từ HUD; 3 thanh trượt Tổng / Nhạc / Hiệu ứng; hướng dẫn tự mở khi bắt đầu ván mới.)*
+- [x] Trau chuốt sprite vẽ bằng code trong `src/sprites.js` (không thuê họa sĩ, bỏ hướng PNG — người dùng chốt 2026-12-08). *(Vẽ lại Trưởng làng, 4 binh chủng, dân làng, 5 vũ khí, Bọ Rêu, Golem, Cổ Thụ, nhà, kho, lò rèn, trại, chòi canh, rào, Đài, Bệ / Trụ, cây, đá, mỏ, lồng, rương; viền chọn màu cho mọi sprite. Đống gỗ, Vườn Nấm, đồ rơi, mũi tên đỏ giữ hình cũ. Không cần xuất PNG: vẽ cả 43 texture chỉ tốn ~60 ms một lần lúc mở game.)*
+- [x] Kiểm thử hiệu năng cuối (Stress test 10 lính + 40 quái trong đợt Fog Raid cao cấp), tinh chỉnh Zone Culling và Object Pool để khóa ổn định 60 FPS. *(Cảnh thử tải `?saveDb=tên&stress=raid|challenge` — `src/stress.js`, `STRESS` trong config. Frame JS `~4.5–5 ms` ở `40–50` quái; điểm nóng là vẽ lại texture pixelfx → thêm ngân sách vẽ mỗi frame + ghép lốm đốm bỏ qua điểm trống, p95 `~9.0 → ~7.6 ms`. Zone Culling / Object Pool không cần đổi. GPU thật ở cảnh này chưa đo: `185–245` draw call — `docs/balance.md` › Hiệu năng.)*
+- [x] Đóng gói và triển khai bản chơi chính thức lên GitHub Pages. *(https://khoishpy123.github.io/Pixel-game/ — tự triển khai mỗi lần đẩy lên `main`. Phiên bản `1.0.0` (`GAME_VERSION`, hiện ở màn hình chính), `README.md`, `CHANGELOG.md`, favicon + mô tả trang; sửa bản web màn hình đen bằng `.nojekyll` (PR #10).)*
 - **Xong khi:** người chơi mới mở link GitHub Pages, tạo save, chơi hết vòng lặp khám phá → xây → thủ thành, export save rồi import lại trên máy khác được.

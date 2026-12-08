@@ -23,15 +23,18 @@ import {
   getSelectableMeshes as combatSelectables,
 } from './combat.js';
 import {
-  initUI, toggleDebug, toggleBuildMenu, closeBuildMenu, updateUI, updateSafeUI, showRecovery, showOtherTab,
+  initUI, toggleDebug, toggleBuildMenu, closeBuildMenu, isBuildMenuOpen, isSavePanelOpen, closeSavePanel, updateUI, updateSafeUI,
+  showRecovery, showOtherTab,
 } from './ui.js';
+import { runMainMenu, initPauseMenu, isPaused, openPause, pauseBack, quitFailed } from './menu.js';
 import { initFx, handleFxEvents, updateFx, getTimeScale, getShakeOffset } from './fx.js';
 import { initAudio, updateMusic, cycleAudioMode } from './audio.js';
 import { updateRaid } from './raid.js';
 import { secondsToNextPhase, dayNightEvent } from './daynight.js';
+import { stressSceneFromUrl, setupStress, updateStress } from './stress.js';
 import {
   loadGame, autoSave, saveGame, exportCode, importCode, deleteSave, restoreBackup, getBackupInfo, rotateBackup,
-  acquireTabLock, setSaveGate,
+  acquireTabLock, setSaveGate, resumeSlot, setActiveSlot, forgetActiveSlot, saveAndClose,
 } from './storage.js';
 
 // ---------- Renderer ----------
@@ -72,23 +75,32 @@ function enterRecovery(reason, err) {
   );
 }
 
-// ---------- Game: tải bản lưu (IndexedDB) nếu có, không thì ván mới ----------
+// ---------- Game: chọn ô lưu (màn hình chính), tải bản lưu (IndexedDB) nếu có, không thì ván mới ----------
 let state = null;
 let bootEvent = null;
 let loadError = null;
-const tabOwner = await acquireTabLock(); // tab khác đang chơi cùng save → tab này chỉ xem, không ghi
+const tabOwner = await acquireTabLock(); // tab khác đang chơi → tab này chỉ xem, không ghi
 if (!tabOwner) setSaveGate('readOnly');
+// Trang tải lại khi đang chơi (nhập save, khôi phục…) → vào thẳng ô cũ; không thì hiện màn hình chính
+let slot = resumeSlot();
+let freshGame = false;
+if (slot === null) ({ slot, fresh: freshGame } = await runMainMenu({ readOnly: !tabOwner }));
+setActiveSlot(slot);
 try {
-  state = await loadGame();
-  if (state) bootEvent = { type: 'gameLoaded' };
+  state = freshGame ? null : await loadGame();
+  if (state) bootEvent = { type: 'gameLoaded', slot };
 } catch (err) {
   loadError = err;
   setSaveGate('hold'); // không để ván mới trong bộ nhớ ghi đè bản lưu đọc lỗi
 }
 state ??= createNewGame();
 if (bootEvent) state.events.push(bootEvent);
+// Cảnh thử tải (?saveDb=tên&stress=raid|challenge): dựng ngay trên ván vừa vào, F3 xem FPS
+const stressScene = loadError ? null : stressSceneFromUrl(location.search);
+if (stressScene) setupStress(state, stressScene);
 initInput(renderer.domElement, state.commands);
-initUI(state);
+initUI(state, slot);
+initPauseMenu(state);
 try {
   createWorld(scene, state);
   createUnits(scene, state);
@@ -104,6 +116,7 @@ if (loadError) {
   enterRecovery('loadFailed', loadError);
 }
 if (!tabOwner) showOtherTab(state);
+else if (!bootEvent && !recovery && !stressScene) openPause('guide'); // ván mới: mở hướng dẫn 1 lần (game dừng tới khi bấm Vào chơi)
 
 function updateCameraControls(dt) {
   const cam = state.camera;
@@ -195,9 +208,21 @@ function handleSaveCommand(cmd) {
     restoreBackup().then(() => location.reload(), fail('restoreFailed'));
   } else if (cmd.type === 'BACKUP_INFO') {
     getBackupInfo().then((backup) => state.events.push({ type: 'backupInfo', backup }), fail('restoreFailed'));
+  } else if (cmd.type === 'QUIT_TO_MENU') {
+    // Lưu lần cuối rồi tải lại trang không kèm ô đang chơi → màn hình chính. Save lỗi / tab chỉ xem: không ghi gì.
+    saveAndClose(state).then(
+      () => {
+        forgetActiveSlot();
+        location.reload();
+      },
+      (err) => {
+        quitFailed();
+        state.events.push({ type: 'saveFailed', reason: err?.reason ?? 'write', detail: err?.message });
+      },
+    );
   }
 }
-const SAVE_COMMANDS = new Set(['EXPORT_SAVE', 'IMPORT_SAVE', 'NEW_GAME', 'RESTORE_BACKUP', 'BACKUP_INFO']);
+const SAVE_COMMANDS = new Set(['EXPORT_SAVE', 'IMPORT_SAVE', 'NEW_GAME', 'RESTORE_BACKUP', 'BACKUP_INFO', 'QUIT_TO_MENU']);
 
 function processCommands() {
   for (const cmd of state.commands) {
@@ -273,18 +298,44 @@ function skipToNextPhase() {
   if (ev) state.events.push(ev);
 }
 
+// Esc: đóng bảng lưu đang mở → hủy xây → mở / lùi menu tạm dừng
+function handleEscape() {
+  if (isSavePanelOpen()) closeSavePanel();
+  else if (isPaused()) pauseBack();
+  else if (state.buildMode || isBuildMenuOpen()) {
+    state.commands.push({ type: 'BUILD_CANCEL' });
+    closeBuildMenu();
+  } else openPause();
+}
+
+// Tạm dừng: không mô phỏng, không nhận lệnh gameplay (Space, chuột lên canvas); vẫn render, UI, nhạc và lệnh lưu.
+// Tự lưu định kỳ không chạy (ván không đổi); sự kiện cột mốc vẫn được lưu.
+function pausedFrame(rawDt) {
+  for (const cmd of state.commands) if (SAVE_COMMANDS.has(cmd.type)) handleSaveCommand(cmd);
+  state.commands.length = 0;
+  consumeWheel(); // không dồn lăn chuột / kéo xoay tới lúc chơi tiếp
+  consumeDragX();
+  updateMusic(state, rawDt);
+  renderer.render(scene, camera);
+  updateUI(state, rawDt, renderer.info);
+  autoSave(state, 0);
+  state.events.length = 0;
+  endInputFrame();
+}
+
 function runFrame(rawDt) {
+  if (wasPressed('cancel')) handleEscape();
+  if (wasPressed('debug')) toggleDebug();
+  if (wasPressed('audio')) state.events.push({ type: 'audioMode', mode: cycleAudioMode() }); // ui.js báo chế độ mới
+  if (isPaused()) {
+    pausedFrame(rawDt);
+    return;
+  }
   const dt = Math.min(rawDt, LOOP.maxDt);
   const gameDt = dt * getTimeScale(); // hit-stop: gameplay đứng yên, render/UI vẫn chạy
 
-  if (wasPressed('debug')) toggleDebug();
   if (wasPressed('skipTime')) skipToNextPhase();
   if (wasPressed('build')) toggleBuildMenu(state);
-  if (wasPressed('audio')) state.events.push({ type: 'audioMode', mode: cycleAudioMode() }); // ui.js báo chế độ mới
-  if (wasPressed('cancel')) {
-    state.commands.push({ type: 'BUILD_CANCEL' });
-    closeBuildMenu();
-  }
   processCommands(); // raycast theo đúng khung hình người chơi vừa nhìn thấy
   if (state.buildMode) {
     const ptr = getPointer();
@@ -292,6 +343,7 @@ function runFrame(rawDt) {
     updateBuildPreview(state, p ? p.x : null, p ? p.z : null);
   }
   updateCameraControls(dt);
+  if (stressScene) updateStress(state);
 
   simulate(gameDt, getMoveAxis());
 
@@ -337,4 +389,5 @@ function step(frames = 1, { dt = 1 / 60, axis = { x: 0, y: 0 } } = {}) {
 }
 window.__game = {
   state, renderer, camera, step, getTimeScale, getFogClear, saveGame: () => saveGame(state), getRecovery: () => recovery,
+  slot, isPaused,
 };

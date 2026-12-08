@@ -12,6 +12,7 @@ let musicBus = null;
 let noiseBuffer = null;
 const lastPlayed = new Map(); // tên âm → thời điểm phát gần nhất (ms)
 let mode = readSavedMode(); // 'all' | 'sfx' | 'off'
+let volumes = readSavedVolumes(); // { master, music, sfx } hệ số 0–1 từ thanh trượt Cài đặt
 
 function readSavedMode() {
   try {
@@ -22,11 +23,53 @@ function readSavedMode() {
   }
 }
 
+function readSavedVolumes() {
+  const out = { ...AUDIO.defaultVolumes };
+  try {
+    const saved = JSON.parse(globalThis.localStorage?.getItem(AUDIO.volumeStorageKey) ?? 'null');
+    for (const k of Object.keys(out)) if (Number.isFinite(saved?.[k])) out[k] = clamp01(saved[k]);
+  } catch {
+    // hỏng / bị chặn: dùng mặc định
+  }
+  return out;
+}
+
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+// Độ lớn thật của từng bus theo chế độ phím M và thanh trượt
+function busGains() {
+  return {
+    master: mode === 'off' ? 0 : AUDIO.masterVolume * volumes.master,
+    music: mode === 'all' ? AUDIO.musicVolume * volumes.music : 0,
+    sfx: AUDIO.sfxVolume * volumes.sfx,
+  };
+}
+
 function applyMode() {
   if (!ctx) return;
   const t = ctx.currentTime;
-  master.gain.setTargetAtTime(mode === 'off' ? 0 : AUDIO.masterVolume, t, 0.05);
-  musicBus.gain.setTargetAtTime(mode === 'all' ? AUDIO.musicVolume : 0, t, 0.05);
+  const g = busGains();
+  master.gain.setTargetAtTime(g.master, t, 0.05);
+  musicBus.gain.setTargetAtTime(g.music, t, 0.05);
+  sfxBus.gain.setTargetAtTime(g.sfx, t, 0.05);
+}
+
+export function getVolumes() {
+  return { ...volumes };
+}
+
+// Thanh trượt Cài đặt: kind = 'master' | 'music' | 'sfx', value 0–1. persist = true khi thả thanh trượt
+// (ghi localStorage 1 lần, không ghi liên tục lúc kéo, không trong vòng lặp).
+export function setVolume(kind, value, persist = false) {
+  if (!(kind in volumes) || !Number.isFinite(value)) return;
+  volumes[kind] = clamp01(value);
+  applyMode();
+  if (!persist) return;
+  try {
+    globalThis.localStorage?.setItem(AUDIO.volumeStorageKey, JSON.stringify(volumes));
+  } catch {
+    // bị chặn: chỉ nhớ trong phiên
+  }
 }
 
 export function getAudioMode() {
@@ -52,12 +95,13 @@ export function initAudio() {
       master = ctx.createGain();
       master.connect(ctx.destination);
       sfxBus = ctx.createGain();
-      sfxBus.gain.value = AUDIO.sfxVolume;
       sfxBus.connect(master);
       musicBus = ctx.createGain();
       musicBus.connect(master);
-      master.gain.value = mode === 'off' ? 0 : AUDIO.masterVolume;
-      musicBus.gain.value = mode === 'all' ? AUDIO.musicVolume : 0;
+      const g = busGains();
+      master.gain.value = g.master;
+      musicBus.gain.value = g.music;
+      sfxBus.gain.value = g.sfx;
       noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;

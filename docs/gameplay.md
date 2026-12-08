@@ -175,6 +175,8 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - `Q` / `E` hoặc giữ `Chuột giữa` kéo: Xoay góc camera. `Con lăn chuột`: Zoom.
   - `Chuột trái` vào công trình / mỏ tài nguyên: Tương tác xây dựng, thu hoạch hoặc mở bảng nâng cấp.
   - `M`: đổi chế độ âm thanh, xoay vòng *bật cả nhạc nền và hiệu ứng → tắt nhạc nền → tắt hết* (nhớ cho lần mở sau).
+  - `Esc` (M5): đang xây thì hủy; không thì mở **menu tạm dừng** (gameplay đứng yên): Tiếp tục, Cài đặt (âm lượng Tổng / Nhạc / Hiệu ứng, nhớ cho lần mở sau), Hướng dẫn, Xuất / Nhập Save Code, Bản dự phòng, Lưu và về màn hình chính. `Esc` lần nữa lùi về / chơi tiếp.
+  - **Màn hình chính** (M5) khi mở game: 3 ô lưu (ngày, thời gian chơi, số lính, số Trụ đã thắp, Boss đã hạ, giờ lưu), **Chơi tiếp** vào ô lưu gần nhất, mỗi ô có Chơi / Ván mới / Xóa (có xác nhận). Bắt đầu ván mới thì bảng Hướng dẫn tự mở.
   - Phím tắt khai báo tập trung trong `config.js` (bảng `KEYBINDS`), không rải rác trong code.
   - Phím debug: `F3` bảng thông số (FPS, draw call, giờ trong ngày), `F4` tua giờ tới buổi kế tiếp.
 
