@@ -633,6 +633,17 @@ const FOG_FRAGMENT = /* glsl */ `
   uniform float uGlowRadius;
   uniform float uGlowPulse;
   uniform float uGlowMix;
+  uniform vec3 uRimLin;
+  uniform float uRimWidth;
+  uniform float uNight;
+  uniform vec3 uNightColor;
+  uniform float uNightMix;
+  uniform vec3 uVeinColor;
+  uniform float uVeinMix;
+  uniform float uVeinScale;
+  uniform float uVeinWidth;
+  uniform float uVeinDrift;
+  uniform float uVeinPulse;
   varying vec3 vWorld;
 
   const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -688,6 +699,7 @@ const FOG_FRAGMENT = /* glsl */ `
     if (!body && sector * shade * uPenumbraDensity <= th) discard;
 
     vec3 col = uShadeColor;
+    bool rimHit = false;
     if (body) {
       // Lớp dưới: mây tím trôi chậm theo gió, lượng tử hóa vài bậc cho hợp phong cách pixel
       float m = noise(floor(vWorld.xz * uCells) / uCells * 0.08 - uDrift * uBaseDrift * 0.08);
@@ -707,9 +719,22 @@ const FOG_FRAGMENT = /* glsl */ `
       if (clear > 0.0 && clear < 1.0) {
         float wb = steps3(1.0 - abs(dp - front) / uWaveBand);
         col = mix(col, rising ? uWaveColor : uShadeColor, 0.6 * wb);
+        // Viền năng lượng lam ngọc: lốm đốm còn sót ở phần trong của dải sóng (sát chỗ đã tan) → màu HDR bắt Bloom
+        rimHit = rising && dp < front - uWaveBand * (1.0 - uRimWidth);
       }
     }
     col *= uTint;
+    // Đêm: ngả sắc chàm + vân năng lượng tím hồng (đường đồng mức của nhiễu, trôi theo gió, sáng tắt lốm đốm theo đoạn)
+    if (body && uNight > 0.0) {
+      col = mix(col, uNightColor, uNight * uNightMix);
+      vec2 vp = floor(vWorld.xz * uCells) / uCells * uVeinScale - uDrift * uVeinDrift * uVeinScale;
+      float vn = 0.7 * noise(vp) + 0.3 * noise(vp * 2.7 + 13.0);
+      float vein = 1.0 - abs(vn - 0.5) / uVeinWidth;
+      if (vein > 0.0) {
+        float pulse = 0.5 + 0.5 * sin(uTime * 6.2831853 / uVeinPulse + noise(vp * 0.6 + 41.0) * 12.566);
+        if (uNight * pulse > th) col = mix(col, uVeinColor, uVeinMix * (vein > 0.45 ? 1.0 : 0.5));
+      }
+    }
     // Bệ Đá Cổ chưa thắp: đốm xanh lam lốm đốm xuyên sương, sáng lên xuống chậm (không nhân màu đêm để vẫn nổi)
     if (body && clear < 1.0 && dp < uGlowRadius) {
       float pulse = 0.8 + 0.2 * sin(uTime * 6.2831853 / uGlowPulse);
@@ -719,6 +744,7 @@ const FOG_FRAGMENT = /* glsl */ `
     // Màu sương chỉnh theo kiểu "ghi thẳng ra màn hình": đổi về tuyến tính rồi để colorspace_fragment / OutputPass mã hóa lại
     // → nhìn y hệt dù vẽ thẳng hay qua hậu kỳ (postfx.js)
     gl_FragColor = sRGBTransferEOTF(vec4(col, 1.0));
+    if (rimHit) gl_FragColor.rgb = uRimLin; // đã tuyến tính, kênh mạnh nhất = FOG.waveRim.hdr
     #include <colorspace_fragment>
   }
 `;
@@ -735,6 +761,12 @@ function sectorWaveOrigins() {
     }
   }
   return out;
+}
+
+// Màu tuyến tính (THREE.Color tự đổi từ hex sRGB) nhân lên để kênh mạnh nhất = hdr — vượt ngưỡng Bloom (postfx.js)
+function hdrColor(hex, hdr) {
+  const c = new THREE.Color(hex);
+  return c.multiplyScalar(hdr / Math.max(c.r, c.g, c.b));
 }
 
 function createFog(scene) {
@@ -778,6 +810,17 @@ function createFog(scene) {
       uGlowRadius: { value: FOG.pedestalGlow.radius },
       uGlowPulse: { value: FOG.pedestalGlow.pulseSeconds },
       uGlowMix: { value: FOG.pedestalGlow.mix },
+      uRimLin: { value: hdrColor(FOG.waveRim.color, FOG.waveRim.hdr) },
+      uRimWidth: { value: FOG.waveRim.width },
+      uNight: { value: 0 }, // dayLight().night — đổi mỗi frame trong updateDayNight
+      uNightColor: { value: new THREE.Color(FOG.night.color) },
+      uNightMix: { value: FOG.night.mix },
+      uVeinColor: { value: new THREE.Color(FOG.night.veinColor) },
+      uVeinMix: { value: FOG.night.veinMix },
+      uVeinScale: { value: FOG.night.veinScale },
+      uVeinWidth: { value: FOG.night.veinWidth },
+      uVeinDrift: { value: FOG.night.veinDrift },
+      uVeinPulse: { value: FOG.night.veinPulseSeconds },
     },
   });
   fog = new THREE.Mesh(geometry, material);
@@ -872,6 +915,7 @@ function updateDayNight(state) {
   worldScene.fog.near = LIGHTING.fogNear * l.fogDistance;
   worldScene.fog.far = LIGHTING.fogFar * l.fogDistance;
   fog.material.uniforms.uTint.value.setHex(l.fogTint);
+  fog.material.uniforms.uNight.value = l.night;
   altarLight.intensity = DAY_NIGHT.altarLight.intensity * l.altarLight;
   glowMul = l.glow;
   lampLevel = l.night;

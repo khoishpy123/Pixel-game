@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ENTITIES } from '../src/config.js';
+import { ENTITIES, FOG, GRAPHICS } from '../src/config.js';
 
 const bosses = Object.entries(ENTITIES).filter(([, d]) => d.boss);
 const isShake = (s) => s && Number.isFinite(s.strength) && Number.isFinite(s.seconds);
@@ -21,4 +21,11 @@ test('fx.js không rẽ nhánh theo tên loại Boss', () => {
   const src = readFileSync(new URL('../src/fx.js', import.meta.url), 'utf8');
   for (const [type] of bosses) assert.ok(!src.includes(`'${type}'`), `fx.js nhắc tới '${type}'`);
   assert.ok(!/\bGOLEM\b|\bANCIENT_TREE\b/.test(src), 'fx.js đọc thẳng hằng số của một Boss cụ thể');
+});
+
+test('viền sóng trụ vượt ngưỡng Bloom, vân sương đêm không tô kín sương', () => {
+  assert.ok(FOG.waveRim.hdr > GRAPHICS.postProcessing.bloom.threshold);
+  assert.ok(FOG.waveRim.width > 0 && FOG.waveRim.width <= 1);
+  assert.ok(FOG.night.mix >= 0 && FOG.night.mix < 1);
+  assert.ok(FOG.night.veinWidth > 0 && FOG.night.veinWidth < 0.5); // quanh đường đồng mức 0.5 của nhiễu 0–1
 });

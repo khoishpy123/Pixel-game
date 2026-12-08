@@ -8,6 +8,10 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 - Bloom: tinh thể trên Đài, Trụ Ánh Sáng đang sáng, mỏ Lam Thạch / Hổ Phách, gậy Trưởng làng, ngọc Pháp Sư, đạn phép, đom đóm và đèn lồng ban đêm tỏa quầng sáng. Chọn Bloom mượt (mặc định) hoặc Bloom pixel (quầng bậc màu lốm đốm), hoặc Tắt; mức Nhẹ luôn tắt.
 - Tilt-shift (làm mờ mép trên / dưới kiểu sa bàn): bật riêng trong Cài đặt, mặc định tắt.
 
+### Sương mù
+- Thắp Trụ Ánh Sáng: mép trong sóng sáng có viền đốm lam ngọc phát sáng (tỏa quầng khi bật Bloom).
+- Ban đêm: sương ngả sắc chàm, hiện vân năng lượng tím hồng mảnh trôi theo gió, sáng lên rồi tắt dần.
+
 ### Giao diện
 - HUD: khung nền tối, viền sáng mảnh sau chữ nổi trên bản đồ (tên game, tài nguyên, Áp Lực Sương, Tù Và, dòng phím, thanh kênh, trạng thái lưu), chữ rõ cả ban đêm, khi có bloom và ở mép tilt-shift.
 
