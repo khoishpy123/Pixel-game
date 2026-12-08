@@ -25,7 +25,7 @@ export const KEYBINDS = {
   skipTime: ['F4'], // debug: tua tới buổi kế tiếp của chu kỳ ngày đêm
   build: ['KeyB'], // mở/đóng bảng xây dựng
   audio: ['KeyM'], // đổi chế độ âm thanh: tất cả → tắt nhạc → tắt hết
-  cancel: ['Escape'], // hủy chế độ đặt công trình
+  cancel: ['Escape'], // hủy chế độ đặt công trình; không đang xây thì mở / đóng menu tạm dừng
 };
 
 export const CAMERA = {
@@ -310,6 +310,9 @@ export const AUDIO = {
   minIntervalMs: 35, // cùng 1 loại âm không phát dày hơn mức này
   modes: ['all', 'sfx', 'off'], // phím M xoay vòng: tất cả → chỉ hiệu ứng (tắt nhạc) → tắt hết
   modeStorageKey: 'lrtt-audio-mode', // chỉ ghi khi bấm M (không ghi trong vòng lặp)
+  // Thanh trượt Cài đặt (M5): hệ số 0–1 nhân thêm vào masterVolume / musicVolume / sfxVolume ở trên
+  volumeStorageKey: 'lrtt-audio-volume', // chỉ ghi khi thả thanh trượt (không ghi trong vòng lặp)
+  defaultVolumes: { master: 1, music: 1, sfx: 1 },
   // Tiếng đào / chặt khi Trưởng làng kênh khai thác, và tiếng dân khai thác ở gần
   harvestTapSeconds: 0.45,
   gatherTapSeconds: 0.9,
@@ -642,7 +645,7 @@ export const MONSTER_ARMOR = { byLevel: { 0: 0, 1: 1, 2: 2, 3: 3 } };
 export const SAVE = {
   dbName: 'lang-reu-tinh-thach', // IndexedDB; thêm ?saveDb=tên vào URL để dùng DB riêng khi kiểm thử
   storeName: 'saves',
-  slot: 1, // M3: 1 slot (M5 nâng lên 3)
+  slots: [1, 2, 3], // M5: 3 ô lưu độc lập (khóa IndexedDB); save của bản 1 ô (M3–M4) vốn nằm ở khóa 1 → thành Ô 1
   autoSaveSeconds: 60,
   backupHealthySeconds: 10, // phiên chạy ổn định chừng này giây (giờ thật) thì chép slot sang bản dự phòng
   maxCodeLength: 1_000_000, // Save Code dài hơn thì từ chối nhập (chặn dán nhầm / mã bất thường)

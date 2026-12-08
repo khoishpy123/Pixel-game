@@ -62,8 +62,9 @@ let cardKey = ''; // chỉ cập nhật DOM khi nội dung đổi
 let cardActionKey = ''; // khu nút vẽ lại riêng, để HP đổi liên tục (đang hồi máu/giao tranh) không làm mất lượt bấm
 
 let saveStatusEl;
+let saveSlotLabel = ''; // "Ô 2 · " trước dòng trạng thái lưu
 let savePanelEl;
-let savePanelMode = null; // 'export' | 'import' | 'new' | 'backup' | 'recover' | 'otherTab'
+let savePanelMode = null; // 'export' | 'import' | 'backup' | 'recover' | 'otherTab'
 let stickyPanel = null; // bảng khôi phục: đóng bảng khác thì quay lại bảng này
 
 let raidEl;
@@ -74,7 +75,9 @@ let hornFillEl;
 let hornTextEl;
 let hornKey = '';
 
-export function initUI(state) {
+// slot: ô lưu đang chơi (hiện trên dòng trạng thái lưu)
+export function initUI(state, slot) {
+  saveSlotLabel = slot ? `Ô ${slot} · ` : '';
   debugEl = document.getElementById('debug');
   raidEl = document.getElementById('raid');
   hornEl = document.getElementById('horn');
@@ -122,27 +125,23 @@ export function initUI(state) {
   });
 }
 
-// ---------- Lưu game: Xuất / Nhập Save Code, Ván mới ----------
+// ---------- Lưu game: Xuất / Nhập Save Code, Bản dự phòng (mở từ menu tạm dừng), bảng khôi phục ----------
 
 const SAVE_PANELS = {
   export: { title: 'Save Code (đã sao chép nếu trình duyệt cho phép)', textarea: true, readOnly: true, actions: [['copy', 'Sao chép'], ['close', 'Đóng']] },
   import: { title: 'Dán Save Code rồi bấm Nạp — tiến trình hiện tại sẽ bị thay thế', textarea: true, readOnly: false, actions: [['load', 'Nạp save'], ['close', 'Hủy']] },
-  new: { title: 'Xóa tiến trình đã lưu và bắt đầu ván mới?', textarea: false, actions: [['reset', 'Bắt đầu ván mới'], ['close', 'Hủy']] },
 };
 
+// Menu tạm dừng (menu.js): 'export' | 'import' | 'backup'
+export function openSaveAction(state, mode) {
+  if (mode === 'export') state.commands.push({ type: 'EXPORT_SAVE' }); // main.js tạo mã → sự kiện saveCode mở bảng
+  else if (mode === 'backup') state.commands.push({ type: 'BACKUP_INFO' }); // → sự kiện backupInfo mở bảng
+  else openSavePanel(mode);
+}
+
 function initSaveUI(state) {
-  const bar = document.getElementById('save-bar');
-  saveStatusEl = bar.querySelector('.save-status');
+  saveStatusEl = document.querySelector('#save-bar .save-status');
   savePanelEl = document.getElementById('save-panel');
-  bar.addEventListener('click', (e) => {
-    const button = e.target.closest('button[data-save]');
-    if (!button) return;
-    button.blur(); // Space sau đó là Tù Và, không bấm lại nút
-    const mode = button.dataset.save;
-    if (mode === 'export') state.commands.push({ type: 'EXPORT_SAVE' }); // main.js tạo mã → sự kiện saveCode mở bảng
-    else if (mode === 'backup') state.commands.push({ type: 'BACKUP_INFO' }); // → sự kiện backupInfo mở bảng
-    else openSavePanel(mode);
-  });
   savePanelEl.addEventListener('click', (e) => {
     const button = e.target.closest('button[data-action]');
     if (!button) return;
@@ -157,6 +156,7 @@ function initSaveUI(state) {
     } else if (action === 'reset') state.commands.push({ type: 'NEW_GAME' });
     else if (action === 'restore') state.commands.push({ type: 'RESTORE_BACKUP' });
     else if (action === 'reload') location.reload();
+    else if (action === 'menu') state.commands.push({ type: 'QUIT_TO_MENU' });
   });
 }
 
@@ -165,7 +165,7 @@ function formatSavedAt(savedAt) {
 }
 
 function setSaveStatus(text, warn = false) {
-  saveStatusEl.textContent = text;
+  saveStatusEl.textContent = saveSlotLabel + text;
   saveStatusEl.classList.toggle('warn', warn);
 }
 
@@ -177,7 +177,8 @@ export function showRecovery(state, info, backup) {
   const actions = [];
   if (info.reason === 'crashed') actions.push(['reload', 'Tải lại từ bản lưu gần nhất']); // bản lưu còn nguyên → lựa chọn an toàn nhất
   if (backup) actions.push(['restore', `Khôi phục bản dự phòng (${formatSavedAt(backup.savedAt)})`]);
-  actions.push(['reset', 'Ván mới']);
+  actions.push(['reset', 'Ván mới ở ô này']);
+  actions.push(['menu', 'Về màn hình chính']);
   stickyPanel = { title, textarea: false, actions };
   openSavePanel('recover', '', stickyPanel);
   setSaveStatus('Đã dừng lưu — chọn cách khôi phục', true);
@@ -228,7 +229,12 @@ function openSavePanel(mode, text = '', override = null) {
   }
 }
 
-function closeSavePanel() {
+export function isSavePanelOpen() {
+  return savePanelMode !== null;
+}
+
+// Esc / menu: đóng bảng lưu đang mở (bảng khôi phục thì không đóng được)
+export function closeSavePanel() {
   if (stickyPanel) { openSavePanel('recover', '', stickyPanel); return; } // bảng khôi phục không đóng được, chỉ tạm nhường bảng Nhập save
   savePanelMode = null;
   savePanelEl.style.display = 'none';
@@ -277,6 +283,10 @@ export function toggleBuildMenu(state) {
   buildMenuOpen = true;
   buildKey = '';
   buildMenuEl.style.display = 'block';
+}
+
+export function isBuildMenuOpen() {
+  return buildMenuOpen;
 }
 
 export function closeBuildMenu() {
@@ -436,7 +446,7 @@ function handleEvent(state, ev) {
   } else if (ev.type === 'died') {
     const e = findEntity(state, ev.id);
     if (e && ENTITIES[e.type].kind === 'soldier') text = `${ENTITIES[e.type].name} đã ngã — hồi sinh tại Đài`;
-  } else if (ev.type === 'gameLoaded') text = 'Đã tải tiến trình đã lưu';
+  } else if (ev.type === 'gameLoaded') text = ev.slot ? `Đã tải tiến trình Ô ${ev.slot}` : 'Đã tải tiến trình đã lưu';
   if (text) showToast(text);
 }
 

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newGame, entitiesOf, startRaidNow } from './helpers.mjs';
 import { AUDIO, DAY_NIGHT, ENTITIES, KEYBINDS } from '../src/config.js';
-import { musicMood, nextMood } from '../src/audio.js';
+import { musicMood, nextMood, getVolumes, setVolume } from '../src/audio.js';
 import { nightFactor } from '../src/daynight.js';
 
 const M = AUDIO.music;
@@ -88,4 +88,26 @@ test('hết giao tranh vẫn giữ nhạc chiến đấu battleHoldSeconds rồi
   assert.equal(nextMood(hold, 'boss', 0.1), 'boss');
   assert.equal(nextMood(hold, 'battle', 0.1), 'battle');
   assert.equal(nextMood({ mood: 'alarm', timer: 0 }, 'day', 0.1), 'day');
+});
+
+test('thanh trượt âm lượng: kẹp 0–1, bỏ giá trị lạ, chỉ ghi nhớ khi thả (persist)', () => {
+  const store = new Map();
+  const prev = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  try {
+    assert.deepEqual(Object.keys(getVolumes()).sort(), ['master', 'music', 'sfx']);
+    setVolume('music', 0.4);
+    assert.equal(getVolumes().music, 0.4);
+    assert.equal(store.size, 0, 'đang kéo: chưa ghi');
+    setVolume('sfx', 1.7, true);
+    assert.equal(getVolumes().sfx, 1);
+    assert.deepEqual(JSON.parse(store.get(AUDIO.volumeStorageKey)), { ...getVolumes() });
+    setVolume('master', NaN);
+    setVolume('bogus', 0.2);
+    assert.equal(getVolumes().master, AUDIO.defaultVolumes.master);
+    assert.ok(!('bogus' in getVolumes()));
+  } finally {
+    for (const [k, v] of Object.entries(AUDIO.defaultVolumes)) setVolume(k, v);
+    globalThis.localStorage = prev;
+  }
 });

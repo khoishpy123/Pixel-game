@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { S, newGame, entitiesOf, findNonFinite, addSoldiers, run, seedRandom } from './helpers.mjs';
-import { serialize, hydrate } from '../src/storage.js';
-import { SAVE_VERSION, ENTITIES, WORLD } from '../src/config.js';
+import {
+  serialize, hydrate, slotSummary, isSlot, setActiveSlot, getActiveSlot, resumeSlot, forgetActiveSlot,
+} from '../src/storage.js';
+import { SAVE_VERSION, SAVE, ENTITIES, WORLD, DAY_NIGHT } from '../src/config.js';
+import { dayNumber } from '../src/daynight.js';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const saveOf = (s) => clone(serialize(s));
@@ -153,4 +156,56 @@ test('save cũ thiếu trường thực thể vẫn chơi tiếp và lưu lại 
   } finally {
     restore();
   }
+});
+
+// ---------- 3 ô lưu (M5) ----------
+
+test('ô lưu: 3 ô, ô 1 trùng khóa của bản 1 ô cũ (save cũ tự thành Ô 1)', () => {
+  assert.deepEqual(SAVE.slots, [1, 2, 3]);
+  assert.ok(isSlot(1) && isSlot(3));
+  assert.ok(!isSlot(0) && !isSlot(4) && !isSlot('1'));
+});
+
+test('ô đang chơi được nhớ trong phiên (tải lại trang vào thẳng ô đó), về màn hình chính thì quên', () => {
+  forgetActiveSlot();
+  assert.equal(resumeSlot(), null);
+  setActiveSlot(2);
+  assert.equal(getActiveSlot(), 2);
+  assert.equal(resumeSlot(), 2);
+  forgetActiveSlot();
+  assert.equal(resumeSlot(), null);
+  assert.throws(() => setActiveSlot(7), /ô lưu không tồn tại/);
+  setActiveSlot(1);
+  forgetActiveSlot();
+});
+
+test('tóm tắt ô lưu: ngày, lính, trụ đã thắp, Boss đã hạ, kỷ lục', () => {
+  const s = newGame();
+  addSoldiers(s, ['guard', 'archer', 'mage']);
+  s.time = DAY_NIGHT.cycleSeconds * 2; // sang ngày 3
+  const pedestals = entitiesOf(s, 'pedestal');
+  pedestals[0].tower = 'LIT';
+  pedestals[1].tower = 'LIT';
+  entitiesOf(s, 'stoneGolem')[0].kills = 1; // Golem hồi lại nhưng đã bị hạ 1 lần
+  s.challenge.best = 4;
+  const data = saveOf(s);
+  const m = slotSummary(data);
+  assert.equal(m.day, dayNumber(s.time));
+  assert.equal(m.day, 3);
+  assert.equal(m.soldiers, 3);
+  assert.equal(m.towersLit, 2);
+  assert.equal(m.bossesKilled, 1);
+  assert.equal(m.challengeBest, 4);
+  assert.equal(m.savedAt, data.savedAt);
+  assert.equal(data.entities.length, s.entities.length, 'tóm tắt không sửa bản lưu gốc');
+});
+
+test('tóm tắt ô lưu: save cũ (v1) vẫn đọc được, save hỏng thì ném lỗi', () => {
+  const old = saveOf(newGame());
+  old.saveVersion = 1;
+  delete old.raid;
+  assert.equal(slotSummary(old).day, 1);
+  const bad = saveOf(newGame());
+  bad.chief.hp = null;
+  assert.throws(() => slotSummary(bad), /Trưởng làng/);
 });
