@@ -321,7 +321,7 @@
       #build-menu {
         bottom: 72px; /* góc dưới trái, ngay trên Action Bar — không che chỗ đặt công trình */
         left: 16px;
-        width: 340px;
+        width: max-content; /* mỗi công trình 1 dòng: tên trái, giá phải */
         padding: 6px 10px 8px;
         background: #13221a;
         border: 3px solid #e7f5dc;
@@ -335,19 +335,37 @@
         margin-bottom: 4px;
       }
       #build-menu button {
-        display: block;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
         width: 100%;
         margin-top: 3px;
+        padding: 0 6px;
         font-family: 'VT323', monospace;
         font-size: 19px;
+        line-height: 1.1;
         text-align: left;
+        white-space: nowrap;
         color: #0b1410;
         background: #fde68a;
         border: 2px solid #0b1410;
         cursor: pointer;
       }
-      #build-menu button.active {
-        background: #86efac;
+      #build-menu .build-cost {
+        display: flex;
+        gap: 8px;
+        margin-left: 12px;
+      }
+      #build-menu .res {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+      #build-menu .res img {
+        width: 22px; /* 2 lần ảnh 11×11 như kho trên HUD */
+        height: 22px;
+        image-rendering: pixelated;
       }
       #build-menu button:disabled {
         background: #6b7280;
@@ -359,7 +377,11 @@
         transform: translateX(-50%);
         font-size: 20px;
         padding: 2px 10px;
+        white-space: nowrap;
         display: none;
+      }
+      #build-hint.blocked {
+        color: #fca5a5;
       }
       #channel {
         bottom: 150px;
