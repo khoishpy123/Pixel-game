@@ -51,6 +51,7 @@ export function initInput(canvas, commands) {
     e.preventDefault(); // F3 = tìm trang, mũi tên/Space = cuộn trang
     if (!e.repeat) pressedThisFrame.add(e.code);
     if (!e.repeat && KEYBINDS.horn.includes(e.code)) commands.push({ type: 'HORN' }); // lệnh gameplay rời rạc
+    if (!e.repeat && KEYBINDS.stance.includes(e.code)) commands.push({ type: 'SET_SQUAD_STANCE', stance: 'TOGGLE' });
     held.add(e.code);
   });
   window.addEventListener('keyup', (e) => held.delete(e.code));

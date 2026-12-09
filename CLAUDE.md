@@ -59,6 +59,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
     ├── quality.js      # (M6) Mức đồ họa Đầy đủ / Nhẹ + kiểu hậu kỳ / tilt-shift: giữ + ghi nhớ lựa chọn (main.js áp)
     ├── postfx.js       # (sau 1.2) Hậu kỳ EffectComposer: bloom mượt / bloom pixel, tilt-shift (chỉ main.js gọi)
     ├── menu.js         # Màn hình chính (chọn ô lưu), menu tạm dừng Esc, Cài đặt âm lượng, Hướng dẫn (chỉ DOM)
+    ├── minimap.js      # (sau 1.2) Radar góc trên phải: canvas 2D, đổi tọa độ thế giới ↔ radar (hàm thuần), bấm = xem xa
     ├── stress.js       # Cảnh thử tải hiệu năng, chỉ bật bằng `?saveDb=tên&stress=raid|challenge` (main.js gọi)
     └── ui.js           # Cập nhật DOM HUD, bảng Lò Rèn, Trại Huấn Luyện, thông báo
 ```
@@ -78,12 +79,13 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 - **Màn hình chính & tạm dừng (`menu.js`):** chỉ DOM, không logic gameplay. Màn hình chính chạy trước khi có ván (gọi thẳng `storage.js` để xem / xóa ô); trong ván `main.js` hỏi `isPaused()` — đang dừng thì không mô phỏng. Chi tiết: `docs/architecture.md` › Đạn bay, đầu vào & lệnh.
 - **Mức đồ họa (`quality.js`, M6):** chỉ import `config.js`, chỉ giữ giá trị + `localStorage` (đọc lúc tải, ghi khi bấm nút, không trong vòng lặp). `menu.js` đổi mức; `main.js` thấy mức đổi thì áp độ phân giải điểm ảnh và gọi `applyGraphicsQuality()` của `world.js` (ẩn / hiện lớp, không tạo / xóa mesh, đèn).
 - **Hậu kỳ (`postfx.js`, sau 1.2):** chỉ `main.js` gọi; import `config.js` + `sprites.js` (đặt `setSpriteGlowBoost`), không đọc / ghi `state`. `main.js` vẽ qua `renderFrame()` (kiểu `'off'` thì vẫn `renderer.render` thẳng) và reset `renderer.info` đầu frame (`autoReset = false`, để F3 đếm cả các lượt hậu kỳ). Kiểu hậu kỳ giữ ở `quality.js`; `fx.js` / `pixelfx.js` chỉ hỏi `isBloomActive()` để nhân màu đạn / đom đóm. Chi tiết: `docs/architecture.md` › Hậu kỳ.
+- **Radar (`minimap.js`, sau 1.2):** chỉ DOM (canvas 2D, không mesh), import `config.js`, `state.js`, `terrain.js`; chỉ `ui.js` gọi. Chỉ đọc `state` và đẩy lệnh `RADAR_FOCUS` (`main.js` đặt `state.cameraFocus` → camera xem xa). `state.cameraFocus` / `state.cameraView` là trường tạm thời (không lưu) do `main.js` ghi. Chi tiết: `docs/architecture.md` › Radar & xem xa.
 - **Cảnh thử tải (`stress.js`):** chỉ import `config.js`, `state.js`, `terrain.js`, `daynight.js`; chỉ sửa `state` qua `addEntity()` / `state.commands` (không mesh). `main.js` gọi khi URL có cả `?saveDb` lẫn `?stress`, không bao giờ trên save thật.
 - **Chiều UI / đầu vào:** `ui.js` chỉ đọc `state` và đẩy lệnh vào `state.commands`; `input.js` chỉ ghi lệnh rời rạc vào `state.commands` (trạng thái phím giữ nằm trong module). Logic xử lý lệnh ở `economy.js` / `combat.js` / `main.js` (bảng đầy đủ: `docs/architecture.md` › Đạn bay, đầu vào & lệnh).
 - `main.js` là nơi duy nhất nối các module và gọi `update(dt)` theo thứ tự cố định: `combat` → `economy` → `raid` → `world`.
   - `step()` trong `tests/helpers.mjs` chép lại thứ tự này (và cách xử lý `state.commands`): đổi vòng lặp ở `main.js` thì sửa cả `step()`, không test nào tự báo lệch.
 - **Boss:** khai báo chiêu (`slam`, `beam`, `summon`) và hiệu ứng lúc bị hạ (`deathFx`) bằng trường trong `ENTITIES`, **không rẽ nhánh theo tên loại** (`tests/config.test.mjs` canh luật này).
-- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, `daynight.js`, ánh sáng ban đêm (`lighting.js`), không khí theo vùng (`atmosphere.js` / `ambient.js`), đường mòn / cây theo vùng / tiểu cảnh / âm nền theo vùng (`decor.js`), chuyển động môi trường (shader sprite, bụi cỏ), khung hình nhân vật (`anim.js`, `getFrames`), vệt chém / vết chiến trường / bong bóng biểu cảm / lớp phát sáng `pulse` / `stockSprites`, mức đồ họa (`quality.js`), hậu kỳ bloom / tilt-shift (`postfx.js`, đánh dấu tinh thể `p.glow()`), đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), kênh năng lượng.
+- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, `daynight.js`, ánh sáng ban đêm (`lighting.js`), không khí theo vùng (`atmosphere.js` / `ambient.js`), đường mòn / cây theo vùng / tiểu cảnh / âm nền theo vùng (`decor.js`), chuyển động môi trường (shader sprite, bụi cỏ), khung hình nhân vật (`anim.js`, `getFrames`), vệt chém / vết chiến trường / bong bóng biểu cảm / lớp phát sáng `pulse` / `stockSprites`, mức đồ họa (`quality.js`), hậu kỳ bloom / tilt-shift (`postfx.js`, đánh dấu tinh thể `p.glow()`), đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), radar / xem xa (`minimap.js`), chế độ đội hình Bám sát / Trấn giữ, kênh năng lượng.
 
 ---
 
@@ -123,7 +125,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
    - **Game loop:** `dt` luôn được kẹp tối đa (vd. `0.05s`) để tránh nhảy cóc khi đổi tab. Hit-stop thực hiện bằng `timeScale = 0` cho gameplay trong `main.js` (render, rung camera và UI vẫn chạy), không dùng `setTimeout` chặn vòng lặp.
 5. **Tối ưu Ánh sáng & Bóng đổ:**
    - Bật `renderer.shadowMap.enabled = true` với `THREE.PCFShadowMap` (`PCFSoftShadowMap` đã bị bỏ từ Three.js 0.187).
-   - **Hướng nắng xoay theo `cameraYaw`:** mặt trời (DirectionalLight) bám theo Trưởng làng và giữ góc cố định so với camera. Nếu để nắng cố định trong thế giới, khi xoay camera 90° bóng sprite chỉ còn vệt mỏng và ở 180° sprite bị ngược sáng tối hẳn.
+   - **Hướng nắng xoay theo `cameraYaw`:** mặt trời (DirectionalLight) bám theo tâm camera (`state.cameraView` — bình thường là Trưởng làng, khi xem xa bằng radar là chỗ đang xem) và giữ góc cố định so với camera. Nếu để nắng cố định trong thế giới, khi xoay camera 90° bóng sprite chỉ còn vệt mỏng và ở 180° sprite bị ngược sáng tối hẳn.
    - Chỉ bật `castShadow = true` cho Trưởng làng, binh lính, quái vật và các công trình lớn; cây, vật thể nhỏ và cỏ không đổ bóng để giữ vững 60 FPS.
      - **Vật thể nhỏ** khai báo bằng cờ `noShadow` trong `ENTITIES`: điểm Gỗ / Đá, Vườn Nấm, 3 loại mỏ, Lồng Giam, 2 loại rương, Hàng Rào. **Vũ khí con** của lính / Trưởng làng không đổ bóng (bóng thân đã đủ). Bệ Đá Cổ / Trụ Ánh Sáng, Đài và nhà vẫn đổ bóng.
      - Audit vòng 2 (cảnh 10 lính + 4 Chòi Canh, chưa raid): tắt bóng vũ khí + vật thể nhỏ giảm `85 → 64` draw call.
@@ -154,6 +156,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
 - **Zone Culling:** Các trại quái nằm trong vùng sương mù cách Trưởng làng trên `25m` phải chuyển sang trạng thái *Ngủ đông* (bỏ qua cập nhật AI và ẩn mesh).
   - Dùng ngưỡng trễ (vd. ngủ khi > `25m`, thức khi < `22m`) để quái không bật/tắt liên tục ở đường biên.
   - **Ngoại lệ:** quái thuộc đợt *Fog Raid* đang tấn công làng và Boss đang giao chiến **không bao giờ** ngủ đông.
+  - Đang xem xa bằng radar (`state.cameraFocus`): khoảng cách tính theo mức nhỏ hơn giữa Trưởng làng và chỗ đang xem.
 - **Theo dõi hiệu năng:** luôn có bộ đếm FPS/draw calls bật được bằng phím debug (vd. `F3`) từ Milestone 1; kiểm tra ở mỗi milestone, không đợi đến cuối.
 
 ---
@@ -161,7 +164,7 @@ Mọi code liên quan đến hiển thị sprite (`sprites.js`, `world.js`, `com
 ## 5. Luật Gameplay & Cân bằng Cốt lõi
 
 - **Mọi chỉ số phải đọc từ `src/config.js`:** Không hardcode máu, sát thương, tốc độ đánh, thời gian hồi, chi phí hay tỉ lệ phần trăm ở bất kỳ module nào khác. Các con số trong `docs/gameplay.md` chỉ là giá trị mặc định ban đầu của `config.js`.
-- **Luật chi tiết ở `docs/gameplay.md`** — đọc phần liên quan trước khi sửa / thêm tính năng: «Lính, Trưởng làng & đồ mang theo» · «Bản đồ, vành đá & phòng thủ» · «Boss» · «Fog Raid & Soft-Fail» · «Trụ Ánh Sáng, khai thác & hồi máu» · «Làng: dân, mỏ, lồng, rương, xây dựng» · «Trang bị, huấn luyện & chiến đấu» · «Lương thực & Mảnh Bản Vẽ» · «Điều khiển».
+- **Luật chi tiết ở `docs/gameplay.md`** — đọc phần liên quan trước khi sửa / thêm tính năng: «Lính, Trưởng làng & đồ mang theo» (gồm chế độ đội hình Bám sát / Trấn giữ) · «Bản đồ, vành đá & phòng thủ» · «Boss» · «Fog Raid & Soft-Fail» · «Trụ Ánh Sáng, khai thác & hồi máu» · «Làng: dân, mỏ, lồng, rương, xây dựng» · «Trang bị, huấn luyện & chiến đấu» · «Lương thực & Mảnh Bản Vẽ» · «Điều khiển».
 - **Số đo & cân bằng để sau** (rào, Golem, độ khó raid, thả diều, audit mô phỏng): `docs/balance.md`.
 
 ---

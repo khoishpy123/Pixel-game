@@ -917,8 +917,11 @@ export function applyGraphicsQuality(light) {
 // ---------- Cập nhật mỗi frame ----------
 
 export function updateWorld(state, dt) {
-  // Mặt trời bám theo Trưởng làng và xoay theo cameraYaw, để sprite luôn được chiếu từ phía camera.
-  const { x, z } = state.chief;
+  // Mặt trời bám theo tâm camera (≈ Trưởng làng; khi xem xa bằng radar thì theo chỗ đang xem để vẫn có bóng đổ)
+  // và xoay theo cameraYaw, để sprite luôn được chiếu từ phía camera.
+  const view = state.cameraView;
+  const x = view ? view.cx : state.chief.x;
+  const z = view ? view.cz : state.chief.z;
   const o = LIGHTING.sunOffset;
   const cos = Math.cos(state.camera.yaw);
   const sin = Math.sin(state.camera.yaw);

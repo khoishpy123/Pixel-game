@@ -1,7 +1,7 @@
 // DOM HUD. Chỉ đọc state và đẩy lệnh của người chơi vào state.commands; không chứa logic gameplay.
 import {
   ENTITIES, RESOURCES, ITEMS, WEAPON_TIERS, UI, HORN, NODES, TOWER, BUILD, HAUL, CAGE, CHEST, FORGE, WEAPON_CLASSES,
-  BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE,
+  BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE, SQUAD,
 } from './config.js';
 import {
   findEntity, maxHpOf, sectorName, sectorOf, nodeMaxStock, populationOf, capacityOf, isNodeWorkable, campCleared,
@@ -16,6 +16,7 @@ import {
   pressureRate, raidGateNames, raidMonstersLeft, inChallenge, currentWave, alarmDuration, challengeBlockReason, quitBlockReason,
 } from './raid.js';
 import { phaseAt, dayNumber, dayTime, nightFactor } from './daynight.js';
+import { initMinimap, updateMinimap } from './minimap.js';
 
 let buildMenuEl;
 let buildHintEl;
@@ -75,6 +76,9 @@ let hornFillEl;
 let hornTextEl;
 let hornKey = '';
 
+let stanceEl;
+let stanceKey = '';
+
 // slot: ô lưu đang chơi (hiện trên dòng trạng thái lưu)
 export function initUI(state, slot) {
   saveSlotLabel = slot ? `Ô ${slot} · ` : '';
@@ -83,6 +87,9 @@ export function initUI(state, slot) {
   hornEl = document.getElementById('horn');
   hornFillEl = hornEl.querySelector('.horn-fill');
   hornTextEl = hornEl.querySelector('.horn-text');
+  stanceEl = document.getElementById('stance');
+  stanceEl.addEventListener('click', () => state.commands.push({ type: 'SET_SQUAD_STANCE', stance: 'TOGGLE' }));
+  initMinimap(state);
   resourcesEl = document.getElementById('resources');
   toastEl = document.getElementById('toast');
   cardEl = document.getElementById('entity-card');
@@ -311,6 +318,8 @@ export function updateUI(state, rawDt, renderInfo) {
   updateToast(rawDt);
   updateResources(state);
   updateHorn(state);
+  updateStance(state);
+  updateMinimap(state, rawDt);
   updateRaidHud(state);
   updateChannelBar(state);
   updateBuildMenu(state);
@@ -357,6 +366,12 @@ function handleEvent(state, ev) {
   else if (ev.type === 'priority') text = `Mục tiêu ưu tiên: ${nameOf(state, ev.id)}`;
   else if (ev.type === 'hornNotReady') text = `Tù Và đang hồi: còn ${Math.ceil(ev.seconds)} giây`;
   else if (ev.type === 'priorityTooFar') text = 'Mục tiêu quá xa, hãy tiến lại gần hơn';
+  else if (ev.type === 'squadStance' && ev.stance === 'HOLD') text = '🛡️ Trấn giữ: đội hình chốt tại chỗ — chuột phải lên đất để dời chốt, H / Tù Và để bám sát lại';
+  else if (ev.type === 'squadStance' && ev.reason === 'horn') text = '🏃 Tù Và: đội bỏ chốt, tập hợp về Trưởng Làng';
+  else if (ev.type === 'squadStance' && ev.reason === 'command') text = '🏃 Bám sát: đội hình theo Trưởng Làng';
+  else if (ev.type === 'stanceFailed') text = ev.reason === 'noSquad' ? 'Đội hình chưa có lính để trấn giữ' : 'Trưởng Làng đang ngất';
+  else if (ev.type === 'holdMoved') text = '🛡️ Đã dời điểm trấn giữ';
+  else if (ev.type === 'holdTooFar') text = `Điểm trấn giữ quá xa — chọn trong ${SQUAD.priorityClickRange} m quanh Trưởng Làng`;
   else if (ev.type === 'harvestTooFar') text = `Lại gần hơn để khai thác (trong ${NODES.harvestRange} m)`;
   else if (ev.type === 'nodeEmpty') text = 'Điểm khai thác đã cạn, chờ tái sinh';
   else if (ev.type === 'harvested') text = `+${ev.amount} ${RESOURCES[ev.resource]} (mang theo)`;
@@ -592,6 +607,21 @@ function updateHorn(state) {
   hornFillEl.style.width = `${(1 - cd / HORN.cooldown) * 100}%`;
   hornTextEl.textContent = blocked ? 'Đang ngất' : ready ? 'Sẵn sàng' : `${Math.ceil(cd)} giây`;
   hornEl.dataset.ready = String(ready);
+}
+
+// ---------- Nút chế độ đội hình (Bám sát / Trấn giữ) ----------
+
+function updateStance(state) {
+  const hold = state.squadStance === 'HOLD';
+  const empty = squadCount(state) === 0;
+  const key = `${hold}|${empty}`;
+  if (key === stanceKey) return;
+  stanceKey = key;
+  stanceEl.dataset.stance = hold ? 'hold' : 'follow';
+  stanceEl.querySelector('.stance-text').textContent = hold ? '🛡️ Trấn giữ' : '🏃 Bám sát';
+  stanceEl.title = hold
+    ? `Đội đứng chốt, đánh quái trong ${SQUAD.hold.engageRadius} m quanh điểm neo. Bấm / H / Tù Và để bám sát lại`
+    : empty ? 'Chưa có lính trong đội hình' : 'Đội hình theo Trưởng Làng. Bấm / H để trấn giữ tại chỗ';
 }
 
 // ---------- Thẻ thông tin ----------

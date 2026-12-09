@@ -23,8 +23,10 @@ const GUIDE_HTML = `
       <table class="keys">
         <tr><td>WASD / mũi tên</td><td>Di chuyển Trưởng làng, đội lính tự bám theo</td></tr>
         <tr><td>Chuột trái</td><td>Chọn, khai thác gỗ / đá, mở bảng công trình</td></tr>
-        <tr><td>Chuột phải</td><td>Đặt quái làm mục tiêu ưu tiên cho cả đội</td></tr>
+        <tr><td>Chuột phải</td><td>Đặt quái làm mục tiêu ưu tiên cho cả đội; lên đất khi trấn giữ: dời chốt</td></tr>
         <tr><td>Space</td><td>Tù Và: gọi cả đội lùi về, có khiên</td></tr>
+        <tr><td>H</td><td>Đội hình Bám sát ↔ Trấn giữ tại chỗ</td></tr>
+        <tr><td>Bấm radar</td><td>Xem xa chỗ đó; đi WASD để quay về</td></tr>
         <tr><td>B</td><td>Bảng xây dựng</td></tr>
         <tr><td>Q / E, giữ chuột giữa</td><td>Xoay camera</td></tr>
         <tr><td>Lăn chuột</td><td>Phóng to / thu nhỏ</td></tr>
