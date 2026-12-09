@@ -2,6 +2,7 @@
 import {
   ENTITIES, RESOURCES, ITEMS, WEAPON_TIERS, UI, HORN, NODES, TOWER, BUILD, HAUL, CAGE, CHEST, FORGE, WEAPON_CLASSES,
   BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE, SQUAD, RELICS,
+  KEYBINDS, KEY_HELP,
 } from './config.js';
 import {
   findEntity, maxHpOf, sectorName, sectorOf, nodeMaxStock, populationOf, capacityOf, isNodeWorkable, campCleared,
@@ -18,6 +19,7 @@ import {
 } from './raid.js';
 import { phaseAt, dayNumber, dayTime, nightFactor } from './daynight.js';
 import { initMinimap, updateMinimap } from './minimap.js';
+import { hudIconUrl } from './hudicons.js';
 
 let buildMenuEl;
 let buildHintEl;
@@ -48,8 +50,10 @@ let debugVisible = false;
 let fps = 60;
 let refreshTimer = 0;
 
-let resourcesEl;
-let resourcesKey = '';
+let statusClockEl;
+let statusStoreEl;
+let statusCarryEl;
+let statusKey = '';
 let toastEl;
 let toastTimer = 0;
 
@@ -72,34 +76,27 @@ let stickyPanel = null; // bảng khôi phục: đóng bảng khác thì quay l�
 let raidEl;
 let raidKey = '';
 
-let hornEl;
-let hornFillEl;
-let hornTextEl;
-let hornKey = '';
+const actionEls = {}; // ô Action Bar: id → { el, img, cd, cdText, key }
 
-let stanceEl;
-let stanceKey = '';
-
-const skillEls = {}; // Cổ Vật: dash / totem → { el, fill, text, key }
+let helpButtonEl;
+let helpPanelEl;
+let helpOpen = false; // bấm nút [?]
+let helpHeld = false; // đang giữ Tab
+let hudRestoreEl;
+let hudRestoreTimer = 0;
 
 // slot: ô lưu đang chơi (hiện trên dòng trạng thái lưu)
 export function initUI(state, slot) {
   saveSlotLabel = slot ? `Ô ${slot} · ` : '';
   debugEl = document.getElementById('debug');
   raidEl = document.getElementById('raid');
-  hornEl = document.getElementById('horn');
-  hornFillEl = hornEl.querySelector('.horn-fill');
-  hornTextEl = hornEl.querySelector('.horn-text');
-  stanceEl = document.getElementById('stance');
-  stanceEl.addEventListener('click', () => state.commands.push({ type: 'SET_SQUAD_STANCE', stance: 'TOGGLE' }));
-  for (const skill of RELICS.order) {
-    const el = document.getElementById(`skill-${skill}`);
-    skillEls[skill] = { el, fill: el.querySelector('.skill-fill'), text: el.querySelector('.skill-text'), key: '' };
-    // Bấm nút = như nhấn phím (lướt không có hướng chuột → theo WASD / hướng đang quay)
-    el.addEventListener('click', () => state.commands.push({ type: skill === 'dash' ? 'DASH' : 'TOTEM' }));
-  }
+  initActionBar(state);
+  initHelp();
   initMinimap(state);
-  resourcesEl = document.getElementById('resources');
+  const statusEl = document.getElementById('status');
+  statusClockEl = statusEl.querySelector('.status-clock');
+  statusStoreEl = statusEl.querySelector('.status-store');
+  statusCarryEl = statusEl.querySelector('.status-carry');
   toastEl = document.getElementById('toast');
   cardEl = document.getElementById('entity-card');
   cardNameEl = cardEl.querySelector('.name');
@@ -326,10 +323,9 @@ export function updateUI(state, rawDt, renderInfo) {
     handleEvent(state, ev);
   }
   updateToast(rawDt);
-  updateResources(state);
-  updateHorn(state);
-  updateStance(state);
-  updateSkills(state);
+  updateHudRestore(rawDt);
+  updateStatus(state);
+  updateActionBar(state);
   updateMinimap(state, rawDt);
   updateRaidHud(state);
   updateChannelBar(state);
@@ -370,6 +366,7 @@ const AUDIO_MODE_TEXT = {
 function handleEvent(state, ev) {
   let text = null;
   if (ev.type === 'raidStart') fenceHitWarned = new Set();
+  if (ev.type === 'raidAlarm') setHudHidden(false); // đang ẩn HUD ngắm cảnh thì báo động bật lại, không lỡ đợt raid
   if (ev.type === 'faint') text = `Trưởng Làng ngất! Mất đồ mang theo: ${formatItems(ev.lost)}`;
   else if (ev.type === 'wake') text = 'Trưởng Làng đã tỉnh lại ở Đài Tinh Thạch Gốc';
   else if (ev.type === 'deposit') text = `Đã cất vào kho: ${formatItems(ev.items)}`;
@@ -553,15 +550,19 @@ function updateToast(rawDt) {
   if (toastTimer <= 0) toastEl.style.display = 'none';
 }
 
-// ---------- Tài nguyên ----------
+// ---------- Khung thông tin góc trên trái ----------
 
-function updateResources(state) {
-  const carried = formatItems(state.chief.carried);
-  const stored = formatItems(state.storage);
-  const items = Object.keys(ITEMS)
-    .filter((k) => k !== 'ancientCore' || state.items[k] > 0) // Lõi Cổ Thụ chỉ hiện khi đã có (M4)
-    .map((k) => `${ITEMS[k].name} ${state.items[k] ?? 0}`)
-    .join(' · ');
+// Thứ tự hiện trong kho; ALWAYS_SHOWN luôn hiện (kể cả 0), còn lại chỉ hiện khi > 0
+const STORE_ORDER = ['wood', 'stone', 'food', 'copper', 'bluestone', 'amber'];
+const ALWAYS_SHOWN = new Set(['wood', 'stone', 'food']);
+
+function iconItems(entries) {
+  return entries
+    .map(([key, n]) => `<span class="res" title="${itemName(key)}"><img src="${hudIconUrl(key)}" alt="">${n}</span>`)
+    .join('');
+}
+
+function updateStatus(state) {
   const villagers = state.entities.filter((e) => e.type === 'villager');
   const idle = villagers.filter((v) => v.job === null).length;
   const hauling = villagers.filter((v) => v.job === 'HAUL' || v.job === 'DELIVER').length;
@@ -569,115 +570,213 @@ function updateResources(state) {
   const pop = `${populationOf(state)}/${capacityOf(state)}`;
   const soldiers = state.entities.filter(isSoldier);
   const patrol = soldiers.filter((s) => !s.squad).length;
-  const army = soldiers.length > 0 ? `Lính: đội ${squadCount(state)}/${squadCap(state)} · tuần tra ${patrol}` : '';
+  const squad = `${squadCount(state)}/${squadCap(state)}`;
   const phase = phaseAt(state.time);
-  const night = nightFactor(state.time) > 0.5 ? ' · sương dâng nhanh, quái mạnh hơn' : '';
+  const night = !inChallenge(state) && nightFactor(state.time) > 0.5;
   const clock = inChallenge(state)
-    ? `🌙 ${CHALLENGE.name} · đợt ${state.challenge.wave} · kỷ lục ${state.challenge.best}`
-    : `${phase.icon} Ngày ${dayNumber(state.time)} · ${phase.name}${night}`;
-  const key = `${clock}|${carried}|${stored}|${items}|${pop}|${idle}|${hauling}|${waiting}|${army}`;
-  if (key === resourcesKey) return;
-  resourcesKey = key;
-  resourcesEl.textContent = [
-    clock,
-    `Dân số: ${pop} · nhàn rỗi ${idle} · khuân vác ${hauling}${waiting > 0 ? ` · chờ chỗ ở ${waiting}` : ''}`,
-    `Mang theo: ${carried}`,
-    `Kho: ${stored}`,
-    `Vật phẩm: ${items}`,
-    ...(army ? [army] : []),
+    ? `🌙 ${CHALLENGE.name} · đợt ${state.challenge.wave} (kỷ lục ${state.challenge.best})`
+    : `${phase.icon} Ngày ${dayNumber(state.time)}`;
+  const army = soldiers.length > 0 ? ` · ⚔ ${squad}` : '';
+  const store = STORE_ORDER.filter((k) => ALWAYS_SHOWN.has(k) || state.storage[k] > 0).map((k) => [k, state.storage[k] ?? 0]);
+  const items = Object.keys(ITEMS).filter((k) => state.items[k] > 0).map((k) => [k, state.items[k]]);
+  const carried = STORE_ORDER.filter((k) => state.chief.carried[k] > 0).map((k) => [k, state.chief.carried[k]]);
+  const key = `${clock}|${night}|${phase.name}|${pop}|${idle}|${hauling}|${waiting}|${squad}|${patrol}|${soldiers.length}|${store}|${items}|${carried}`;
+  if (key === statusKey) return;
+  statusKey = key;
+  statusClockEl.textContent = `${clock} · 👥 ${pop} (${idle} rảnh)${army}`;
+  statusClockEl.dataset.night = String(night);
+  statusClockEl.title = [
+    inChallenge(state) ? `${CHALLENGE.name}: đợt ${state.challenge.wave}, kỷ lục ${state.challenge.best} đợt` : `${phase.name}${night ? ' — sương dâng nhanh, quái mạnh hơn' : ''}`,
+    `Dân số ${pop}: nhàn rỗi ${idle} · khuân vác ${hauling}${waiting > 0 ? ` · chờ chỗ ở ${waiting}` : ''}`,
+    ...(soldiers.length > 0 ? [`Lính: đội hình ${squad} · tuần tra ${patrol}`] : []),
   ].join('\n');
+  statusStoreEl.innerHTML = iconItems([...store, ...items]);
+  statusCarryEl.hidden = carried.length === 0;
+  statusCarryEl.innerHTML = carried.length > 0 ? `<span title="Đồ Trưởng Làng đang mang — cất vào kho khi về gần Đài, mất một phần nếu ngất">Mang theo</span>${iconItems(carried)}` : '';
 }
 
 // ---------- Áp Lực Sương & Fog Raid ----------
 
 function updateRaidHud(state) {
   const r = state.raid;
-  let text;
+  let text; // chữ ngắn trong thanh
+  let title; // chú thích đầy đủ khi rê chuột
   let fill = 0;
   let mode = r.phase.toLowerCase();
   const challenge = inChallenge(state);
+  const prefix = challenge ? `🌙 đợt ${currentWave(state)} · ` : '';
   if (r.phase === 'ALARM') {
-    text = challenge
-      ? `🌙 Sương Đêm · đợt ${currentWave(state)} tràn vào cửa ${raidGateNames(state).join(', ')} sau ${Math.ceil(r.timer)} giây`
-      : `⚠ Sương dâng! Quái tràn vào cửa ${raidGateNames(state).join(', ')} sau ${Math.ceil(r.timer)} giây`;
+    const gates = raidGateNames(state).join(', ');
+    text = `${challenge ? prefix : '⚠ '}${gates} · ${Math.ceil(r.timer)}s`;
+    title = challenge
+      ? `Sương Đêm · đợt ${currentWave(state)} tràn vào cửa ${gates} sau ${Math.ceil(r.timer)} giây`
+      : `Sương dâng! Quái tràn vào cửa ${gates} sau ${Math.ceil(r.timer)} giây`;
     fill = r.timer / alarmDuration(state);
   } else if (r.phase === 'RAID') {
     const altar = state.entities.find((e) => e.type === 'altar');
-    text = `${challenge ? '🌙 Sương Đêm' : 'Fog Raid'} đợt ${currentWave(state)} · quái còn ${raidMonstersLeft(state)} · Đài ${Math.ceil(altar.hp)}/${maxHpOf(altar)}`;
+    text = `${challenge ? prefix : `⚔ Đợt ${currentWave(state)} · `}còn ${raidMonstersLeft(state)} · Đài ${Math.ceil(altar.hp)}/${maxHpOf(altar)}`;
+    title = `${challenge ? 'Sương Đêm' : 'Fog Raid'} đợt ${currentWave(state)}: còn ${raidMonstersLeft(state)} quái · thanh = máu Đài Tinh Thạch`;
     fill = altar.hp / maxHpOf(altar);
   } else if (pressureRate(state) <= 0) {
-    text = 'Áp Lực Sương: chưa có (thắp Trụ Ánh Sáng đầu tiên để bắt đầu)';
+    text = '🌫️ Sương mù: Yên tĩnh';
+    title = 'Áp Lực Sương chưa tăng — thắp Trụ Ánh Sáng đầu tiên để bắt đầu';
     mode = 'idle';
   } else {
-    text = `Áp Lực Sương ${Math.floor(r.pressure * 100)}% · đợt ${r.wave}`;
+    text = `🌫️ ${Math.floor(r.pressure * 100)}% · đợt ${r.wave}`;
+    title = `Áp Lực Sương ${Math.floor(r.pressure * 100)}% — đầy thì báo động, quái tràn vào qua cửa ngõ (đợt ${r.wave})`;
     fill = r.pressure;
   }
   const key = `${text}|${mode}|${Math.round(fill * 200)}`;
   if (key === raidKey) return;
   raidKey = key;
   raidEl.dataset.mode = mode;
+  raidEl.title = title;
   raidEl.querySelector('.raid-text').textContent = text;
   raidEl.querySelector('.raid-fill').style.width = `${Math.max(0, Math.min(1, fill)) * 100}%`;
 }
 
-// ---------- Thanh hồi chiêu Tù Và ----------
+// ---------- Action Bar (góc dưới trái) ----------
 
-function updateHorn(state) {
-  const c = state.chief;
-  const cd = c.hornCooldown;
-  const blocked = c.status !== 'ALIVE';
-  const ready = cd <= 0 && !blocked;
-  const key = `${Math.ceil(cd * 10)}|${blocked}`;
-  if (key === hornKey) return;
-  hornKey = key;
-  hornFillEl.style.width = `${(1 - cd / HORN.cooldown) * 100}%`;
-  hornTextEl.textContent = blocked ? 'Đang ngất' : ready ? 'Sẵn sàng' : `${Math.ceil(cd)} giây`;
-  hornEl.dataset.ready = String(ready);
-}
+const keyLabel = (action) => KEYBINDS[action][0].replace(/^Key/, '');
 
-// ---------- Nút kỹ năng Cổ Vật (Q / E) ----------
+// relic: chỉ hiện khi đã rèn Cổ Vật đó. Bấm ô = như nhấn phím (lướt không có hướng chuột → theo WASD / hướng đang quay)
+const ACTIONS = [
+  { id: 'horn', keybind: 'horn', icon: 'horn', command: { type: 'HORN' } },
+  { id: 'stance', keybind: 'stance', icon: 'follow', command: { type: 'SET_SQUAD_STANCE', stance: 'TOGGLE' } },
+  { id: 'dash', keybind: 'dash', icon: 'dash', command: { type: 'DASH' }, relic: 'dash' },
+  { id: 'totem', keybind: 'totem', icon: 'totem', command: { type: 'TOTEM' }, relic: 'totem' },
+  { id: 'build', keybind: 'build', icon: 'build' },
+];
 
-const SKILL_LABELS = { dash: 'Lướt', totem: 'Cọc Tiêu' };
-
-function updateSkills(state) {
-  const c = state.chief;
-  for (const skill of RELICS.order) {
-    const s = skillEls[skill];
-    const owned = !!state.relics?.[skill];
-    const cd = skill === 'dash' ? c.dashCooldown : c.totemCooldown;
-    const blocked = c.status !== 'ALIVE';
-    const ready = owned && cd <= 0 && !blocked;
-    const key = `${owned}|${Math.ceil(cd * 10)}|${blocked}`;
-    if (key === s.key) continue;
-    s.key = key;
-    s.el.hidden = !owned;
-    if (!owned) continue;
-    s.fill.style.width = `${(1 - cd / RELICS[skill].cooldown) * 100}%`;
-    s.text.textContent = blocked ? 'Ngất' : ready ? SKILL_LABELS[skill] : `${Math.ceil(cd)} giây`;
-    s.el.dataset.ready = String(ready);
-    s.el.title = `${RELICS[skill].name} [${RELICS[skill].key}] — ${relicDescription(skill)}`;
+function initActionBar(state) {
+  const bar = document.getElementById('action-bar');
+  for (const a of ACTIONS) {
+    const el = document.createElement('div');
+    el.className = 'act';
+    el.dataset.action = a.id;
+    el.innerHTML = `<img src="${hudIconUrl(a.icon)}" alt=""><div class="act-cd"></div><div class="act-cd-text"></div><span class="act-key">${keyLabel(a.keybind)}</span>`;
+    el.addEventListener('click', () => {
+      if (a.command) state.commands.push({ ...a.command });
+      else toggleBuildMenu(state);
+    });
+    bar.append(el);
+    actionEls[a.id] = { el, img: el.querySelector('img'), cd: el.querySelector('.act-cd'), cdText: el.querySelector('.act-cd-text'), key: '' };
   }
 }
+
+// → { hidden, state ('ready' | 'blocked' | 'hold' | 'open' | ''), left (0..1 thời gian hồi còn lại), seconds, icon, title }
+function actionView(state, a) {
+  const c = state.chief;
+  const fainted = c.status !== 'ALIVE';
+  const k = keyLabel(a.keybind);
+  if (a.id === 'horn') {
+    const cd = Math.max(0, c.hornCooldown);
+    return {
+      state: fainted ? 'blocked' : cd <= 0 ? 'ready' : '', left: cd / HORN.cooldown, seconds: cd, icon: 'horn',
+      title: `Tù Và Triệu Tập [${k}] — gọi cả đội lùi về sát Trưởng Làng, khiên ${HORN.shieldAmount} điểm ${HORN.shieldSeconds} s · hồi ${HORN.cooldown} s${fainted ? ' (Trưởng Làng đang ngất)' : ''}`,
+    };
+  }
+  if (a.id === 'stance') {
+    const hold = state.squadStance === 'HOLD';
+    const empty = squadCount(state) === 0;
+    return {
+      state: hold ? 'hold' : '', left: 0, seconds: 0, icon: hold ? 'hold' : 'follow',
+      title: hold
+        ? `🛡️ Trấn giữ [${k}] — đội đứng chốt, đánh quái trong ${SQUAD.hold.engageRadius} m quanh điểm neo. Bấm / ${k} / Tù Và để bám sát lại`
+        : `🏃 Bám sát [${k}] — ${empty ? 'chưa có lính trong đội hình' : `đội hình theo Trưởng Làng. Bấm / ${k} để trấn giữ tại chỗ`}`,
+    };
+  }
+  if (a.relic) {
+    if (!state.relics?.[a.relic]) return { hidden: true };
+    const cd = Math.max(0, a.relic === 'dash' ? c.dashCooldown : c.totemCooldown);
+    return {
+      state: fainted ? 'blocked' : cd <= 0 ? 'ready' : '', left: cd / RELICS[a.relic].cooldown, seconds: cd, icon: a.icon,
+      title: `${RELICS[a.relic].name} [${k}] — ${relicDescription(a.relic)}${fainted ? ' (Trưởng Làng đang ngất)' : ''}`,
+    };
+  }
+  return {
+    state: buildMenuOpen ? 'open' : '', left: 0, seconds: 0, icon: 'build',
+    title: `Xây dựng [${k}] — mở / đóng bảng xây nhà, Lò Rèn, Trại Huấn Luyện, Hàng Rào, Chòi Canh`,
+  };
+}
+
+function updateActionBar(state) {
+  for (const a of ACTIONS) {
+    const s = actionEls[a.id];
+    const v = actionView(state, a);
+    const key = v.hidden ? 'hidden' : `${v.state}|${Math.ceil(v.left * 44)}|${Math.ceil(v.seconds)}|${v.icon}|${v.title}`;
+    if (key === s.key) continue;
+    s.key = key;
+    s.el.hidden = !!v.hidden;
+    if (v.hidden) continue;
+    s.el.dataset.state = v.state;
+    s.el.title = v.title;
+    s.img.src = hudIconUrl(v.icon);
+    s.cd.style.height = `${Math.min(1, v.left) * 100}%`;
+    s.cdText.textContent = v.seconds > 0 && v.state !== 'blocked' ? String(Math.ceil(v.seconds)) : '';
+  }
+}
+
+// ---------- Bảng phím tắt [?] / giữ Tab ----------
+
+function initHelp() {
+  helpButtonEl = document.getElementById('help-button');
+  helpPanelEl = document.getElementById('help-panel');
+  hudRestoreEl = document.getElementById('hud-restore');
+  helpPanelEl.innerHTML = `<table class="keys">${KEY_HELP.map(([keys, text]) => `<tr><td>${keys}</td><td>${text}</td></tr>`).join('')}</table>`;
+  helpButtonEl.addEventListener('click', () => {
+    helpOpen = !helpOpen;
+    syncHelp();
+  });
+}
+
+function syncHelp() {
+  const show = helpOpen || helpHeld;
+  helpPanelEl.style.display = show ? 'block' : 'none';
+  helpButtonEl.dataset.open = String(show);
+}
+
+// main.js gọi mỗi frame với trạng thái giữ Tab (input.js); ui.js không đọc input trực tiếp
+export function setHelpHeld(held) {
+  if (held === helpHeld) return;
+  helpHeld = held;
+  syncHelp();
+}
+
+export function isHelpOpen() {
+  return helpOpen;
+}
+
+export function closeHelp() {
+  helpOpen = false;
+  syncHelp();
+}
+
+// ---------- Ẩn / hiện toàn bộ HUD (phím U) ----------
+
+export function toggleHud() {
+  setHudHidden(!document.body.classList.contains('hud-hidden'));
+}
+
+function setHudHidden(hidden) {
+  if (hidden === document.body.classList.contains('hud-hidden')) return;
+  document.body.classList.toggle('hud-hidden', hidden);
+  hudRestoreTimer = hidden ? UI.hudRestoreHintSeconds : 0;
+  hudRestoreEl.style.display = hidden ? 'block' : 'none';
+}
+
+function updateHudRestore(rawDt) {
+  if (hudRestoreTimer <= 0) return;
+  hudRestoreTimer -= rawDt;
+  if (hudRestoreTimer <= 0) hudRestoreEl.style.display = 'none';
+}
+
+// ---------- Mô tả Cổ Vật (Action Bar, bảng Lò Rèn) ----------
 
 function relicDescription(skill) {
   const d = RELICS[skill];
   if (skill === 'dash') return `lướt ${d.distance} m, né mọi đòn và đẩy lùi ${d.immuneSeconds} s · hồi ${d.cooldown} s`;
   return `hồi ${Math.round(d.healPercentPerSecond * 100)}% máu/giây cho cả đội trong ${d.radius} m, ${d.seconds} s · hồi ${d.cooldown} s`;
-}
-
-// ---------- Nút chế độ đội hình (Bám sát / Trấn giữ) ----------
-
-function updateStance(state) {
-  const hold = state.squadStance === 'HOLD';
-  const empty = squadCount(state) === 0;
-  const key = `${hold}|${empty}`;
-  if (key === stanceKey) return;
-  stanceKey = key;
-  stanceEl.dataset.stance = hold ? 'hold' : 'follow';
-  stanceEl.querySelector('.stance-text').textContent = hold ? '🛡️ Trấn giữ' : '🏃 Bám sát';
-  stanceEl.title = hold
-    ? `Đội đứng chốt, đánh quái trong ${SQUAD.hold.engageRadius} m quanh điểm neo. Bấm / H / Tù Và để bám sát lại`
-    : empty ? 'Chưa có lính trong đội hình' : 'Đội hình theo Trưởng Làng. Bấm / H để trấn giữ tại chỗ';
 }
 
 // ---------- Thẻ thông tin ----------

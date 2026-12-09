@@ -34,33 +34,14 @@
         pointer-events: none;
         user-select: none;
       }
-      #title,
-      #resources,
+      #status,
       #raid,
-      #horn,
-      #hint,
       #channel,
       #build-hint,
       #save-bar .save-status:not(:empty) {
         background: var(--hud-plate);
         border: 2px solid var(--hud-edge);
         box-sizing: border-box;
-      }
-      #title {
-        top: 10px;
-        left: 16px;
-        font-size: 32px;
-        line-height: 1;
-        padding: 2px 8px 3px;
-      }
-      #hint {
-        bottom: 10px;
-        left: 16px;
-        max-width: calc(100vw - 32px);
-        font-size: 20px;
-        line-height: 1.05;
-        padding: 2px 8px;
-        color: #cfdcc6; /* dịu hơn chữ chính, nhưng nền vẫn đặc (không dùng opacity cho cả khối) */
       }
       #debug {
         top: 196px; /* dưới radar và thanh lưu game */
@@ -168,33 +149,41 @@
         background: #6b7280;
         cursor: not-allowed;
       }
-      #resources {
-        top: 56px;
+      /* Góc trên trái: 3 dòng gọn — ngày + dân số, kho (icon + số), đồ mang theo (ẩn khi không mang gì) */
+      #status {
+        top: 10px;
         left: 16px;
+        max-width: calc(50vw - 140px); /* không chạm khung Áp Lực Sương giữa trên */
         font-size: 20px;
-        line-height: 1.05;
+        line-height: 1.1;
         padding: 3px 8px 4px;
-        white-space: pre;
+        pointer-events: auto; /* rê chuột xem chú thích (title) */
       }
-      #horn {
-        bottom: 66px; /* trên dòng hướng dẫn phím (2 dòng khi cửa sổ hẹp) */
-        left: 16px;
-        width: 236px;
-        padding: 1px 8px 6px;
-        font-size: 20px;
+      #status .status-clock[data-night='true'] {
+        color: #fca5a5; /* đêm: sương dâng nhanh, quái mạnh hơn */
       }
-      #horn .horn-bar {
-        height: 10px;
+      #status .status-row {
+        display: flex;
+        flex-wrap: wrap;
+        column-gap: 12px;
+      }
+      #status .status-carry {
         margin-top: 2px;
-        background: #3b1414;
-        border: 2px solid #0b1410;
+        color: #fde68a;
       }
-      #horn .horn-fill {
-        height: 100%;
-        background: #6b7280;
+      #status .status-carry[hidden] {
+        display: none;
       }
-      #horn[data-ready='true'] .horn-fill {
-        background: #5eead4;
+      #status .res {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        white-space: nowrap;
+      }
+      #status .res img {
+        width: 22px; /* đúng 2 lần ảnh 11×11 — điểm ảnh đều nhau */
+        height: 22px;
+        image-rendering: pixelated;
       }
       #radar {
         top: 10px;
@@ -212,76 +201,125 @@
         height: 144px;
         image-rendering: pixelated;
       }
-      #skills {
-        bottom: 66px; /* ngay cạnh khung Tù Và: nút đội hình + nút Cổ Vật (Q / E) */
-        left: 260px;
+      /* Góc dưới trái: Action Bar ô vuông 44×44 — Tù Và, Đội hình, Cổ Vật Q / E (khi đã rèn), Xây dựng */
+      #action-bar {
+        bottom: 16px;
+        left: 16px;
         display: flex;
-        align-items: flex-end;
         gap: 6px;
       }
-      #skills > .hud {
-        position: static; /* xếp hàng trong #skills thay vì tự định vị */
-      }
-      #stance {
-        padding: 1px 8px 3px;
-        font-size: 20px;
-        line-height: 1.05;
+      .act {
+        position: relative;
+        width: 44px;
+        height: 44px;
         background: var(--hud-plate);
         border: 2px solid var(--hud-edge);
         box-sizing: border-box;
         pointer-events: auto;
         cursor: pointer;
-        user-select: none;
       }
-      #stance .stance-text {
-        font-size: 22px;
-        color: #bbf7d0;
-      }
-      #stance[data-stance='hold'] {
-        border-color: #bef264;
-      }
-      #stance[data-stance='hold'] .stance-text {
-        color: #bef264;
-      }
-      .skill {
-        min-width: 96px;
-        padding: 1px 6px 5px;
-        font-size: 20px;
-        line-height: 1.05;
-        background: var(--hud-plate);
-        border: 2px solid var(--hud-edge);
-        box-sizing: border-box;
-        pointer-events: auto;
-        cursor: pointer;
-        user-select: none;
-      }
-      .skill[hidden] {
+      .act[hidden] {
         display: none;
       }
-      .skill .skill-text {
-        color: #99f6e4;
+      .act img {
+        position: absolute;
+        left: 4px;
+        top: 4px;
+        width: 33px;
+        height: 33px;
+        image-rendering: pixelated;
       }
-      .skill[data-ready='false'] .skill-text {
-        color: #9ca3af;
+      .act .act-key {
+        position: absolute;
+        left: -2px;
+        top: -9px;
+        padding: 0 2px;
+        font-size: 14px;
+        line-height: 1;
+        color: #fde68a;
+        background: #0b1410;
       }
-      .skill .skill-bar {
-        height: 8px;
-        margin-top: 2px;
-        background: #0f2f2b;
-        border: 2px solid #0b1410;
+      /* Lớp phủ hồi chiêu: phần tối rút dần từ trên xuống (cao = thời gian còn lại), số giây ở giữa */
+      .act .act-cd {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 0;
+        background: rgba(11, 20, 16, 0.72);
       }
-      .skill .skill-fill {
-        height: 100%;
-        background: #6b7280;
+      .act .act-cd-text {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 22px;
       }
-      .skill[data-ready='true'] {
+      .act[data-state='ready'] {
         border-color: #5eead4;
       }
-      .skill[data-ready='true'] .skill-fill {
-        background: #5eead4;
+      .act[data-state='blocked'] img {
+        filter: grayscale(1) brightness(0.6);
+      }
+      .act[data-state='hold'] {
+        border-color: #bef264;
+      }
+      .act[data-state='open'] {
+        border-color: #fde68a;
+      }
+      /* Góc dưới phải: nút [?] + bảng phím tắt gọn (bấm nút hoặc giữ Tab) */
+      #help-button {
+        bottom: 16px;
+        right: 16px;
+        width: 32px;
+        height: 32px;
+        font-size: 26px;
+        line-height: 26px;
+        text-align: center;
+        background: var(--hud-plate);
+        border: 2px solid var(--hud-edge);
+        box-sizing: border-box;
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      #help-button[data-open='true'] {
+        border-color: #fde68a;
+        color: #fde68a;
+      }
+      #help-panel {
+        z-index: 10; /* trên thẻ thông tin */
+        bottom: 56px;
+        right: 16px;
+        width: 500px;
+        max-width: calc(100vw - 32px);
+        padding: 6px 10px 8px;
+        font-size: 18px;
+        background: #13221a;
+        border: 3px solid #e7f5dc;
+        box-shadow: 0 0 0 3px #0b1410;
+        display: none;
+      }
+      #help-panel .keys td {
+        padding: 0 6px;
+        line-height: 1.05;
+      }
+      /* Phím U: ẩn mọi lớp HUD (menu tạm dừng, bảng lưu, F3 và dòng nhắc phím U vẫn hiện) */
+      body.hud-hidden .hud:not(#save-panel):not(#debug):not(#hud-restore) {
+        display: none !important;
+      }
+      #hud-restore {
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 18px;
+        padding: 1px 8px;
+        background: var(--hud-plate);
+        border: 2px solid var(--hud-edge);
+        display: none;
       }
       #build-menu {
-        bottom: 122px; /* góc dưới trái, trên thanh Tù Và — không che chỗ đặt công trình */
+        bottom: 72px; /* góc dưới trái, ngay trên Action Bar — không che chỗ đặt công trình */
         left: 16px;
         width: 340px;
         padding: 6px 10px 8px;
@@ -316,7 +354,7 @@
         cursor: not-allowed;
       }
       #build-hint {
-        bottom: 70px; /* trên dòng hướng dẫn phím, không đè danh sách tài nguyên */
+        bottom: 16px; /* giữa đáy màn hình, giữa Action Bar và nút [?] */
         left: 50%;
         transform: translateX(-50%);
         font-size: 20px;
@@ -406,40 +444,70 @@
         gap: 8px;
         margin-top: 6px;
       }
+      /* Trên giữa: Áp Lực Sương — 1 dòng "Yên tĩnh" khi chưa thắp trụ; sau đó thanh mảnh 220 px, chữ ngắn nằm trong thanh */
       #raid {
         top: 10px;
         left: 50%;
         transform: translateX(-50%);
-        width: 436px;
-        max-width: 40vw;
-        padding: 1px 8px 5px;
-        font-size: 20px;
+        padding: 2px;
+        font-size: 18px;
         text-align: center;
+        white-space: nowrap;
+        pointer-events: auto; /* rê chuột xem chú thích đầy đủ (title) */
       }
       #raid .raid-bar {
-        height: 8px;
-        margin-top: 2px;
+        position: relative;
+        min-width: 220px;
+        height: 22px;
+        padding: 0 8px;
+        box-sizing: border-box;
         background: #1e1433;
-        border: 2px solid #0b1410;
       }
       #raid .raid-fill {
-        height: 100%;
-        background: #8b5cf6;
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        background: #6d28d9;
+      }
+      #raid .raid-text {
+        position: relative; /* nằm trên phần tô */
+        line-height: 22px;
+      }
+      #raid[data-mode='idle'] {
+        padding: 1px 8px 2px;
       }
       #raid[data-mode='idle'] .raid-bar {
+        min-width: 0;
+        height: auto;
+        padding: 0;
+        background: none;
+      }
+      #raid[data-mode='idle'] .raid-fill {
         display: none;
       }
       #raid[data-mode='alarm'] {
-        color: #fca5a5;
+        color: #fecaca;
+        animation: raid-blink 0.8s steps(1) infinite; /* nhấp nháy theo bậc, không mờ dần */
       }
       #raid[data-mode='alarm'] .raid-fill {
-        background: #ef4444;
+        background: #b91c1c;
       }
       #raid[data-mode='raid'] .raid-fill {
-        background: #22d3ee;
+        background: #0e7490;
+      }
+      @keyframes raid-blink {
+        0% {
+          border-color: #ef4444;
+          box-shadow: 0 0 0 2px #0b1410;
+        }
+        50% {
+          border-color: var(--hud-edge);
+          box-shadow: none;
+        }
       }
       #toast {
-        top: 204px; /* dưới tiêu đề và khung tài nguyên (kể cả dòng Lính) để không đè chữ */
+        top: 104px; /* dưới khung thông tin góc trên trái (3 dòng) để không đè chữ */
         max-width: 60vw;
         text-align: center;
         left: 50%;
@@ -597,6 +665,13 @@
         font-size: 15px;
         opacity: 0.55;
       }
+      .pause-game-title {
+        margin-bottom: 2px;
+        font-size: 22px;
+        text-align: center;
+        color: #86efac;
+        opacity: 0.8;
+      }
       .pause-list {
         display: flex;
         flex-direction: column;
@@ -662,32 +737,19 @@
   </head>
   <body>
     <div id="app"></div>
-    <div id="title" class="hud">Làng Rêu Tinh Thạch</div>
-    <div id="hint" class="hud">WASD: di chuyển · Chuột trái: chọn · Chuột phải: mục tiêu ưu tiên / dời chốt · Space: Tù Và · Q / E: Cổ Vật · H: trấn giữ · Bấm radar: xem xa · B: xây dựng · Z/C hoặc giữ chuột giữa: xoay · Lăn chuột: zoom · M: âm thanh · Esc: menu · F3: thông số</div>
-    <pre id="resources" class="hud"></pre>
-    <div id="horn" class="hud">
-      <div>Tù Và [Space] · <span class="horn-text">Sẵn sàng</span></div>
-      <div class="horn-bar"><div class="horn-fill"></div></div>
+    <div id="status" class="hud">
+      <div class="status-clock"></div>
+      <div class="status-row status-store"></div>
+      <div class="status-row status-carry" hidden></div>
     </div>
-    <div id="skills" class="hud">
-      <div id="stance" class="hud" data-stance="follow">
-        <div>Đội hình [H]</div>
-        <div class="stance-text">🏃 Bám sát</div>
-      </div>
-      <!-- Nút kỹ năng Cổ Vật: chỉ hiện khi đã rèn ở Lò Rèn (ui.js) -->
-      <div id="skill-dash" class="hud skill" data-skill="dash" hidden>
-        <div>[Q] <span class="skill-text">Lướt</span></div>
-        <div class="skill-bar"><div class="skill-fill"></div></div>
-      </div>
-      <div id="skill-totem" class="hud skill" data-skill="totem" hidden>
-        <div>[E] <span class="skill-text">Cọc Tiêu</span></div>
-        <div class="skill-bar"><div class="skill-fill"></div></div>
-      </div>
-    </div>
+    <!-- Action Bar: icon, nhãn phím, lớp phủ hồi chiêu do ui.js dựng; Q / E chỉ hiện khi đã rèn Cổ Vật -->
+    <div id="action-bar" class="hud"></div>
+    <div id="help-button" class="hud" title="Phím tắt (giữ Tab)">?</div>
+    <div id="help-panel" class="hud"></div>
+    <div id="hud-restore" class="hud">HUD đang ẩn · nhấn U để hiện lại</div>
     <div id="radar" class="hud" title="Radar — bấm hoặc kéo để xem xa; đi WASD để camera về Trưởng Làng"></div>
     <div id="raid" class="hud" data-mode="idle">
-      <div class="raid-text"></div>
-      <div class="raid-bar"><div class="raid-fill"></div></div>
+      <div class="raid-bar"><div class="raid-fill"></div><div class="raid-text"></div></div>
     </div>
     <div id="toast" class="hud"></div>
     <div id="build-menu" class="hud"></div>

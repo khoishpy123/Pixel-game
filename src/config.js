@@ -45,7 +45,28 @@ export const KEYBINDS = {
   build: ['KeyB'], // mở/đóng bảng xây dựng
   audio: ['KeyM'], // đổi chế độ âm thanh: tất cả → tắt nhạc → tắt hết
   cancel: ['Escape'], // hủy chế độ đặt công trình; không đang xây thì mở / đóng menu tạm dừng
+  hud: ['KeyU'], // ẩn / hiện toàn bộ HUD (ngắm cảnh)
+  help: ['Tab'], // giữ để xem bảng phím tắt (như nút [?] góc dưới phải)
 };
+
+// Bảng phím tắt: dùng chung cho Hướng dẫn (menu.js) và bảng [?] / giữ Tab (ui.js) — sửa một chỗ.
+export const KEY_HELP = [
+  ['WASD / mũi tên', 'Di chuyển Trưởng làng, đội lính tự bám theo'],
+  ['Chuột trái', 'Chọn, khai thác gỗ / đá, mở bảng công trình'],
+  ['Chuột phải', 'Đặt quái làm mục tiêu ưu tiên cho cả đội; lên đất khi trấn giữ: dời chốt'],
+  ['Space', 'Tù Và: gọi cả đội lùi về, có khiên'],
+  ['H', 'Đội hình Bám sát ↔ Trấn giữ tại chỗ'],
+  ['Q / E', 'Cổ Vật (rèn ở Lò Rèn): Q lướt né đòn, E cắm Cọc Tiêu hồi máu'],
+  ['B', 'Bảng xây dựng'],
+  ['Bấm radar', 'Xem xa chỗ đó; đi WASD để quay về'],
+  ['Z / C, giữ chuột giữa', 'Xoay camera'],
+  ['Lăn chuột', 'Phóng to / thu nhỏ'],
+  ['U', 'Ẩn / hiện HUD để ngắm cảnh'],
+  ['Giữ Tab, nút [?]', 'Bảng phím tắt này'],
+  ['M', 'Đổi chế độ âm thanh'],
+  ['Esc', 'Hủy xây, mở menu tạm dừng'],
+  ['F3', 'Bảng thông số (FPS)'],
+];
 
 export const CAMERA = {
   fov: 40,
@@ -541,6 +562,7 @@ export const AUDIO = {
 
 export const UI = {
   toastSeconds: 2.5,
+  hudRestoreHintSeconds: 3, // phím U ẩn HUD: dòng nhắc "nhấn U để hiện lại" hiện bấy nhiêu giây
 };
 
 // Radar góc trên phải (minimap.js, canvas 2D — không thêm draw call WebGL). Radar xoay theo camera: lên radar = lên
