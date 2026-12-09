@@ -94,6 +94,7 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
 - **Trời đêm suốt thử thách:** ánh sáng và hiệu ứng ban đêm (quái `+20%` sát thương) luôn ở mức nửa đêm; đồng hồ ngày thật vẫn chạy, không báo đổi buổi. Kết thúc thì trở lại đúng giờ thật.
 - **Đợt nối đợt:** báo động `30 s` trước đợt 1, sau mỗi đợt thắng nghỉ `20 s` rồi đợt kế tràn vào (Mũi Tên Đỏ, đếm ngược như raid thường). Số cửa: đợt 1 `2`, đợt 2–3 `3`, đợt 4+ cả `4` cửa.
   - Quái luôn dùng chỉ số trại **Vùng 3**. Mỗi đợt `6 + 2×(đợt−1)` bọ (tối đa `16`) + `1 + ⌊(đợt−1)/2⌋` Bọ Chúa (tối đa `4`). Thêm máu `+10%` và sát thương `+5%` mỗi đợt sau đợt 1, **không có trần** → mạnh dần mãi.
+  - **Đợt mốc có Golem Đá dẫn đầu** (chốt 2026-12-09, `CHALLENGE.leader`): cứ đợt `4, 8, 12…` (cùng nhịp thưởng mốc), 1 **Golem Đá** ra trước tiên ở cửa đông quái nhất (cửa đầu trong thông báo). Chỉ số Golem ở hang (`1200` máu, không nhân theo vùng) nhân máu / sát thương theo đợt như quái thử thách khác; tiến về Đài như quái raid, **đập đất** khi có phe ta trong `4 m` (kể cả lúc đang đánh Đài). Golem chiếm `2` chỗ trong trần `20` quái: quá trần thì bớt bọ. Hạ thì rơi `3–5` Hổ Phách + `3–5` Lam Thạch + `8` Đá Rêu vào thẳng kho (không Mảnh Bản Vẽ), không hồi lại.
   - Mọi luật Fog Raid khác giữ nguyên: Hàng Rào, Chòi Canh, dân trú ẩn, khóa hồi sinh và không dựng rào **trong lúc đánh**. Giờ nghỉ tính như ngoài raid: hồi sinh, dựng rào, hồi máu ngoài giao tranh, Đài / rào tự hồi.
   - Áp Lực Sương của Fog Raid thường **đứng yên** suốt thử thách và trả về đúng mức cũ khi kết thúc; số đợt raid thường không đổi.
 - **Thưởng mỗi đợt thắng** (vào thẳng kho / túi, không có Rương Sương Mù; cao hơn raid thường vì thua bị phạt): `3 + ⌊đợt/2⌋` Hổ Phách + `2 + ⌊đợt/3⌋` Lam Thạch; cứ `4` đợt thêm `1` Mảnh Bản Vẽ + `1` Tinh Thạch Hồi Sinh. Đồ quái rơi vẫn vào thẳng kho như raid thường.
@@ -148,6 +149,19 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - Hit-stop / rung / tiếng chết khi hạ quái chỉ bật nếu chỗ quái chết trong `FX.feelRange` quanh Trưởng làng.
   - Phá Lồng Giam khi dân số đã đầy: dân được cứu đứng chờ ở Đài, chưa giao việc hay biên chế được cho đến khi xây thêm Nhà Gỗ.
 
+## Cổ Vật Tinh Thạch: kỹ năng Trưởng làng (sau 1.2)
+
+*Người dùng chốt 2026-12-09 ("Gói đề xuất"). Số ở `RELICS` trong `config.js`.*
+
+- **Rèn ở Lò Rèn** (mục *Cổ Vật Tinh Thạch* trên bảng Lò Rèn, cần làng có Lò Rèn, rèn từ xa được): mỗi Cổ Vật rèn **1 lần là vĩnh viễn** (`state.relics`). Đã rèn thì hiện nút kỹ năng có thanh hồi chiêu cạnh nút *Đội hình* (bấm nút = nhấn phím). Chưa rèn mà nhấn phím thì báo cần rèn.
+- **Giày Lướt Tinh Thạch (`Q`)** — `10 Lam Thạch + 2 Mảnh Bản Vẽ`: Trưởng làng lướt `5.5 m` trong `0.18 s`, hồi chiêu `6 s`.
+  - Hướng: theo `WASD` đang giữ (tính theo camera như khi đi); không giữ thì theo hướng con trỏ chuột trên mặt đất; chuột ngoài khung / sát chân thì theo hướng đang quay.
+  - **Miễn nhiễm `0.3 s`** từ lúc bắt đầu lướt: không nhận sát thương (kể cả đòn đánh thường, cú đập Golem, tia quét Cổ Thụ) và **không bị đẩy lùi** bởi cú đập đất. Game không có hiệu ứng khống chế nào khác lên phe ta (không có "Trói Rễ Gai").
+  - Vành đá chặn, trượt dọc vách như khi đi bộ (không xuyên đá); Hàng Rào không chặn Trưởng làng (như khi đi). Lướt ngắt kênh (thắp trụ, khai thác, mở rương, phá lồng) như đi bộ; không đánh trong lúc lướt; không dùng được khi ngất.
+- **Cọc Tiêu Hồi Phục (`E`)** — `10 Hổ Phách + 3 Mảnh Bản Vẽ`: cắm cọc tại chân Trưởng làng, đứng `6 s`, hồi chiêu `18 s`.
+  - Phát **1 xung mỗi giây** (xung đầu ngay lúc cắm, tổng `6` xung), mỗi xung hồi `6% MaxHP` cho Trưởng làng và **mọi lính** (đội hình lẫn tuần tra) còn sống trong `4.5 m` quanh cọc → tối đa `36%` MaxHP mỗi lần dùng. Hồi được cả trong Fog Raid / Thách Thức (khác hồi máu ngoài giao tranh). Không hồi dân làng, không trừ Lương thực.
+  - Cọc không phải thực thể: quái không đánh, không chặn đường, không lưu (tải save thì cọc đang cắm mất, hồi chiêu vẫn giữ).
+
 ## Lương thực & Mảnh Bản Vẽ
 
 - **Lương thực (không trừ theo giây):** chỉ tiêu hao ở 3 việc:
@@ -181,7 +195,8 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
   - `H`: đổi chế độ đội hình **Bám sát ↔ Trấn giữ** (xem «Lính, Trưởng làng & đồ mang theo»). `Chuột phải` lên mặt đất khi đang Trấn giữ: dời điểm neo.
   - **Radar** (góc trên phải, tròn `144 px`, phủ bán kính `100 m`): xoay theo camera (lên radar = lên màn hình, chữ B chỉ hướng Bắc). Khu chưa thắp trụ phủ sương tím (trừ `10 m` quanh Trưởng làng — cùng luật với sương trên bản đồ, nên radar không lộ trại quái); vành đá và 4 cửa màu đá. Chấm trắng viền xanh = Trưởng làng; khung mờ = vùng camera đang nhìn; chấm xanh lá = dân làng và lính (đội hình lẫn tuần tra); chấm ngọc = Đài và 12 Bệ Đá Cổ (sáng hơn khi đã thắp trụ); ô vuông xanh chanh = điểm Trấn giữ; chấm đỏ nhấp nháy = quái Fog Raid, mũi tên đỏ ở cửa đang báo động / bị tràn vào; chấm đỏ sẫm = quái thường đang nhìn thấy; đầu lâu vàng = Golem Đá, tím = Cổ Thụ Hắc Ám (chỉ hiện khi chỗ đó không bị sương che).
   - **Bấm / kéo trên radar:** camera lướt tới điểm đó (**xem xa**) và ở lại tới khi Trưởng làng đi (`WASD`) thì lướt về. Trong lúc xem xa, nắng và bóng đổ theo chỗ đang xem; trại / Boss gần chỗ đang xem cũng thức (Zone Culling tính cả khoảng cách tới chỗ đang xem), sương vẫn chỉ tan quanh Trưởng làng.
-  - `Q` / `E` hoặc giữ `Chuột giữa` kéo: Xoay góc camera. `Con lăn chuột`: Zoom.
+  - `Q`: Giày Lướt, `E`: Cọc Tiêu Hồi Phục (Cổ Vật, rèn ở Lò Rèn — xem «Cổ Vật Tinh Thạch»).
+  - `Z` / `C` hoặc giữ `Chuột giữa` kéo: Xoay góc camera (trước 2026-12-09 là `Q` / `E`, nhường cho kỹ năng). `Con lăn chuột`: Zoom.
   - `Chuột trái` vào công trình / mỏ tài nguyên: Tương tác xây dựng, thu hoạch hoặc mở bảng nâng cấp.
   - `M`: đổi chế độ âm thanh, xoay vòng *bật cả nhạc nền và hiệu ứng → tắt nhạc nền → tắt hết* (nhớ cho lần mở sau).
   - `Esc` (M5): đang xây thì hủy; không thì mở **menu tạm dừng** (gameplay đứng yên): Tiếp tục, Cài đặt (âm lượng Tổng / Nhạc / Hiệu ứng, nhớ cho lần mở sau), Hướng dẫn, Xuất / Nhập Save Code, Bản dự phòng, Lưu và về màn hình chính. `Esc` lần nữa lùi về / chơi tiếp.

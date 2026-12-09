@@ -3,7 +3,7 @@
 import {
   CHIEF, MAP, ENTITIES, SQUAD, MONSTER, LOOT, SPRITE, FX, PROJECTILES, AURA, HORN, HEAL,
   ZONE_MONSTERS, CULLING, HAUL, RESOURCE_ICONS, PATROL, COMBAT, RAID, RING, FENCE, WATCHTOWER, WEAPON_TIERS,
-  NIGHT_LIGHTS, PIXELS_PER_METER, ANIM,
+  NIGHT_LIGHTS, PIXELS_PER_METER, ANIM, RELICS,
 } from './config.js';
 import { stepToward, slideMove, pushOutOfRock, isBlocked, GATES, gatePoint, outsideGateDistance } from './terrain.js';
 import { createSpriteMesh, releaseSpriteMesh, getFrames } from './sprites.js';
@@ -20,6 +20,7 @@ const corpses = new Map(); // entityId → mesh của đơn vị đã bị gỡ 
 let unitScene = null; // để tạo mesh cho đơn vị xuất hiện lúc đang chơi
 let fenceMask = 0; // bit các cửa đang bị Hàng Rào bịt — tính lại đầu mỗi frame từ state (không lưu)
 const pendingSummons = []; // bọ Boss gọi trong frame — thêm vào state sau vòng lặp thực thể
+let dashRequest = null; // lệnh DASH chờ frame này (cần trục WASD của updateCombat): { aimX, aimZ } hoặc {}
 
 // ---------- Khởi tạo mesh ----------
 
@@ -254,6 +255,11 @@ function pierceOn(state, p, hit) {
 function applyDamage(state, target, amount, source, { crit = false, melee = false, trueDamage = false, armorIgnore = 0 } = {}) {
   if (target.status !== 'ALIVE') return 0;
   target.idle = 0; // bị đánh (kể cả khiên đỡ hết) → đang giao tranh
+  if ((target.immuneTimer ?? 0) > 0) {
+    // Giày Lướt: miễn sát thương trong lúc lướt + chút sau đó
+    state.events.push({ type: 'dodged', id: target.id, x: target.x, z: target.z });
+    return 0;
+  }
   if (!trueDamage) {
     const armor = armorOf(target);
     amount = Math.max(COMBAT.minDamage, amount - (armor - Math.floor(armor * armorIgnore)));
@@ -356,6 +362,8 @@ function faintChief(state) {
   c.status = 'FAINTED';
   c.faintTimer = CHIEF.faintSeconds;
   c.moving = false;
+  c.dashTimer = 0;
+  dashRequest = null;
   c.targetId = null;
   state.priorityTargetId = null;
   releaseHold(state, 'faint'); // đội rút về Đài như luật cũ, Trấn giữ tự tắt
@@ -399,9 +407,16 @@ function depositCarried(state) {
 function updateChief(state, dt, axis) {
   const c = state.chief;
   if (c.status === 'FAINTED') {
+    dashRequest = null;
     c.faintTimer -= dt;
     if (c.faintTimer <= 0) wakeChief(state);
     return;
+  }
+
+  startDash(state, c, axis);
+  if (c.dashTimer > 0) {
+    updateDash(c, dt);
+    return; // đang lướt: không đi bộ, không đánh
   }
 
   // Di chuyển theo camera: axis.y > 0 = lên màn hình
@@ -425,6 +440,110 @@ function updateChief(state, dt, axis) {
     if (!c.moving) faceDirection(state, c, target.x - c.x, target.z - c.z);
     attack(state, c, target, damageOf(state, c));
     c.cooldown = CHIEF.attackInterval;
+  }
+}
+
+// ---------- Cổ Vật Tinh Thạch: Giày Lướt (Q) & Cọc Tiêu Hồi Phục (E) ----------
+
+// Lý do chưa dùng được kỹ năng (null = được): 'locked' (chưa rèn) | 'fainted' | 'cooldown'
+export function skillBlockReason(state, skill) {
+  const c = state.chief;
+  if (!state.relics?.[skill]) return 'locked';
+  if (c.status !== 'ALIVE') return 'fainted';
+  if ((skill === 'dash' ? c.dashCooldown : c.totemCooldown) > 0) return 'cooldown';
+  return null;
+}
+
+function skillRefused(state, skill, reason) {
+  const c = state.chief;
+  const seconds = skill === 'dash' ? c.dashCooldown : c.totemCooldown;
+  state.events.push({ type: 'skillFailed', skill, reason, seconds });
+}
+
+// Hướng lướt: WASD đang giữ (theo camera như khi đi) → hướng chuột trên mặt đất → hướng đang quay
+function dashDirection(state, c, axis, req) {
+  const yaw = state.camera.yaw;
+  if (axis.x !== 0 || axis.y !== 0) {
+    return { x: Math.cos(yaw) * axis.x - Math.sin(yaw) * axis.y, z: -Math.sin(yaw) * axis.x - Math.cos(yaw) * axis.y };
+  }
+  if (Number.isFinite(req.aimX) && Number.isFinite(req.aimZ)) {
+    const dx = req.aimX - c.x;
+    const dz = req.aimZ - c.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= RELICS.dash.minAimDistance) return { x: dx / d, z: dz / d };
+  }
+  return { x: Math.sin(c.heading), z: Math.cos(c.heading) };
+}
+
+function startDash(state, c, axis) {
+  const req = dashRequest;
+  dashRequest = null;
+  if (!req || c.dashTimer > 0) return;
+  const reason = skillBlockReason(state, 'dash');
+  if (reason) {
+    skillRefused(state, 'dash', reason);
+    return;
+  }
+  const dir = dashDirection(state, c, axis, req);
+  const len = Math.hypot(dir.x, dir.z) || 1;
+  const def = RELICS.dash;
+  c.dashDirX = dir.x / len;
+  c.dashDirZ = dir.z / len;
+  c.dashTimer = def.seconds;
+  c.immuneTimer = def.immuneSeconds;
+  c.dashCooldown = def.cooldown;
+  c.heading = Math.atan2(c.dashDirX, c.dashDirZ);
+  // Quay mặt theo hướng lướt trên màn hình (trục phải của camera = (cos yaw, −sin yaw))
+  const yaw = state.camera.yaw;
+  const screenX = c.dashDirX * Math.cos(yaw) - c.dashDirZ * Math.sin(yaw);
+  if (Math.abs(screenX) > 0.1) c.facing = Math.sign(screenX);
+  state.events.push({ type: 'dash', x: c.x, z: c.z, dirX: c.dashDirX, dirZ: c.dashDirZ });
+}
+
+// Lướt từng bước ngắn qua slideMove: vành đá chặn, trượt dọc vách như khi đi bộ (không xuyên đá)
+function updateDash(c, dt) {
+  const def = RELICS.dash;
+  const t = Math.min(dt, c.dashTimer);
+  const total = (def.distance / def.seconds) * t;
+  const steps = Math.max(1, Math.ceil(total / RING.sweepStep));
+  for (let i = 0; i < steps; i++) slideMove(c, c.x + (c.dashDirX * total) / steps, c.z + (c.dashDirZ * total) / steps);
+  c.dashTimer = Math.max(0, c.dashTimer - dt);
+  c.moving = true; // ngắt kênh (thắp trụ, khai thác…) như khi đi bộ
+  c.targetId = null;
+}
+
+function plantTotem(state) {
+  const reason = skillBlockReason(state, 'totem');
+  if (reason) {
+    skillRefused(state, 'totem', reason);
+    return;
+  }
+  const c = state.chief;
+  const def = RELICS.totem;
+  c.totemCooldown = def.cooldown;
+  state.totem = { x: c.x, z: c.z, timeLeft: def.seconds, pulseTimer: 0, pulsesLeft: Math.round(def.seconds / def.pulseSeconds) };
+  state.events.push({ type: 'totemPlanted', x: c.x, z: c.z });
+}
+
+// Cọc Tiêu: mỗi xung hồi % MaxHP cho Trưởng làng + mọi lính (đội hình lẫn tuần tra) còn sống trong bán kính
+function updateTotem(state, dt) {
+  const t = state.totem;
+  if (!t) return;
+  const def = RELICS.totem;
+  t.pulseTimer -= dt;
+  while (t.pulseTimer <= 0 && t.pulsesLeft > 0) {
+    t.pulseTimer += def.pulseSeconds;
+    t.pulsesLeft -= 1;
+    const allies = [state.chief, ...state.entities].filter(
+      (e) => (e === state.chief || kindOf(e) === 'soldier') && e.status === 'ALIVE' && Math.hypot(e.x - t.x, e.z - t.z) <= def.radius,
+    );
+    for (const e of allies) heal(state, e, maxHpOf(e) * def.healPercentPerSecond * def.pulseSeconds);
+    state.events.push({ type: 'totemPulse', x: t.x, z: t.z, allies: allies.length });
+  }
+  t.timeLeft -= dt;
+  if (t.timeLeft <= 0) {
+    state.totem = null;
+    state.events.push({ type: 'totemEnded', x: t.x, z: t.z });
   }
 }
 
@@ -874,6 +993,14 @@ function updateMonster(state, m, dt) {
     return;
   }
   if (m.raid) {
+    // Tiểu Boss dẫn đầu đợt Thách Thức: gồng / đập đất như ở hang (Soft-Fail rút lui thì hủy cú đập)
+    if (m.slamWindup > 0 && !m.raidRetreat) {
+      m.moving = false;
+      m.slamWindup = Math.max(0, m.slamWindup - dt);
+      if (m.slamWindup === 0) groundSlam(state, m);
+      return;
+    }
+    if (m.raidRetreat) m.slamWindup = 0;
     updateRaidMonster(state, m, def, dt);
     return;
   }
@@ -998,6 +1125,7 @@ function updateRaidMonster(state, m, def, dt) {
     target = near ?? getAltar(state);
   }
   m.targetId = target.id;
+  if (def.slam && startGroundSlam(state, m, def, dt)) return; // có phe ta trong vòng đập (cả lúc đang đánh Đài)
   const fence = fenceToBash(state, m, target);
   if (fence) {
     bashFence(state, m, def, fence, dt);
@@ -1132,6 +1260,7 @@ function groundSlam(state, m) {
   for (const v of victims) {
     applyDamage(state, v, damage * monsterDmgMul(state, m), m);
     if (v.status !== 'ALIVE') continue; // lính chết / Trưởng làng ngất: không đẩy
+    if ((v.immuneTimer ?? 0) > 0) continue; // đang lướt (Giày Lướt): miễn đẩy lùi
     let dx = v.x - m.slamX;
     let dz = v.z - m.slamZ;
     const d = Math.hypot(dx, dz);
@@ -1270,6 +1399,16 @@ export function handleCommand(state, cmd) {
     moveHoldAnchor(state, cmd.x, cmd.z);
     return;
   }
+  if (cmd.type === 'DASH') {
+    const reason = skillBlockReason(state, 'dash');
+    if (reason) skillRefused(state, 'dash', reason);
+    else dashRequest = { aimX: cmd.aimX, aimZ: cmd.aimZ }; // bắt đầu ở updateChief (cần trục WASD của frame)
+    return;
+  }
+  if (cmd.type === 'TOTEM') {
+    plantTotem(state);
+    return;
+  }
   if (cmd.type !== 'REVIVE') return;
   const unit = findEntity(state, cmd.unitId);
   if (!unit || kindOf(unit) !== 'soldier' || unit.status !== 'DEAD') return;
@@ -1301,6 +1440,9 @@ export function updateCombat(state, dt, axis) {
   for (const b of state.entities.filter((e) => e.summonerId && e.status === 'DEAD')) removeEntity(state, b.id);
   fenceMask = computeFenceMask(state);
   c.hornCooldown = Math.max(0, c.hornCooldown - dt);
+  c.dashCooldown = Math.max(0, (c.dashCooldown ?? 0) - dt);
+  c.totemCooldown = Math.max(0, (c.totemCooldown ?? 0) - dt);
+  c.immuneTimer = Math.max(0, (c.immuneTimer ?? 0) - dt);
   state.hornRecallTimer = Math.max(0, state.hornRecallTimer - dt);
   tickShield(c, dt);
   for (const e of state.entities) if (kindOf(e) === 'soldier') tickShield(e, dt);
@@ -1317,6 +1459,7 @@ export function updateCombat(state, dt, axis) {
   updateWatchtowers(state, dt);
   updateProjectiles(state, dt);
   regenerate(state, dt);
+  updateTotem(state, dt);
   separate(state);
   clampToMap(state.chief);
   for (const e of state.entities) if (isUnit(e)) clampToMap(e);

@@ -1703,6 +1703,31 @@ const SPRITES = {
     },
   },
 
+  // ----- Cổ Vật Tinh Thạch -----
+  // Cọc Tiêu Hồi Phục (phím E): cọc gỗ sồi quấn đai đồng, cắm xuống đất, đỉnh gắn tinh thể lam ngọc phát sáng
+  relicTotem: {
+    w: 14,
+    h: 30,
+    draw(p) {
+      const oak = ['#3b2414', '#5c3a1e', '#8b5a2b', '#b07a45'];
+      const copper = ['#7c2d12', '#c2410c', '#ea580c', '#fdba74'];
+      const stone = ['#292524', '#57534e', '#78716c', '#a8a29e'];
+      p.block(3, 26, 8, 3, stone, { top: true }); // đất đá đắp quanh chân cọc
+      p.block(5, 13, 4, 14, oak); // thân cọc
+      p.rect(5, 17, 4, 2, copper[1]); // đai đồng
+      p.rect(5, 17, 4, 1, copper[2]);
+      p.px(8, 17, copper[3]);
+      p.rect(5, 22, 4, 1, copper[1]);
+      p.px(8, 22, copper[2]);
+      p.pts([[6, 20], [7, 24]], oak[0]); // vân gỗ
+      p.rect(4, 12, 6, 2, oak[2]); // ngàm giữ tinh thể
+      p.rect(4, 12, 2, 2, oak[1]);
+      p.px(9, 12, oak[3]);
+      crystal(p, 7, 1, 11, (y) => (y <= 4 ? y * 0.7 + 0.5 : (12 - y) * 0.42 + 0.5), ['#0f766e', '#14b8a6', '#5eead4', '#ccfbf1']);
+      p.pts([[3, 26], [10, 27]], '#4d7c3a'); // rêu
+    },
+  },
+
   // ----- Bệ Đá Cổ & Trụ Ánh Sáng -----
   pedestal: {
     w: 48,
@@ -2592,6 +2617,37 @@ export function createScarDecal(name) {
   geometry.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.visible = false;
+  return mesh;
+}
+
+// Bóng lướt tô một màu: giữ độ sáng tối của ảnh gốc (đọc rõ dáng người), màu lấy từ material.color (diffuse đã nhân
+// texel nên chia lại theo độ sáng)
+const GHOST_TINT = /* glsl */ `
+#ifdef USE_MAP
+  float ghostLuma = dot(sampledDiffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  diffuseColor.rgb = diffuse * (0.35 + 1.1 * ghostLuma);
+#endif
+`;
+
+// Bóng mờ lướt (Giày Lướt, fx.js): billboard dựng đứng chân chạm đất (geometry của sprite name), không chịu ánh sáng,
+// màu nhân qua material.color, đổi khung bằng material.map; tan lốm đốm Bayer qua material.userData.dissolve như vết
+// chiến trường (cùng đoạn shader, chương trình riêng 'ghost-dissolve'). Không đổ / nhận bóng.
+export function createGhostSprite(name) {
+  const def = SPRITES[name];
+  const material = new THREE.MeshBasicMaterial({ map: getTexture(name), alphaTest: 0.5, transparent: false });
+  const own = { uScarSize: { value: new THREE.Vector2(def.w, def.h) }, uScarDissolve: { value: 0 } };
+  material.userData.dissolve = own.uScarDissolve;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, own);
+    shader.fragmentShader =
+      'uniform vec2 uScarSize;\nuniform float uScarDissolve;\n' +
+      'const float SCAR_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', SCAR_FRAGMENT + GHOST_TINT);
+  };
+  material.customProgramCacheKey = () => 'ghost-dissolve';
+  const mesh = new THREE.Mesh(getGeometry(name), material);
+  mesh.visible = false;
+  billboards.push(mesh);
   return mesh;
 }
 

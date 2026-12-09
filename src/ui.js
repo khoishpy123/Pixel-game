@@ -1,7 +1,7 @@
 // DOM HUD. Chỉ đọc state và đẩy lệnh của người chơi vào state.commands; không chứa logic gameplay.
 import {
   ENTITIES, RESOURCES, ITEMS, WEAPON_TIERS, UI, HORN, NODES, TOWER, BUILD, HAUL, CAGE, CHEST, FORGE, WEAPON_CLASSES,
-  BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE, SQUAD,
+  BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE, SQUAD, RELICS,
 } from './config.js';
 import {
   findEntity, maxHpOf, sectorName, sectorOf, nodeMaxStock, populationOf, capacityOf, isNodeWorkable, campCleared,
@@ -11,6 +11,7 @@ import {
   towerCost, towerBlockReason, workersAt, assignBlockReason, cageBlockReason, chestBlockReason, buildingCount,
   nextWeaponCost, forgeWeaponBlockReason, craftBlockReason, nextCloakCost, forgeCloakBlockReason,
   recruitBlockReason, nextStarCost, starBlockReason, nextCoreCost, coreUpgradeBlockReason, coreTierOf, socketCoreBlockReason,
+  forgeRelicBlockReason,
 } from './economy.js';
 import {
   pressureRate, raidGateNames, raidMonstersLeft, inChallenge, currentWave, alarmDuration, challengeBlockReason, quitBlockReason,
@@ -79,6 +80,8 @@ let hornKey = '';
 let stanceEl;
 let stanceKey = '';
 
+const skillEls = {}; // Cổ Vật: dash / totem → { el, fill, text, key }
+
 // slot: ô lưu đang chơi (hiện trên dòng trạng thái lưu)
 export function initUI(state, slot) {
   saveSlotLabel = slot ? `Ô ${slot} · ` : '';
@@ -89,6 +92,12 @@ export function initUI(state, slot) {
   hornTextEl = hornEl.querySelector('.horn-text');
   stanceEl = document.getElementById('stance');
   stanceEl.addEventListener('click', () => state.commands.push({ type: 'SET_SQUAD_STANCE', stance: 'TOGGLE' }));
+  for (const skill of RELICS.order) {
+    const el = document.getElementById(`skill-${skill}`);
+    skillEls[skill] = { el, fill: el.querySelector('.skill-fill'), text: el.querySelector('.skill-text'), key: '' };
+    // Bấm nút = như nhấn phím (lướt không có hướng chuột → theo WASD / hướng đang quay)
+    el.addEventListener('click', () => state.commands.push({ type: skill === 'dash' ? 'DASH' : 'TOTEM' }));
+  }
   initMinimap(state);
   resourcesEl = document.getElementById('resources');
   toastEl = document.getElementById('toast');
@@ -124,6 +133,7 @@ export function initUI(state, slot) {
     if (button.dataset.craft) state.commands.push({ type: 'CRAFT', recipe: button.dataset.craft });
     if (button.dataset.cloak) state.commands.push({ type: 'FORGE_CLOAK' });
     if (button.dataset.socket) state.commands.push({ type: 'SOCKET_CORE' });
+    if (button.dataset.relic) state.commands.push({ type: 'FORGE_RELIC', relic: button.dataset.relic });
     if (button.dataset.recruit) state.commands.push({ type: 'RECRUIT', soldierType: button.dataset.recruit });
     if (button.dataset.star) state.commands.push({ type: 'UPGRADE_STAR', id: button.dataset.star });
     if (button.dataset.squad) state.commands.push({ type: 'SET_SQUAD', id: button.dataset.squad, squad: button.dataset.join === '1' });
@@ -319,6 +329,7 @@ export function updateUI(state, rawDt, renderInfo) {
   updateResources(state);
   updateHorn(state);
   updateStance(state);
+  updateSkills(state);
   updateMinimap(state, rawDt);
   updateRaidHud(state);
   updateChannelBar(state);
@@ -365,6 +376,8 @@ function handleEvent(state, ev) {
   else if (ev.type === 'revive') text = `${nameOf(state, ev.id)} đã hồi sinh`;
   else if (ev.type === 'priority') text = `Mục tiêu ưu tiên: ${nameOf(state, ev.id)}`;
   else if (ev.type === 'hornNotReady') text = `Tù Và đang hồi: còn ${Math.ceil(ev.seconds)} giây`;
+  else if (ev.type === 'skillFailed') text = SKILL_REASONS[ev.reason](ev);
+  else if (ev.type === 'relicForged') text = `Đã rèn ${ev.name} — nhấn [${ev.key}] để dùng`;
   else if (ev.type === 'priorityTooFar') text = 'Mục tiêu quá xa, hãy tiến lại gần hơn';
   else if (ev.type === 'squadStance' && ev.stance === 'HOLD') text = '🛡️ Trấn giữ: đội hình chốt tại chỗ — chuột phải lên đất để dời chốt, H / Tù Và để bám sát lại';
   else if (ev.type === 'squadStance' && ev.reason === 'horn') text = '🏃 Tù Và: đội bỏ chốt, tập hợp về Trưởng Làng';
@@ -381,7 +394,10 @@ function handleEvent(state, ev) {
   else if (ev.type === 'nightfall') text = '🌙 Màn đêm buông xuống — Áp Lực Sương dâng nhanh hơn, quái hung hãn hơn';
   else if (ev.type === 'audioMode') text = AUDIO_MODE_TEXT[ev.mode];
   else if (ev.type === 'daybreak') text = `🌅 Trời sáng — Ngày ${ev.day}`;
-  else if (ev.type === 'raidAlarm' && ev.challenge) text = `🌙 Sương Đêm đợt ${ev.wave}: quái tràn vào cửa ${ev.gates.join(', ')} sau ${ev.seconds} giây`;
+  else if (ev.type === 'raidAlarm' && ev.challenge) {
+    text = `🌙 Sương Đêm đợt ${ev.wave}: quái tràn vào cửa ${ev.gates.join(', ')} sau ${ev.seconds} giây`;
+    if (ev.leader) text += ` — ${ev.leader} dẫn đầu ở cửa ${ev.gates[0]}!`;
+  }
   else if (ev.type === 'raidAlarm') text = `Sương dâng! Quái tràn vào cửa ${ev.gates.join(', ')} sau ${ev.seconds} giây`;
   else if (ev.type === 'challengeStarted') text = `🌙 ${CHALLENGE.name} bắt đầu — màn đêm không tan, giữ Đài càng lâu càng tốt (kỷ lục ${ev.best} đợt)`;
   else if (ev.type === 'challengeWaveWon') {
@@ -412,7 +428,10 @@ function handleEvent(state, ev) {
     text = `Quái đang đập Hàng Rào cửa ${GATE_NAMES[findEntity(state, ev.targetId).gate]}!`;
   } else if (ev.type === 'coreUpgraded') text = `Chòi Canh lên lõi ${ev.name}${coreEffectText(ev.tier) ? ` — ${coreEffectText(ev.tier)}` : ''}`;
   else if (ev.type === 'coreFailed') text = FORGE_REASONS[ev.reason]();
-  else if (ev.type === 'raidStart' && ev.challenge) text = `🌙 Sương Đêm đợt ${ev.wave}: ${ev.total} quái tràn vào cửa ${ev.gates.join(', ')} — giữ Đài!`;
+  else if (ev.type === 'raidStart' && ev.challenge) {
+    text = `🌙 Sương Đêm đợt ${ev.wave}: ${ev.total} quái tràn vào cửa ${ev.gates.join(', ')} — giữ Đài!`;
+    if (ev.leader) text += ` ${ev.leader} dẫn đầu — tránh vòng đỏ đập đất!`;
+  }
   else if (ev.type === 'raidStart') text = `Fog Raid đợt ${ev.wave}: ${ev.total} quái tràn vào cửa ${ev.gates.join(', ')} — bảo vệ Đài!`;
   else if (ev.type === 'raidWon') text = `Đã đẩy lùi Fog Raid đợt ${ev.wave}! Rương Sương Mù xuất hiện cạnh Đài`;
   else if (ev.type === 'raidLost') {
@@ -487,7 +506,14 @@ const CHEST_REASONS = {
   far: () => `Lại gần rương hơn (trong ${CHEST.interactRange} m)`,
 };
 
+const SKILL_REASONS = {
+  locked: (ev) => `Chưa có ${RELICS[ev.skill].name} — rèn ở Lò Rèn Tinh Thạch`,
+  fainted: () => 'Trưởng Làng đang ngất',
+  cooldown: (ev) => `${RELICS[ev.skill].name} đang hồi: còn ${Math.ceil(ev.seconds)} giây`,
+};
+
 const FORGE_REASONS = {
+  relicOwned: () => 'Đã rèn Cổ Vật này',
   noForge: () => 'Làng chưa có Lò Rèn Tinh Thạch (xây bằng phím B)',
   max: () => 'Đã đạt bậc cao nhất',
   blueprint: () => `Thiếu ${ITEMS.blueprint.name}`,
@@ -609,6 +635,36 @@ function updateHorn(state) {
   hornEl.dataset.ready = String(ready);
 }
 
+// ---------- Nút kỹ năng Cổ Vật (Q / E) ----------
+
+const SKILL_LABELS = { dash: 'Lướt', totem: 'Cọc Tiêu' };
+
+function updateSkills(state) {
+  const c = state.chief;
+  for (const skill of RELICS.order) {
+    const s = skillEls[skill];
+    const owned = !!state.relics?.[skill];
+    const cd = skill === 'dash' ? c.dashCooldown : c.totemCooldown;
+    const blocked = c.status !== 'ALIVE';
+    const ready = owned && cd <= 0 && !blocked;
+    const key = `${owned}|${Math.ceil(cd * 10)}|${blocked}`;
+    if (key === s.key) continue;
+    s.key = key;
+    s.el.hidden = !owned;
+    if (!owned) continue;
+    s.fill.style.width = `${(1 - cd / RELICS[skill].cooldown) * 100}%`;
+    s.text.textContent = blocked ? 'Ngất' : ready ? SKILL_LABELS[skill] : `${Math.ceil(cd)} giây`;
+    s.el.dataset.ready = String(ready);
+    s.el.title = `${RELICS[skill].name} [${RELICS[skill].key}] — ${relicDescription(skill)}`;
+  }
+}
+
+function relicDescription(skill) {
+  const d = RELICS[skill];
+  if (skill === 'dash') return `lướt ${d.distance} m, né mọi đòn và đẩy lùi ${d.immuneSeconds} s · hồi ${d.cooldown} s`;
+  return `hồi ${Math.round(d.healPercentPerSecond * 100)}% máu/giây cho cả đội trong ${d.radius} m, ${d.seconds} s · hồi ${d.cooldown} s`;
+}
+
 // ---------- Nút chế độ đội hình (Bám sát / Trấn giữ) ----------
 
 function updateStance(state) {
@@ -646,7 +702,7 @@ function updateEntityCard(state) {
   const cageReason = def.kind === 'cage' ? cageBlockReason(state, entity) : null;
   const chestReason = def.kind === 'chest' ? chestBlockReason(state, entity) : null;
   // Lò Rèn: nút rèn phụ thuộc kho, túi vật phẩm và bậc vũ khí hiện tại
-  const forgeKey = entity.type === 'forge' ? [state.storage, state.items, state.classWeaponTier, state.cloakTier, state.cloakCore] : null;
+  const forgeKey = entity.type === 'forge' ? [state.storage, state.items, state.classWeaponTier, state.cloakTier, state.cloakCore, state.relics] : null;
   const assignReason = def.kind === 'node' ? assignBlockReason(state, entity) : null;
   // Trại Huấn Luyện & thẻ lính: nút phụ thuộc kho, dân nhàn rỗi, Sao, chỗ trong đội
   const squadKey = [squadCount(state), squadCap(state)];
@@ -890,6 +946,24 @@ function renderForge(state) {
     const socketButton = actionButton(state.cloakCore ? '✓' : 'Khảm', { socket: '1' }, socketReason !== null);
     if (socketReason && socketReason !== 'socketed') socketButton.title = FORGE_REASONS[socketReason]();
     cardReviveEl.append(forgeRow(`Khảm ${ITEMS.ancientCore.name}`, socketSub, socketButton, 0xa855f7, socketReason === 'noCore'));
+  }
+
+  // Cổ Vật Tinh Thạch: rèn 1 lần, mở kỹ năng Q / E của Trưởng Làng
+  const relicTitle = document.createElement('div');
+  relicTitle.className = 'revive-title';
+  relicTitle.textContent = 'Cổ Vật Tinh Thạch (kỹ năng Trưởng Làng)';
+  cardReviveEl.append(relicTitle);
+  for (const relic of RELICS.order) {
+    const def = RELICS[relic];
+    const owned = state.relics[relic];
+    const reason = forgeRelicBlockReason(state, relic);
+    const button = actionButton(owned ? '✓' : 'Rèn', { relic }, reason !== null);
+    if (reason && !owned) button.title = FORGE_REASONS[reason]();
+    const short = reason === 'resources' || reason === 'blueprint';
+    const sub = owned ? relicDescription(relic) : formatItems(def.cost);
+    const row = forgeRow(`${def.name} [${def.key}]`, sub, button, def.color, short);
+    row.title = relicDescription(relic);
+    cardReviveEl.append(row);
   }
 
   const sub2 = document.createElement('div');

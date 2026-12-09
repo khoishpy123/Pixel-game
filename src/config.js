@@ -2,7 +2,7 @@
 // Các chỉ số dưới đây đã được người dùng chốt (2026-12-08); luật gameplay ở docs/gameplay.md.
 
 export const GAME_VERSION = '1.2.0'; // phiên bản phát hành (CHANGELOG.md), hiện ở màn hình chính; khác SAVE_VERSION
-export const SAVE_VERSION = 7; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor)
+export const SAVE_VERSION = 8; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor); 8: Cổ Vật Tinh Thạch (state.relics)
 
 // Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
 export const DEBUG_TEST_SQUAD = false;
@@ -34,9 +34,11 @@ export const KEYBINDS = {
   moveDown: ['KeyS', 'ArrowDown'],
   moveLeft: ['KeyA', 'ArrowLeft'],
   moveRight: ['KeyD', 'ArrowRight'],
-  rotateLeft: ['KeyQ'],
-  rotateRight: ['KeyE'],
+  rotateLeft: ['KeyZ'],
+  rotateRight: ['KeyC'],
   horn: ['Space'],
+  dash: ['KeyQ'], // Giày Lướt Tinh Thạch (Cổ Vật, rèn ở Lò Rèn)
+  totem: ['KeyE'], // Cọc Tiêu Hồi Phục (Cổ Vật, rèn ở Lò Rèn)
   stance: ['KeyH'], // đổi chế độ đội hình: Bám sát ↔ Trấn giữ
   debug: ['F3'],
   skipTime: ['F4'], // debug: tua tới buổi kế tiếp của chu kỳ ngày đêm
@@ -54,7 +56,7 @@ export const CAMERA = {
   maxDistance: 40,
   zoomStep: 2, // mét mỗi nấc con lăn
   zoomLerp: 10,
-  rotateSpeed: 1.8, // rad/giây khi giữ Q/E
+  rotateSpeed: 1.8, // rad/giây khi giữ Z/C
   dragSensitivity: 0.006, // rad mỗi pixel kéo chuột giữa
   followLerp: 8,
 };
@@ -229,6 +231,10 @@ export const CHALLENGE = {
   waveReward: (wave) => ({ amber: 3 + Math.floor(wave / 2), bluestone: 2 + Math.floor(wave / 3) }),
   milestoneEvery: 4, // cứ 4 đợt thêm thưởng mốc
   milestoneItems: { blueprint: 1, reviveCrystal: 1 },
+  // Đợt mốc (cùng nhịp milestoneEvery): 1 Tiểu Boss dẫn đầu, ra trước tiên ở cửa đông quái nhất, có đập đất.
+  // level 0 = không nhân theo vùng (như Golem ở hang), vẫn nhân máu / sát thương theo đợt như quái thử thách khác.
+  // slots: số chỗ chiếm trong trần 20 quái — quá trần thì bớt bọ (replaces) cho vừa.
+  leader: { type: 'challengeGolem', level: 0, slots: 2, replaces: 'mossBeetle', maxMonsters: 20 },
 };
 
 // Ngủ đông trại quái (CLAUDE.md mục 4)
@@ -314,6 +320,7 @@ export const FX = {
   shieldTintIntensity: 0.5,
   hornShake: { strength: 0.12, seconds: 0.12 }, // Tù Và: rung nhẹ, không hit-stop
   shockwaveSeconds: 0.35, // sóng xung kích Tù Và lan ra rồi tắt
+  totemWaveSeconds: 0.5, // sóng xung Cọc Tiêu lan từ cọc ra hết tầm hồi
   shockwaveRadius: 5, // m
   auraPulseAmount: 0.02,
   // Hạt hiệu ứng
@@ -845,7 +852,7 @@ export const SAVE = {
   milestoneEvents: [
     'built', 'towerLit', 'chestOpened', 'cageOpened', 'forged', 'crafted', 'cloakForged', 'recruited', 'starUp', 'revive',
     'raidAlarm', 'raidWon', 'raidLost', 'fenceBroken', 'coreUpgraded', 'bossKilled', 'coreSocketed',
-    'challengeStarted', 'challengeWaveWon', 'challengeEnded',
+    'challengeStarted', 'challengeWaveWon', 'challengeEnded', 'relicForged',
   ],
 };
 
@@ -901,6 +908,12 @@ export const LOOT = {
       { item: 'ancientCore', min: 1, max: 1, chance: 1 },
       { resource: 'amber', min: 10, max: 15, chance: 1 },
       { item: 'reviveCrystal', min: 2, max: 2, chance: 1 },
+    ],
+    // Golem dẫn đầu đợt mốc Thách Thức Sương Đêm (vào thẳng kho như đồ quái raid)
+    challengeGolem: [
+      { resource: 'amber', min: 3, max: 5, chance: 1 },
+      { resource: 'bluestone', min: 3, max: 5, chance: 1 },
+      { resource: 'stone', min: 8, max: 8, chance: 1 },
     ],
     stoneGolemRepeat: [
       { item: 'blueprint', min: BLUEPRINT_SOURCES.stoneGolemRepeat, max: BLUEPRINT_SOURCES.stoneGolemRepeat, chance: 1 },
@@ -979,6 +992,38 @@ export const HORN = {
   recallSeconds: 1.5, // thời gian lính bỏ mục tiêu, chạy gấp về sát Trưởng làng
   recallSpeedMultiplier: 2.5,
   recallFormationScale: 0.6, // đội hình co lại khi triệu tập
+};
+
+// Cổ Vật Tinh Thạch: rèn 1 lần ở Lò Rèn (vĩnh viễn, state.relics) → kỹ năng chủ động của Trưởng làng (phím Q / E).
+// Chi phí như FORGE: khóa tài nguyên trừ từ kho, khóa vật phẩm (blueprint) trừ từ túi vật phẩm.
+export const RELICS = {
+  order: ['dash', 'totem'], // thứ tự hàng trên bảng Lò Rèn và nút trên HUD
+  dash: {
+    name: 'Giày Lướt Tinh Thạch',
+    key: 'Q',
+    cost: { bluestone: 10, blueprint: 2 },
+    distance: 5.5, // m — lướt theo hướng WASD đang giữ; không giữ thì theo hướng chuột trên mặt đất, không có thì hướng đang quay
+    seconds: 0.18,
+    immuneSeconds: 0.3, // miễn sát thương + miễn đẩy lùi (đập đất Golem) tính từ lúc bắt đầu lướt
+    cooldown: 6,
+    minAimDistance: 0.4, // m — chuột sát chân Trưởng làng quá thì không lấy hướng chuột
+    // Vệt bóng (fx.js, chỉ hiển thị): bóng copy khung hình hiện tại, tô lam ngọc, tan lốm đốm Bayer (không mờ alpha)
+    ghosts: 4,
+    ghostSeconds: 0.4,
+    ghostHold: 0.35, // phần đời bóng giữ nguyên hình trước khi bắt đầu tan
+    color: 0x2dd4bf,
+  },
+  totem: {
+    name: 'Cọc Tiêu Hồi Phục',
+    key: 'E',
+    cost: { amber: 10, blueprint: 3 },
+    seconds: 6, // cọc đứng tại chân Trưởng làng chừng này giây
+    pulseSeconds: 1, // phát 1 xung mỗi giây, xung đầu ngay lúc cắm (6 xung)
+    healPercentPerSecond: 0.06, // mỗi xung hồi 6% MaxHP × pulseSeconds cho Trưởng làng + lính trong bán kính
+    radius: 4.5, // m
+    cooldown: 18,
+    color: 0x86efac, // vòng tầm hồi + sóng xung: xanh lá hồi máu (khác vòng Hào Quang lam ngọc)
+  },
 };
 
 export const MONSTER = {
@@ -1182,6 +1227,14 @@ export const ENTITIES = {
     maxHp: 1200, damage: 16, attackInterval: 2, range: 1.9, moveSpeed: 2.6, aggroRadius: 8, leashRadius: 14,
     sprite: 'golem', ringSize: 3.2, loot: 'stoneGolem', lootRepeat: 'stoneGolemRepeat', attackStyle: 'melee',
     armorBonus: 4, respawnSeconds: GOLEM.respawnSeconds,
+  },
+  // Golem dẫn đầu đợt mốc của Thách Thức Sương Đêm (CHALLENGE.leader): như Golem ở hang nhưng là quái raid
+  // (tiến về Đài, không hồi lại), rơi đồ riêng (không có Mảnh Bản Vẽ — đợt mốc đã thưởng Mảnh)
+  challengeGolem: {
+    kind: 'monster', name: 'Golem Đá', role: 'Tiểu Boss · Thách Thức Sương Đêm', faction: 'enemy', boss: true,
+    slam: GOLEM.slam, deathFx: GOLEM.deathFx, radarColor: '#facc15',
+    maxHp: 1200, damage: 16, attackInterval: 2, range: 1.9, moveSpeed: 2.6, aggroRadius: 8, leashRadius: 14,
+    sprite: 'golem', ringSize: 3.2, loot: 'challengeGolem', attackStyle: 'melee', armorBonus: 4,
   },
   // Boss Vùng: level 0 → không nhân theo vùng, Giáp = armorBonus 5. Hạ 1 lần là xong (spawn respawn: false)
   ancientTree: {

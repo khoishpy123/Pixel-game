@@ -3,7 +3,7 @@
 // Không chạm DOM — báo ra ngoài bằng state.events.
 import {
   ENTITIES, NODES, TOWER, BUILD, VILLAGE, MAP, HAUL, CAGE, CHEST, LOOT, FORGE, ITEMS, WEAPON_CLASSES, WEAPON_TIERS,
-  TRAINING, COMMANDER_CLOAK, FENCE, WATCHTOWER, RING,
+  TRAINING, COMMANDER_CLOAK, FENCE, WATCHTOWER, RING, RELICS,
 } from './config.js';
 import {
   findEntity, campCleared, addEntity, removeEntity, sectorOf, isSectorLit, nodeMaxStock, nodeRegenSeconds,
@@ -623,6 +623,25 @@ function socketCore(state) {
   state.events.push({ type: 'coreSocketed', cap: squadCap(state) });
 }
 
+// Cổ Vật Tinh Thạch: rèn 1 lần là vĩnh viễn (state.relics) → mở kỹ năng Q / E của Trưởng làng
+export function forgeRelicBlockReason(state, relic) {
+  if (state.relics[relic]) return 'relicOwned';
+  if (!hasForge(state)) return 'noForge';
+  return costBlockReason(state, RELICS[relic].cost);
+}
+
+function forgeRelic(state, relic) {
+  if (!RELICS.order.includes(relic)) return;
+  const reason = forgeRelicBlockReason(state, relic);
+  if (reason) {
+    state.events.push({ type: 'forgeFailed', reason });
+    return;
+  }
+  payCost(state, RELICS[relic].cost);
+  state.relics[relic] = true;
+  state.events.push({ type: 'relicForged', relic, name: RELICS[relic].name, key: RELICS[relic].key });
+}
+
 function craft(state, recipeId) {
   const recipe = FORGE.recipes.find((r) => r.id === recipeId);
   if (!recipe) return;
@@ -787,6 +806,8 @@ export function handleEconomyCommand(state, cmd) {
     forgeCloak(state);
   } else if (cmd.type === 'SOCKET_CORE') {
     socketCore(state);
+  } else if (cmd.type === 'FORGE_RELIC') {
+    forgeRelic(state, cmd.relic);
   } else if (cmd.type === 'RECRUIT') {
     recruit(state, cmd.soldierType);
   } else if (cmd.type === 'UPGRADE_STAR' || cmd.type === 'SET_SQUAD') {

@@ -2,7 +2,7 @@
 // thắng (Rương Sương Mù) hoặc Soft-Fail (Đài về 50%, mất 20% kho, tắt trụ gần cửa nhất).
 // Thách Thức Sương Đêm (chế độ vô tận, state.challenge) chạy trên cùng máy pha: ALARM = nghỉ giữa đợt, RAID = đang đánh.
 // Không chạm DOM, không giữ mesh: chỉ cập nhật state và đẩy state.events. AI quái raid nằm ở combat.js.
-import { RAID, RESOURCES, FENCE, CHALLENGE, ITEMS } from './config.js';
+import { RAID, RESOURCES, FENCE, CHALLENGE, ITEMS, ENTITIES } from './config.js';
 import {
   addEntity, removeEntity, newId, createRaidState, createChallengeState, maxHpOf, raidLevel, fenceMaxHp, challengeUnlocked,
 } from './state.js';
@@ -64,7 +64,8 @@ function startAlarm(state) {
   r.phase = 'ALARM';
   r.timer = alarmDuration(state);
   r.gates = shuffled(GATES.map((g) => g.index)).slice(0, gateCount);
-  state.events.push({ type: 'raidAlarm', wave, gates: raidGateNames(state), seconds: r.timer, challenge: inChallenge(state) });
+  const leader = inChallenge(state) && hasChallengeLeader(wave) ? ENTITIES[CHALLENGE.leader.type].name : null;
+  state.events.push({ type: 'raidAlarm', wave, gates: raidGateNames(state), seconds: r.timer, challenge: inChallenge(state), leader });
 }
 
 // Hệ số máu / sát thương thêm của quái Thách Thức Sương Đêm theo đợt (nhân trên chỉ số Vùng CHALLENGE.level)
@@ -137,8 +138,15 @@ function startRaid(state) {
   r.queue = [];
   r.counts = {};
   const types = [];
-  const monsters = inChallenge(state) ? CHALLENGE.waveMonsters(state.challenge.wave) : RAID.waveMonsters(r.wave, raidLevel(state));
+  const challenge = inChallenge(state);
+  const monsters = challenge ? challengeWaveMonsters(state.challenge.wave) : RAID.waveMonsters(r.wave, raidLevel(state));
+  const leader = challenge && hasChallengeLeader(state.challenge.wave) ? CHALLENGE.leader : null;
   for (const [type, n] of Object.entries(monsters)) for (let i = 0; i < n; i++) types.push(type);
+  // Tiểu Boss dẫn đầu ra trước tiên ở cửa đầu (cửa đông quái nhất); không tính vào phần chia đều các cửa
+  if (leader) {
+    r.queue.push({ type: leader.type, gate: r.gates[0] });
+    r.counts[r.gates[0]] = 1;
+  }
   types.forEach((type, i) => {
     const gate = r.gates[i % r.gates.length];
     r.queue.push({ type, gate });
@@ -152,15 +160,32 @@ function startRaid(state) {
   }
   state.events.push({
     type: 'raidStart', wave: currentWave(state), total: r.queue.length, gates: raidGateNames(state), challenge: inChallenge(state),
+    leader: leader ? ENTITIES[leader.type].name : null,
   });
+}
+
+// Đợt mốc của Thách Thức Sương Đêm có Tiểu Boss dẫn đầu (CHALLENGE.leader)
+export function hasChallengeLeader(wave) {
+  return !!CHALLENGE.leader && wave > 0 && wave % CHALLENGE.milestoneEvery === 0;
+}
+
+// Quái một đợt thử thách; đợt có Tiểu Boss thì bớt bọ cho tổng (Boss chiếm leader.slots chỗ) không vượt trần
+export function challengeWaveMonsters(wave) {
+  const monsters = { ...CHALLENGE.waveMonsters(wave) };
+  if (!hasChallengeLeader(wave)) return monsters;
+  const { slots, replaces, maxMonsters } = CHALLENGE.leader;
+  const total = Object.values(monsters).reduce((a, n) => a + n, 0);
+  const over = total + slots - maxMonsters;
+  if (over > 0) monsters[replaces] = Math.max(0, (monsters[replaces] ?? 0) - over);
+  return monsters;
 }
 
 function spawnMonster(state, type, gateIndex) {
   const p = gatePoint(GATES[gateIndex], RAID.spawnRadius, (Math.random() * 2 - 1) * RAID.spawnLateral);
   const challenge = inChallenge(state);
-  const e = addEntity(state, {
-    id: newId(state, type), type, x: p.x, z: p.z, level: challenge ? CHALLENGE.level : raidLevel(state), wander: 0, respawn: false,
-  });
+  const leader = challenge && CHALLENGE.leader?.type === type ? CHALLENGE.leader : null;
+  const level = leader ? leader.level : challenge ? CHALLENGE.level : raidLevel(state);
+  const e = addEntity(state, { id: newId(state, type), type, x: p.x, z: p.z, level, wander: 0, respawn: false });
   if (challenge) {
     // Quái mạnh dần mãi theo đợt (lưu thẳng vào maxHp / dmgMul của thực thể → lưu / tải giữa đợt vẫn đúng)
     const k = challengeScale(state.challenge.wave);

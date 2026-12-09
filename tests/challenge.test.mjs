@@ -3,7 +3,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { S, newGame, step, entitiesOf, seedRandom, findNonFinite } from './helpers.mjs';
 import { CHALLENGE, ZONE_MONSTERS, ENTITIES, RAID } from '../src/config.js';
-import { challengeScale, inChallenge } from '../src/raid.js';
+import { challengeScale, inChallenge, challengeWaveMonsters, hasChallengeLeader } from '../src/raid.js';
 import { clockTime, nightFactor, nightMonsterDamageMul } from '../src/daynight.js';
 import { hydrate } from '../src/storage.js';
 
@@ -178,4 +178,62 @@ test('save giữa thử thách: lưu / tải giữ nguyên đợt, kỷ lục v�
   delete old.challenge;
   old.saveVersion = 5;
   assert.deepEqual(hydrate(old).challenge, S.createChallengeState());
+});
+
+test('đợt mốc: Golem Đá dẫn đầu ra trước ở cửa đông quái nhất, quái thường không quá trần 20', () => {
+  const lead = CHALLENGE.leader;
+  for (let wave = 1; wave <= 40; wave++) {
+    const n = Object.values(challengeWaveMonsters(wave)).reduce((a, b) => a + b, 0);
+    assert.equal(hasChallengeLeader(wave), wave % CHALLENGE.milestoneEvery === 0);
+    assert.ok(n + (hasChallengeLeader(wave) ? lead.slots : 0) <= lead.maxMonsters, `đợt ${wave}: ${n} quái`);
+  }
+  const s = unlocked();
+  cmd(s, 'START_CHALLENGE');
+  s.challenge.wave = CHALLENGE.milestoneEvery;
+  s.raid.timer = 0;
+  const ev = step(s);
+  assert.ok(ev.some((e) => e.type === 'raidStart' && e.leader === ENTITIES[lead.type].name));
+  assert.equal(s.raid.queue[0]?.type, lead.type);
+  const mainGate = s.raid.queue[0].gate;
+  assert.equal(mainGate, s.raid.gates[0]);
+  s.raid.spawnTimer = 0;
+  step(s);
+  const golem = s.entities.find((e) => e.type === lead.type);
+  assert.ok(golem?.raid, 'Golem là quái raid (tiến về Đài, không ngủ đông)');
+  assert.equal(golem.gate, mainGate);
+  assert.equal(golem.level, lead.level);
+  const k = challengeScale(CHALLENGE.milestoneEvery);
+  assert.equal(golem.maxHp, Math.round(ENTITIES[lead.type].maxHp * k.hp));
+  // Đợt không phải mốc: không có Golem
+  const t = unlocked();
+  cmd(t, 'START_CHALLENGE');
+  startWave(t);
+  assert.ok(!t.entities.some((e) => e.type === lead.type));
+});
+
+test('Golem dẫn đầu đập đất phe ta ngay cả khi đang tiến về Đài; hạ thì đồ vào kho, không hồi lại', () => {
+  const lead = CHALLENGE.leader;
+  const s = unlocked();
+  cmd(s, 'START_CHALLENGE');
+  s.challenge.wave = CHALLENGE.milestoneEvery;
+  startWave(s);
+  const golem = s.entities.find((e) => e.type === lead.type);
+  const altar = altarOf(s);
+  golem.x = altar.x + 6;
+  golem.z = altar.z;
+  s.chief.x = golem.x + 1;
+  s.chief.z = golem.z;
+  s.chief.hp = 1000; // không ngất giữa phép thử
+  let slam = null;
+  for (let i = 0; i < 60 * 15 && !slam; i++) slam = step(s).find((e) => e.type === 'groundSlam' && e.id === golem.id) ?? null;
+  assert.ok(slam, 'Golem đã đập đất');
+  const before = { ...s.storage };
+  for (const m of raidMonsters(s)) if (m !== golem) Object.assign(m, { hp: 0, status: 'DEAD' });
+  golem.hp = 1;
+  golem.shield = 0;
+  for (let i = 0; i < 60 * 10 && golem.status === 'ALIVE'; i++) step(s);
+  assert.equal(golem.status, 'DEAD');
+  assert.ok(s.storage.amber > before.amber, 'Hổ Phách của Golem vào thẳng kho');
+  for (let i = 0; i < 5; i++) step(s);
+  assert.ok(!s.entities.some((e) => e.type === lead.type), 'Golem đã gỡ, không hồi lại');
 });

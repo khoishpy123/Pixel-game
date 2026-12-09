@@ -52,6 +52,11 @@ export function initInput(canvas, commands) {
     if (!e.repeat) pressedThisFrame.add(e.code);
     if (!e.repeat && KEYBINDS.horn.includes(e.code)) commands.push({ type: 'HORN' }); // lệnh gameplay rời rạc
     if (!e.repeat && KEYBINDS.stance.includes(e.code)) commands.push({ type: 'SET_SQUAD_STANCE', stance: 'TOGGLE' });
+    // Cổ Vật: lướt kèm vị trí chuột (main.js đổi ra điểm trên mặt đất để lấy hướng khi không giữ WASD)
+    if (!e.repeat && KEYBINDS.dash.includes(e.code)) {
+      commands.push(pointer.inside ? { type: 'DASH', ndcX: pointer.ndcX, ndcY: pointer.ndcY } : { type: 'DASH' });
+    }
+    if (!e.repeat && KEYBINDS.totem.includes(e.code)) commands.push({ type: 'TOTEM' });
     held.add(e.code);
   });
   window.addEventListener('keyup', (e) => held.delete(e.code));

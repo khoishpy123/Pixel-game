@@ -1,11 +1,12 @@
 // Phản hồi đánh đấm: Object Pool (số sát thương, hạt, đạn bay, đồ rơi), hit-stop, rung camera, âm thanh.
 // Chỉ đọc state.events / state.projectiles — không đổi gameplay. Mesh tạo một lần rồi dùng lại.
 import * as THREE from 'three';
-import { FX, PIXEL_FX, PROJECTILES, ENTITIES, SELECTION, RESOURCE_ICONS, WEAPON_TIERS, AUDIO } from './config.js';
+import { FX, PIXEL_FX, PROJECTILES, ENTITIES, SELECTION, RESOURCE_ICONS, WEAPON_TIERS, AUDIO, RELICS } from './config.js';
 import { findEntity, weaponTierInfo } from './state.js';
 import { clockTime, nightFactor } from './daynight.js';
 import {
   applyPixelRules, createSpriteMesh, createGroundRing, createScarDecal, createFxBillboard, createSpriteInstances, getTexture,
+  createGhostSprite, getFrames,
 } from './sprites.js';
 import { playSound } from './audio.js';
 import { isBloomActive } from './quality.js';
@@ -20,6 +21,11 @@ const particles = [];
 const projectileMeshes = [];
 const loot = Object.fromEntries(Object.keys(RESOURCE_ICONS).map((res) => [res, []]));
 const shockwave = { mesh: null, t: 0 };
+// Cổ Vật: bóng lướt lam ngọc (pool), Cọc Tiêu + vòng tầm hồi + sóng xung (mỗi thứ 1 mesh dựng sẵn)
+const ghosts = [];
+let ghostCursor = 0;
+let ghostSpawnTimer = 0;
+const totemFx = { mesh: null, ring: null, wave: null, waveT: 1 };
 const trails = []; // vệt chém / đâm (FX.slashTrail)
 const scars = { crack: [], scorch: [] }; // vết chiến trường (FX.scars), mỗi loại pool vết
 const debris = []; // mảnh ván Hàng Rào vỡ (FX.debris)
@@ -98,6 +104,25 @@ export function initFx(scene) {
   shockwave.mesh = createGroundRing({ size: 64, thickness: 3 });
   shockwave.mesh.material.color.setHex(SELECTION.colors.aura);
   scene.add(shockwave.mesh);
+
+  // Bóng lướt: khung đi của Trưởng làng tô lam ngọc, tan lốm đốm (đủ cho 2 lần lướt chồng nhau)
+  for (let i = 0; i < RELICS.dash.ghosts * 2; i++) {
+    const mesh = createGhostSprite('chief');
+    mesh.material.color.setHex(RELICS.dash.color);
+    scene.add(mesh);
+    ghosts.push({ mesh, t: 0 });
+  }
+  // Cọc Tiêu Hồi Phục: sprite cọc (vật nhỏ, không đổ bóng) + decal vòng tầm hồi + decal sóng xung
+  totemFx.mesh = createSpriteMesh('relicTotem', { castShadow: false, unique: false });
+  totemFx.mesh.visible = false;
+  scene.add(totemFx.mesh);
+  totemFx.ring = createGroundRing({ size: 64, thickness: 2 });
+  totemFx.ring.material.color.setHex(RELICS.totem.color);
+  totemFx.ring.scale.setScalar(RELICS.totem.radius * 2);
+  scene.add(totemFx.ring);
+  totemFx.wave = createGroundRing({ size: 64, thickness: 3 });
+  totemFx.wave.material.color.setHex(RELICS.totem.color);
+  scene.add(totemFx.wave);
 
   // Vệt chém / đâm: mỗi ô material riêng (màu theo bậc), cùng 1 plane 24×24 px; đổi khung bằng material.map
   const firstTrail = Object.values(FX.slashTrail.swings)[0].sprite;
@@ -463,6 +488,23 @@ export function handleFxEvents(state) {
         const cz = ev.dx * Math.sin(t) + ev.dz * Math.cos(t);
         spawnParticle(ev.x + cx * 1.4, 0.9, ev.z + cz * 1.4, '#e7f5dc', { speed: 0.6, up: 0.5, gravity: false, life: 0.25 });
       }
+    } else if (ev.type === 'dash') {
+      ghostSpawnTimer = 0; // bóng đầu tiên ngay chỗ bắt đầu lướt (updateFx đặt)
+      burst(ev.x, ev.z, ['#5eead4', '#ccfbf1', '#14b8a6'], 6, 0.3);
+      playSound('dash');
+    } else if (ev.type === 'dodged') {
+      burst(ev.x, ev.z, ['#5eead4', '#ccfbf1'], 4, 1.2);
+      playSound('dodge');
+    } else if (ev.type === 'totemPlanted') {
+      sparkle(ev.x, ev.z, FX.sparkleBurst);
+      playSound('totem');
+    } else if (ev.type === 'totemPulse') {
+      totemFx.wave.position.set(ev.x, SELECTION.decalY, ev.z);
+      totemFx.waveT = 0;
+      burst(ev.x, ev.z, ['#86efac', '#dcfce7', '#5eead4'], 5, 1.6);
+      playSound('totemPulse');
+    } else if (ev.type === 'totemEnded') {
+      burst(ev.x, ev.z, ['#5eead4', '#78716c'], 6, 0.8);
     } else if (ev.type === 'horn') {
       // Tù Và: sóng xung kích lan ra + rung nhẹ, KHÔNG hit-stop (giữ phản hồi rút lui tức thì)
       shockwave.mesh.position.set(ev.x, SELECTION.decalY, ev.z);
@@ -597,6 +639,52 @@ function updateWorkSounds(state, dt) {
   playSound(res === 'wood' ? 'chopSoft' : 'mineSoft');
 }
 
+// Bóng lướt: đang lướt thì cứ seconds / ghosts giây đặt 1 bóng ở chỗ Trưởng làng; bóng tan lốm đốm trong ghostSeconds.
+// Cọc Tiêu: hiện theo state.totem (tải save thì không có cọc), sóng xung lan từ cọc ra hết tầm rồi tắt.
+function updateRelicFx(state, dt) {
+  const c = state.chief;
+  const dash = RELICS.dash;
+  if (c.dashTimer > 0) {
+    ghostSpawnTimer -= dt;
+    if (ghostSpawnTimer <= 0) {
+      ghostSpawnTimer += dash.seconds / dash.ghosts;
+      const g = ghosts[ghostCursor];
+      ghostCursor = (ghostCursor + 1) % ghosts.length;
+      const frames = getFrames('chief', ENTITIES.chief.swing);
+      g.mesh.material.map = frames?.walk?.[1] ?? getTexture('chief');
+      g.mesh.position.set(c.x, 0, c.z);
+      g.mesh.scale.set(c.facing, 1, 1);
+      g.mesh.visible = true;
+      g.t = 0;
+    }
+  }
+  for (const g of ghosts) {
+    if (!g.mesh.visible) continue;
+    g.t += dt;
+    const u = g.t / dash.ghostSeconds;
+    if (u >= 1) g.mesh.visible = false;
+    else g.mesh.material.userData.dissolve.value = Math.max(0, (u - RELICS.dash.ghostHold) / (1 - RELICS.dash.ghostHold));
+  }
+
+  const t = state.totem;
+  totemFx.mesh.visible = !!t;
+  totemFx.ring.visible = !!t;
+  if (t) {
+    totemFx.mesh.position.set(t.x, 0, t.z);
+    totemFx.ring.position.set(t.x, SELECTION.decalY, t.z);
+    // nhấp nháy vài lần trước khi cọc tan (không mờ alpha)
+    totemFx.ring.material.visible = t.timeLeft > 1 || Math.floor(t.timeLeft * 8) % 2 === 0;
+  }
+  if (totemFx.waveT < 1) {
+    totemFx.waveT += dt / FX.totemWaveSeconds;
+    const u = Math.min(1, totemFx.waveT);
+    totemFx.wave.visible = u < 1 && !!t;
+    totemFx.wave.scale.setScalar(RELICS.totem.radius * 2 * (0.1 + 0.9 * Math.sqrt(u)));
+  } else {
+    totemFx.wave.visible = false;
+  }
+}
+
 export function updateFx(state, gameDt, realDt) {
   hitStopTimer = Math.max(0, hitStopTimer - realDt);
   const yaw = state.camera.yaw;
@@ -625,6 +713,7 @@ export function updateFx(state, gameDt, realDt) {
     }
   }
 
+  updateRelicFx(state, gameDt);
   updateTrails(state, gameDt);
   updateScars(gameDt);
   updateDebris(gameDt, yaw);

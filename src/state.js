@@ -3,7 +3,7 @@ import {
   SAVE_VERSION, CHIEF, CAMERA, ENTITIES, WORLD, RESOURCES, STARTING,
   ZONES, SECTOR_NAMES, ZONE_MONSTERS, CAMP, NODES, FOG, VILLAGE, ORE_MINES, CAGE, CHEST,
   ITEMS, WEAPON_CLASSES, WEAPON_TIERS, CLASS_WEAPON_TIER_DEFAULT, TRAINING, COMMANDER_CLOAK,
-  STAR_BREAKTHROUGHS, MONSTER_ARMOR, COMBAT, GOLEM, ANCIENT_TREE, RAID, FENCE, MAP,
+  STAR_BREAKTHROUGHS, MONSTER_ARMOR, COMBAT, GOLEM, ANCIENT_TREE, RAID, FENCE, MAP, RELICS,
 } from './config.js';
 
 function emptyResources() {
@@ -409,6 +409,13 @@ export function createNewGame() {
       heading: Math.PI, // hướng đi trong thế giới (rad): vector (sin, cos). PI = về phía -z
       carried: emptyResources(), // đồ đang mang theo — mất một phần khi ngất
       hornCooldown: 0, // giây còn lại trước khi thổi Tù Và được lần nữa
+      // Cổ Vật (RELICS): hồi chiêu còn lại; lướt đang chạy (dashTimer > 0, hướng dashDirX/Z); miễn nhiễm còn lại
+      dashCooldown: 0,
+      totemCooldown: 0,
+      dashTimer: 0,
+      dashDirX: 0,
+      dashDirZ: 0,
+      immuneTimer: 0,
       idle: 0, // số giây liên tục không đánh/không bị đánh (≥ HEAL.outOfCombatSeconds thì hồi máu)
       shield: 0,
       shieldTimer: 0,
@@ -428,6 +435,8 @@ export function createNewGame() {
     classWeaponTier: Object.fromEntries(WEAPON_CLASSES.map((c) => [c, CLASS_WEAPON_TIER_DEFAULT])),
     cloakTier: STARTING.cloakTier, // Áo Choàng Chỉ Huy (1–4) → trần quân số đội hình
     cloakCore: false, // đã khảm Lõi Cổ Thụ vào Áo Choàng (cần bậc 4) → đội hình 10 lính
+    relics: createRelicState(), // Cổ Vật Tinh Thạch đã rèn (vĩnh viễn) → kỹ năng Q / E
+    totem: null, // tạm thời (không lưu): Cọc Tiêu đang cắm { x, z, timeLeft, pulseTimer }
     priorityTargetId: null, // mục tiêu ưu tiên (chuột phải)
     raidActive: false, // Fog Raid đang diễn ra (pha RAID) → khóa hồi sinh, thắp trụ, hồi máu ngoài giao tranh
     raid: createRaidState(),
@@ -452,6 +461,11 @@ export function createNewGame() {
 // gates: chỉ số cửa (terrain.GATES) quái tràn vào; queue: quái chờ xuất { type, gate }; counts: số quái mỗi cửa.
 export function createRaidState() {
   return { pressure: 0, phase: 'CALM', timer: 0, wave: 1, gates: [], queue: [], counts: {}, spawnTimer: 0, retreatTimer: 0 };
+}
+
+// Cổ Vật Tinh Thạch đã rèn: { dash: bool, totem: bool } theo RELICS.order
+export function createRelicState() {
+  return Object.fromEntries(RELICS.order.map((k) => [k, false]));
 }
 
 // Thách Thức Sương Đêm (raid.js): active = đang chơi; wave = đợt hiện tại; best = kỷ lục số đợt đã thắng;

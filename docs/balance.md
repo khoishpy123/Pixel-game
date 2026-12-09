@@ -43,6 +43,8 @@ Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân b
 - **Đã chốt 2026-12-08:** nhà 3 bọ dời ra các khoảng trống cách mọi điểm khai thác và đường thẳng Đài → điểm ≥ `9 m`, `wander 5 → 3`. Đo 3 phút, 2 dân ở mỗi điểm, Trưởng làng ở xa: vị trí cũ thì `wood-2`, `wood-3`, `stone-2` nộp `0` chuyến (dân bỏ chạy `43–92` lần); vị trí mới mọi điểm nộp `16–17` chuyến, tổng cộng dân bỏ chạy `2` lần. Chỉ dời nhà mà giữ `wander 5` thì `wood-3` vẫn chỉ nộp `9` chuyến.
 
 
+- **Golem dẫn đầu đợt mốc (2026-12-09, `sim/challenge.mjs`, cùng kịch bản, seed 1–3, Trưởng làng không lướt / không cắm cọc):** 10 lính 5★ bậc 4 + 4 chòi bậc 4 qua `6 / 7 / 6` đợt (trước `7 / 6 / 7`); 8 lính 4★ bậc 3 + 4 chòi bậc 3 qua `3 / 3 / 3` (trước `4 / 4 / 4` — Golem đợt 4 chặn đội tầm trung). Cổ Vật (lướt né đập đất, Cọc Tiêu hồi đội) chưa tính trong mô phỏng.
+
 ## Hiệu năng
 
 - **Audit vòng 2 (cuối M4):** xem `TODO.md` M4 › Kiểm thử hiệu năng sớm — F3 trên máy người chơi (~1080p): `60 FPS` ở làng yên tĩnh (`35` draw call), đợt 8 với 10 lính 5★ (`93`), dựng sẵn ~60 quái raid không lính (`170`).

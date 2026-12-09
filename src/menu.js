@@ -28,7 +28,8 @@ const GUIDE_HTML = `
         <tr><td>H</td><td>Đội hình Bám sát ↔ Trấn giữ tại chỗ</td></tr>
         <tr><td>Bấm radar</td><td>Xem xa chỗ đó; đi WASD để quay về</td></tr>
         <tr><td>B</td><td>Bảng xây dựng</td></tr>
-        <tr><td>Q / E, giữ chuột giữa</td><td>Xoay camera</td></tr>
+        <tr><td>Q / E</td><td>Cổ Vật (rèn ở Lò Rèn): Q lướt né đòn, E cắm Cọc Tiêu hồi máu</td></tr>
+        <tr><td>Z / C, giữ chuột giữa</td><td>Xoay camera</td></tr>
         <tr><td>Lăn chuột</td><td>Phóng to / thu nhỏ</td></tr>
         <tr><td>Esc</td><td>Hủy xây, mở menu tạm dừng</td></tr>
         <tr><td>M</td><td>Đổi chế độ âm thanh</td></tr>
