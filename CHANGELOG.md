@@ -2,7 +2,9 @@
 
 Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở màn hình chính). Phiên bản dữ liệu lưu (`SAVE_VERSION`) tách riêng — lịch sử ở `docs/save-system.md`.
 
-## Chưa phát hành
+## 1.3.0 — 2026-12-09
+
+Hậu kỳ bloom, radar và chỉ huy đội hình Bám sát / Trấn giữ, Cổ Vật Tinh Thạch (`Q` / `E`), HUD tối giản. Save lên bản 8; save cũ mở bình thường. **Xoay camera đổi sang `Z` / `C`.**
 
 ### Hậu kỳ (Cài đặt › Hậu kỳ)
 - Bloom: tinh thể trên Đài, Trụ Ánh Sáng đang sáng, mỏ Lam Thạch / Hổ Phách, gậy Trưởng làng, ngọc Pháp Sư, đạn phép, đom đóm và đèn lồng ban đêm tỏa quầng sáng. Chọn Bloom mượt (mặc định) hoặc Bloom pixel (quầng bậc màu lốm đốm), hoặc Tắt; mức Nhẹ luôn tắt.
