@@ -59,6 +59,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
     ├── quality.js      # (M6) Mức đồ họa Đầy đủ / Nhẹ + kiểu hậu kỳ / tilt-shift: giữ + ghi nhớ lựa chọn (main.js áp)
     ├── postfx.js       # (sau 1.2) Hậu kỳ EffectComposer: bloom mượt / bloom pixel, tilt-shift (chỉ main.js gọi)
     ├── menu.js         # Màn hình chính (chọn ô lưu), menu tạm dừng Esc, Cài đặt âm lượng, Hướng dẫn (chỉ DOM)
+    ├── hudicons.js     # (sau 1.2) Icon pixel 9×9 của HUD (kho, Action Bar) khai báo dạng lưới chữ → data URL (chỉ ui.js gọi)
     ├── minimap.js      # (sau 1.2) Radar góc trên phải: canvas 2D, đổi tọa độ thế giới ↔ radar (hàm thuần), bấm = xem xa
     ├── stress.js       # Cảnh thử tải hiệu năng, chỉ bật bằng `?saveDb=tên&stress=raid|challenge` (main.js gọi)
     └── ui.js           # Cập nhật DOM HUD, bảng Lò Rèn, Trại Huấn Luyện, thông báo
@@ -80,6 +81,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 - **Mức đồ họa (`quality.js`, M6):** chỉ import `config.js`, chỉ giữ giá trị + `localStorage` (đọc lúc tải, ghi khi bấm nút, không trong vòng lặp). `menu.js` đổi mức; `main.js` thấy mức đổi thì áp độ phân giải điểm ảnh và gọi `applyGraphicsQuality()` của `world.js` (ẩn / hiện lớp, không tạo / xóa mesh, đèn).
 - **Hậu kỳ (`postfx.js`, sau 1.2):** chỉ `main.js` gọi; import `config.js` + `sprites.js` (đặt `setSpriteGlowBoost`), không đọc / ghi `state`. `main.js` vẽ qua `renderFrame()` (kiểu `'off'` thì vẫn `renderer.render` thẳng) và reset `renderer.info` đầu frame (`autoReset = false`, để F3 đếm cả các lượt hậu kỳ). Kiểu hậu kỳ giữ ở `quality.js`; `fx.js` / `pixelfx.js` chỉ hỏi `isBloomActive()` để nhân màu đạn / đom đóm. Chi tiết: `docs/architecture.md` › Hậu kỳ.
 - **Radar (`minimap.js`, sau 1.2):** chỉ DOM (canvas 2D, không mesh), import `config.js`, `state.js`, `terrain.js`; chỉ `ui.js` gọi. Chỉ đọc `state` và đẩy lệnh `RADAR_FOCUS` (`main.js` đặt `state.cameraFocus` → camera xem xa). `state.cameraFocus` / `state.cameraView` là trường tạm thời (không lưu) do `main.js` ghi. Chi tiết: `docs/architecture.md` › Radar & xem xa.
+- **Icon HUD (`hudicons.js`, sau 1.2):** không import gì, chỉ DOM (canvas 2D → data URL), chỉ `ui.js` gọi. Icon kho / Action Bar vẽ bằng lưới chữ như sprite, không dùng emoji đời mới (Windows 10 thiếu) hay file ảnh.
 - **Cảnh thử tải (`stress.js`):** chỉ import `config.js`, `state.js`, `terrain.js`, `daynight.js`; chỉ sửa `state` qua `addEntity()` / `state.commands` (không mesh). `main.js` gọi khi URL có cả `?saveDb` lẫn `?stress`, không bao giờ trên save thật.
 - **Chiều UI / đầu vào:** `ui.js` chỉ đọc `state` và đẩy lệnh vào `state.commands`; `input.js` chỉ ghi lệnh rời rạc vào `state.commands` (trạng thái phím giữ nằm trong module). Logic xử lý lệnh ở `economy.js` / `combat.js` / `main.js` (bảng đầy đủ: `docs/architecture.md` › Đạn bay, đầu vào & lệnh).
 - `main.js` là nơi duy nhất nối các module và gọi `update(dt)` theo thứ tự cố định: `combat` → `economy` → `raid` → `world`.

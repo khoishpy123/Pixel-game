@@ -25,6 +25,7 @@ import {
 } from './combat.js';
 import {
   initUI, toggleDebug, toggleBuildMenu, closeBuildMenu, isBuildMenuOpen, isSavePanelOpen, closeSavePanel, updateUI, updateSafeUI,
+  toggleHud, setHelpHeld, isHelpOpen, closeHelp,
   showRecovery, showOtherTab,
 } from './ui.js';
 import { runMainMenu, initPauseMenu, isPaused, openPause, pauseBack, quitFailed } from './menu.js';
@@ -353,9 +354,10 @@ function skipToNextPhase() {
   if (ev) state.events.push(ev);
 }
 
-// Esc: đóng bảng lưu đang mở → hủy xây → mở / lùi menu tạm dừng
+// Esc: đóng bảng lưu đang mở → đóng bảng phím tắt [?] → hủy xây → mở / lùi menu tạm dừng
 function handleEscape() {
   if (isSavePanelOpen()) closeSavePanel();
+  else if (isHelpOpen() && !isPaused()) closeHelp();
   else if (isPaused()) pauseBack();
   else if (state.buildMode || isBuildMenuOpen()) {
     state.commands.push({ type: 'BUILD_CANCEL' });
@@ -403,6 +405,8 @@ function pausedFrame(rawDt) {
 function runFrame(rawDt) {
   if (wasPressed('cancel')) handleEscape();
   if (wasPressed('debug')) toggleDebug();
+  if (wasPressed('hud')) toggleHud();
+  setHelpHeld(isHeld('help') && !isPaused()); // giữ Tab: bảng phím tắt
   if (wasPressed('audio')) state.events.push({ type: 'audioMode', mode: cycleAudioMode() }); // ui.js báo chế độ mới
   syncQuality();
   syncPostFx();

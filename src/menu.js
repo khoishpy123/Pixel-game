@@ -3,7 +3,7 @@
 //   Thao tác ô (xóa, ván mới, khôi phục) gọi thẳng storage.js vì chưa có vòng lặp game.
 // - Menu tạm dừng: main.js hỏi isPaused() mỗi frame (đang dừng thì không mô phỏng). Nút lưu đẩy lệnh vào
 //   state.commands hoặc mở bảng lưu của ui.js; "Về màn hình chính" đẩy lệnh QUIT_TO_MENU cho main.js.
-import { SAVE, GAME_VERSION } from './config.js';
+import { SAVE, GAME_VERSION, KEY_HELP } from './config.js';
 import { listSlots, startFreshSlot, deleteSlot, restoreSlotBackup } from './storage.js';
 import { getVolumes, setVolume, getAudioMode, cycleAudioMode } from './audio.js';
 import { openSaveAction, closeSavePanel } from './ui.js';
@@ -21,19 +21,7 @@ const GUIDE_HTML = `
     <div>
       <h3>Điều khiển</h3>
       <table class="keys">
-        <tr><td>WASD / mũi tên</td><td>Di chuyển Trưởng làng, đội lính tự bám theo</td></tr>
-        <tr><td>Chuột trái</td><td>Chọn, khai thác gỗ / đá, mở bảng công trình</td></tr>
-        <tr><td>Chuột phải</td><td>Đặt quái làm mục tiêu ưu tiên cho cả đội; lên đất khi trấn giữ: dời chốt</td></tr>
-        <tr><td>Space</td><td>Tù Và: gọi cả đội lùi về, có khiên</td></tr>
-        <tr><td>H</td><td>Đội hình Bám sát ↔ Trấn giữ tại chỗ</td></tr>
-        <tr><td>Bấm radar</td><td>Xem xa chỗ đó; đi WASD để quay về</td></tr>
-        <tr><td>B</td><td>Bảng xây dựng</td></tr>
-        <tr><td>Q / E</td><td>Cổ Vật (rèn ở Lò Rèn): Q lướt né đòn, E cắm Cọc Tiêu hồi máu</td></tr>
-        <tr><td>Z / C, giữ chuột giữa</td><td>Xoay camera</td></tr>
-        <tr><td>Lăn chuột</td><td>Phóng to / thu nhỏ</td></tr>
-        <tr><td>Esc</td><td>Hủy xây, mở menu tạm dừng</td></tr>
-        <tr><td>M</td><td>Đổi chế độ âm thanh</td></tr>
-        <tr><td>F3</td><td>Bảng thông số (FPS)</td></tr>
+        ${KEY_HELP.map(([keys, text]) => `<tr><td>${keys}</td><td>${text}</td></tr>`).join('')}
       </table>
     </div>
     <div>
@@ -283,7 +271,8 @@ function showPause(view) {
   else if (view === 'guide') body = `${GUIDE_HTML}<div class="menu-nav"><button data-menu="back">Quay lại</button><button data-menu="resume" class="primary">Vào chơi</button></div>`;
   else if (view === 'quitting') body = '<h2>Đang lưu…</h2>';
   else {
-    body = `<h2>Tạm dừng</h2>
+    body = `<div class="pause-game-title">Làng Rêu Tinh Thạch</div>
+      <h2>Tạm dừng</h2>
       <div class="pause-list">
         <button data-menu="resume" class="primary">Tiếp tục</button>
         <button data-menu="settings">Cài đặt</button>
