@@ -517,7 +517,7 @@ export const GRAPHICS = {
     // Đẩy sáng chọn lọc (chỉ khi hậu kỳ bật — tắt thì nhìn y như cũ): điểm ảnh tinh thể của sprite (crystal() / p.glow()
     // trong sprites.js) cộng thêm chính màu của nó × sprite × spriteGain[tên]; đạn / hiệu ứng pixelfx nhân màu theo
     // PROJECTILES.styles[].bloom / PIXEL_FX.kinds[].bloom.
-    glow: { sprite: 1.0, spriteGain: { copperMine: 0 } },
+    glow: { sprite: 1.0, spriteGain: { copperMine: 0, crystalBug: 0.55 } }, // Bọ Nổ: khung gồng gần trắng, gain 1 thì cháy trắng mất hình
     poolGround: 0.15, // độ sáng (sRGB 0–1) mặt đất đêm điển hình: vũng sáng qua hậu kỳ khớp đúng ở mức này
   },
 };

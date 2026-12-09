@@ -823,8 +823,9 @@ const SPRITES = {
   crystalBug: {
     w: 32,
     h: 32,
-    // gồng (posed, cũng là khung giữ suốt lúc gồng tự nổ): cụm tinh thể phình to, sáng trắng rực, tia sáng tỏa ra
-    frames: { kind: 'beast', legRow: 24, lift: 1, attack: { rect: [22, 12, 32, 30], windup: [-1, 0], strike: [2, 0], posed: [0] }, death: 'flip' },
+    // gồng (posed, cũng là khung giữ suốt lúc gồng tự nổ): cụm tinh thể phình to, sáng trắng rực, tia sáng tỏa ra.
+    // glow: tinh thể tỏa quầng Bloom theo từng khung (khung gồng gần trắng → quầng trắng rực)
+    frames: { kind: 'beast', legRow: 24, lift: 1, glow: true, attack: { rect: [22, 12, 32, 30], windup: [-1, 0], strike: [2, 0], posed: [0] }, death: 'flip' },
     draw(p) {
       const shell = ['#111827', '#273449', '#3b4b63', '#5b6f8a'];
       const leg = ['#0f141c', '#1f2937', '#374151'];
@@ -848,7 +849,7 @@ const SPRITES = {
       // cụm tinh thể Lam Thạch mọc trên mai
       if (charged) {
         // phình to + trắng rực: tinh thể cao / bè hơn, tông dời về trắng, tia sáng tỏa 4 hướng quanh cụm
-        const hot = ['#7dd3fc', '#e0f2fe', '#f8fdff', '#ffffff'];
+        const hot = ['#7dd3fc', '#c4ecfe', '#f0f9ff', '#ffffff']; // thân lam sáng, lõi + mép trắng: Bloom vẫn giữ hình tinh thể
         crystal(p, 11, 1, 15, (y) => 1.5 + (y - 1) * 0.3, hot);
         crystal(p, 17, 4, 15, (y) => 1.5 + (y - 4) * 0.28, hot);
         crystal(p, 6, 7, 16, (y) => 1.5 + (y - 7) * 0.25, hot);
@@ -2326,19 +2327,27 @@ export function getTexture(name) {
   const texture = applyPixelRules(new THREE.CanvasTexture(canvas));
   textureCache.set(name, texture);
   // Ảnh phát sáng (hậu kỳ bloom): chỉ giữ điểm ảnh tinh thể đã đánh dấu. Sprite có khung diễn hoạt thì bỏ (mask chỉ khớp khung đầu).
-  if (!def.frames && mask.includes(1)) {
-    const glow = new ImageData(def.w, def.h);
-    for (let i = 0; i < mask.length; i++) {
-      if (!mask[i] || img.data[i * 4 + 3] < 128) continue;
-      for (let c = 0; c < 4; c++) glow.data[i * 4 + c] = img.data[i * 4 + c];
-    }
-    const gc = document.createElement('canvas');
-    gc.width = def.w;
-    gc.height = def.h;
-    gc.getContext('2d').putImageData(glow, 0, 0);
-    glowCache.set(name, applyPixelRules(new THREE.CanvasTexture(gc)));
-  }
+  // Sprite có khung chỉ có ảnh phát sáng khi khai báo frames.glow (ảnh phát sáng từng khung đổi theo khung, xem getFrames).
+  if ((!def.frames || def.frames.glow) && mask.includes(1)) glowCache.set(name, imageTexture(glowImage(img, mask)));
   return texture;
+}
+
+// Ảnh phát sáng: chỉ giữ điểm ảnh đặc đã đánh dấu p.glow (mask), còn lại trong suốt.
+function glowImage(img, mask) {
+  const glow = new ImageData(img.width, img.height);
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i] || img.data[i * 4 + 3] < 128) continue;
+    for (let c = 0; c < 4; c++) glow.data[i * 4 + c] = img.data[i * 4 + c];
+  }
+  return glow;
+}
+
+function imageTexture(img) {
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  canvas.getContext('2d').putImageData(img, 0, 0);
+  return applyPixelRules(new THREE.CanvasTexture(canvas));
 }
 
 // Ảnh phát sáng của sprite (null nếu sprite không có tinh thể đánh dấu)
@@ -2352,7 +2361,7 @@ function getGlowTexture(name) {
 // POSE (chân, tay, dụng cụ); khung quái (trừ khung đánh khai báo attack.posed) và các khung chết là phép dời / xoay / lật ô pixel trên ảnh đã có viền, nên vẫn
 // sắc nét và đúng luật vẽ. Mọi khung cùng kích thước ảnh gốc; khung đứng đầu tiên chính là getTexture(name).
 
-function frameCanvas(name, pose) {
+function frameCanvas(name, pose, glowMask = null) {
   const def = SPRITES[name];
   const canvas = document.createElement('canvas');
   canvas.width = def.w;
@@ -2360,7 +2369,7 @@ function frameCanvas(name, pose) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   POSE = pose;
   try {
-    def.draw(painter(ctx));
+    def.draw(painter(ctx, glowMask));
   } finally {
     POSE = null;
   }
@@ -2493,21 +2502,29 @@ function humanoidFrames(name, def, swing) {
   return sets;
 }
 
+// Khung quái: mỗi khung là { img, glow } — glow (ảnh phát sáng Bloom, chỉ khi frames.glow) chịu đúng phép dời như img;
+// khung chết không phát sáng (xoay / lật / kéo chạm đất làm lệch mask).
 function beastFrames(name, def) {
   const f = def.frames;
-  const base = frameCanvas(name, null);
   const { w, h } = def;
-  const lift = (half) => shiftRegion(base, half === 0 ? [0, f.legRow, w >> 1, h] : [w >> 1, f.legRow, w, h], 0, -f.lift);
-  const plant = f.heavy ? shiftRegion(base, [0, 0, w, f.legRow], 0, 1, true) : base;
+  const layer = (pose) => {
+    const mask = f.glow ? new Uint8Array(w * h) : null;
+    const img = frameCanvas(name, pose, mask);
+    return { img, glow: mask ? glowImage(img, mask) : null };
+  };
+  const map = (src, fn) => ({ img: fn(src.img), glow: src.glow && fn(src.glow) });
+  const base = layer(null);
+  const lift = (half) => map(base, (im) => shiftRegion(im, half === 0 ? [0, f.legRow, w >> 1, h] : [w >> 1, f.legRow, w, h], 0, -f.lift));
+  const plant = f.heavy ? map(base, (im) => shiftRegion(im, [0, 0, w, f.legRow], 0, 1, true)) : base;
   const a = f.attack;
   // attack.posed: khung đánh (0 gồng, 1 ra đòn) vẽ lại bằng draw() với POSE = { attack: i } (vd. Nhện ngẩng đầu nhả tơ,
   // tinh thể Bọ Nổ phình sáng) rồi vẫn dời theo windup / strike; khung khác dời thẳng từ ảnh đứng.
-  const posed = (i) => (a.posed?.includes(i) ? frameCanvas(name, { attack: i }) : base);
+  const posed = (i) => (a.posed?.includes(i) ? layer({ attack: i }) : base);
   return {
-    idle: [base, f.sway ? shiftRegion(base, [0, 0, w, f.sway], 1, 0, true) : shiftRegion(base, [0, 0, w, f.legRow], 0, 1)],
+    idle: [base, map(base, (im) => (f.sway ? shiftRegion(im, [0, 0, w, f.sway], 1, 0, true) : shiftRegion(im, [0, 0, w, f.legRow], 0, 1)))],
     walk: [lift(0), plant, lift(1), plant],
-    attack: [shiftRegion(posed(0), a.rect, ...a.windup, true), shiftRegion(posed(1), a.rect, ...a.strike, true), base],
-    death: deathFrames(base, f.legRow, f.death),
+    attack: [map(posed(0), (im) => shiftRegion(im, a.rect, ...a.windup, true)), map(posed(1), (im) => shiftRegion(im, a.rect, ...a.strike, true)), base],
+    death: deathFrames(base.img, f.legRow, f.death).map((img) => ({ img, glow: null })),
   };
 }
 
@@ -2527,16 +2544,13 @@ export function getFrames(name, swing = null) {
   const sets = def.frames.kind === 'humanoid' ? humanoidFrames(name, def, swing) : beastFrames(name, def);
   const base = getTexture(name);
   const out = {};
-  for (const [set, imgs] of Object.entries(sets)) {
-    out[set] = imgs.map((img, i) => {
-      if (set === 'idle' && i === 0) return base;
-      const canvas = document.createElement('canvas');
-      canvas.width = def.w;
-      canvas.height = def.h;
-      canvas.getContext('2d').putImageData(img, 0, 0);
-      return applyPixelRules(new THREE.CanvasTexture(canvas));
-    });
+  const glow = {}; // frames.glow: ảnh phát sáng từng khung (cùng chỉ số), combat.js đổi uGlowMap cùng lúc đổi map
+  for (const [set, frames] of Object.entries(sets)) {
+    const pairs = frames.map((fr) => (fr instanceof ImageData ? { img: fr, glow: null } : fr));
+    out[set] = pairs.map(({ img }, i) => (set === 'idle' && i === 0 ? base : imageTexture(img)));
+    glow[set] = pairs.map((pr, i) => (set === 'idle' && i === 0 ? getGlowTexture(name) : pr.glow && imageTexture(pr.glow)) ?? NO_GLOW);
   }
+  if (def.frames.glow) Object.defineProperty(out, 'glow', { value: glow }); // không liệt kê như một bộ khung
   frameCache.set(key, out);
   return out;
 }
@@ -2713,6 +2727,7 @@ function makeMaterial(name, { press = false } = {}) {
     uGlowGain: { value: GRAPHICS.postProcessing.glow.spriteGain[name] ?? 1 }, // world.js nhân thêm theo trạng thái
   };
   material.userData.dissolve = own.uDissolve;
+  material.userData.glowMap = own.uGlowMap; // combat.js đổi theo khung (sprite có frames.glow)
   material.userData.glowGain = own.uGlowGain;
   material.userData.glowGainBase = own.uGlowGain.value;
   material.onBeforeCompile = (shader) => {

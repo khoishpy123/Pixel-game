@@ -1740,6 +1740,8 @@ function applyFrame(mesh, f) {
   const ud = mesh.userData;
   const tex = ud.frames?.[f.set]?.[f.index] ?? ud.frames?.idle?.[0];
   if (tex && mesh.material.map !== tex) mesh.material.map = tex;
+  const glow = ud.frames?.glow?.[f.set]?.[f.index];
+  if (glow) mesh.material.userData.glowMap.value = glow; // ảnh phát sáng Bloom theo khung (frames.glow)
   mesh.material.userData.dissolve.value = f.dissolve;
   mesh.castShadow = f.dissolve === 0; // đang tan thì bóng không theo được lốm đốm → tắt bóng
   if (ud.weapon === undefined) ud.weapon = mesh.children.find((c) => c.userData.role === 'weapon') ?? null;

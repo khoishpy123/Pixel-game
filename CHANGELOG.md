@@ -9,7 +9,7 @@ Quái mới và AI chống thả diều. Save lên bản 9; save cũ mở bình 
 ### Quái mới (thay một phần Bọ Rêu, số con mỗi trại và mỗi đợt không đổi)
 - **Nhện Phun Tơ** (Vùng 1): đứng xa 4–5 m bắn tơ, trúng thì chậm 35% trong 2,5 giây (cả Trưởng làng và lính). Lúc lướt `Q` không bị chậm.
 - **Dơi Sóng Âm** (Vùng 2): yếu nhưng nhanh, vồ xa 4,5 m về phía mục tiêu.
-- **Bọ Nổ Lam Thạch** (Vùng 2): còn ít máu thì lao vào, gồng 1 giây với vòng đỏ dưới đất rồi nổ (18 sát thương, bán kính 1,8 m, phá cả Hàng Rào). Hạ hoặc làm choáng lúc đang gồng thì không nổ; tự nổ không rơi đồ.
+- **Bọ Nổ Lam Thạch** (Vùng 2): còn ít máu thì lao vào, gồng 1 giây (tinh thể trên lưng phình to, sáng trắng, tỏa quầng khi bật Bloom) với vòng đỏ dưới đất rồi nổ (18 sát thương, bán kính 1,8 m, phá cả Hàng Rào). Hạ hoặc làm choáng lúc đang gồng thì không nổ; tự nổ không rơi đồ.
 - **Sát Thủ Sương Tím** (Vùng 3): lách qua hàng trước, nhắm Trưởng làng hoặc lính hàng sau; khiêu khích của Vệ Binh không kéo được (trừ khi đang đánh chính Vệ Binh).
 - **Pháp Sư Sương Mù** (Vùng 3): bắn cầu sương tím từ xa, 5 giây một lần hồi 12% máu và cộng 1 giáp (không cộng dồn) cho quái quanh 4 m, không hồi cho Boss hay chính mình.
 - Fog Raid trộn quái mới theo cấp raid (cấp 1 chỉ có Nhện, cấp 3 đủ cả năm), từ đợt 2 (Pháp Sư từ đợt 3); Thách Thức Sương Đêm dùng trộn của cấp 3.
