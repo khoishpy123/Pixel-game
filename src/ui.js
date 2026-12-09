@@ -25,6 +25,7 @@ let buildMenuEl;
 let buildHintEl;
 let buildMenuOpen = false;
 let buildKey = '';
+let buildPlacing = false; // đã chọn công trình, đang đặt (bảng ẩn)
 
 const BUILD_REASONS = {
   max: (type) => `Đã đủ ${BUILD.buildings[type].max} ${BUILD.buildings[type].name}`,
@@ -305,6 +306,7 @@ export function isBuildMenuOpen() {
 
 export function closeBuildMenu() {
   buildMenuOpen = false;
+  buildPlacing = false;
   buildMenuEl.style.display = 'none';
   buildHintEl.style.display = 'none';
 }
@@ -1164,19 +1166,36 @@ function renderTowerAction(state, pedestal, reason) {
 
 // ---------- Bảng xây dựng (phím B) ----------
 
+// Đang đặt công trình thì ẩn bảng (để thấy chỗ đặt), chỉ giữ dòng gợi ý ở đáy màn hình.
+// Đặt xong hoặc hủy (chuột phải / Esc / B) thì đóng hẳn bảng.
 function updateBuildMenu(state) {
   if (!buildMenuOpen) return;
   const bm = state.buildMode;
+  if (bm === null && buildPlacing) {
+    closeBuildMenu();
+    return;
+  }
+  buildPlacing = bm !== null;
+  buildMenuEl.style.display = buildPlacing ? 'none' : 'block';
+  buildHintEl.style.display = buildPlacing ? 'block' : 'none';
+  if (buildPlacing) {
+    const name = BUILD.buildings[bm.type].name;
+    const status = bm.x === null ? 'đưa chuột tới chỗ muốn đặt' : bm.reason ? BUILD_REASONS[bm.reason](bm.type) : 'chuột trái đặt';
+    buildHintEl.textContent = `${name}: ${status} · chuột phải / Esc hủy`;
+    buildHintEl.classList.toggle('blocked', bm.x !== null && bm.reason !== null);
+    return;
+  }
+
   const items = Object.entries(BUILD.buildings).filter(([, b]) => b.inMenu);
   const counts = items.map(([type]) => buildingCount(state, type));
-  const key = JSON.stringify([state.storage, counts, bm?.type ?? null, bm?.reason ?? null, bm?.x ?? null]);
+  const key = JSON.stringify([state.storage, counts]);
   if (key === buildKey) return;
   buildKey = key;
 
   buildMenuEl.replaceChildren();
   const title = document.createElement('div');
   title.className = 'build-title';
-  title.textContent = 'Xây dựng · chuột trái đặt · chuột phải / Esc hủy';
+  title.textContent = `Xây dựng [${keyLabel('build')}] · chọn rồi đặt lên mặt đất`;
   buildMenuEl.append(title);
   for (const [i, [type, b]] of items.entries()) {
     const button = document.createElement('button');
@@ -1184,16 +1203,18 @@ function updateBuildMenu(state) {
     const capped = b.max !== undefined && counts[i] >= b.max;
     const affordable = Object.entries(b.cost).every(([res, n]) => state.storage[res] >= n);
     button.disabled = capped || !affordable;
-    button.className = bm?.type === type ? 'active' : '';
-    const extra = b.max !== undefined ? ` (${counts[i]}/${b.max})` : '';
-    button.textContent = `${b.name}${extra} — ${formatItems(b.cost)}`;
+    button.title = capped ? BUILD_REASONS.max(type) : !affordable ? BUILD_REASONS.resources(type) : `${b.name} — ${formatItems(b.cost)}`;
+    const name = document.createElement('span');
+    name.className = 'build-name';
+    name.textContent = b.max !== undefined ? `${b.name} ${counts[i]}/${b.max}` : b.name;
+    const cost = document.createElement('span');
+    cost.className = 'build-cost';
+    cost.innerHTML = Object.entries(b.cost)
+      .map(([res, n]) => `<span class="res" title="${itemName(res)}"><img src="${hudIconUrl(res)}" alt="">${n}</span>`)
+      .join('');
+    button.append(name, cost);
     buildMenuEl.append(button);
   }
-
-  // Dòng gợi ý dưới con trỏ khi đang đặt
-  const showHint = bm !== null && bm.x !== null;
-  buildHintEl.style.display = showHint ? 'block' : 'none';
-  if (showHint) buildHintEl.textContent = bm.reason ? BUILD_REASONS[bm.reason](bm.type) : 'Đặt được — bấm chuột trái';
 }
 
 // ---------- Thanh kênh năng lượng ----------

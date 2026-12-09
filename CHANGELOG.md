@@ -2,6 +2,12 @@
 
 Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở màn hình chính). Phiên bản dữ liệu lưu (`SAVE_VERSION`) tách riêng — lịch sử ở `docs/save-system.md`.
 
+## Chưa phát hành
+
+### Sửa lỗi
+- Bảng xây dựng (`B`) không còn che chỗ đặt: chọn công trình thì bảng ẩn, chỉ còn dòng gợi ý ở đáy màn hình (tên công trình, đặt được hay vì sao không — chữ đỏ khi không đặt được). Đặt xong, chuột phải hoặc `Esc` thì đóng hẳn bảng.
+- Bảng xây dựng gọn hơn: mỗi công trình 1 dòng (tên, số đã xây, giá bằng icon Gỗ / Đá); rê chuột lên dòng xám để xem vì sao chưa xây được.
+
 ## 1.3.0 — 2026-12-09
 
 Hậu kỳ bloom, radar và chỉ huy đội hình Bám sát / Trấn giữ, Cổ Vật Tinh Thạch (`Q` / `E`), HUD tối giản. Save lên bản 8; save cũ mở bình thường. **Xoay camera đổi sang `Z` / `C`.**
