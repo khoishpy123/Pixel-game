@@ -63,7 +63,7 @@
         color: #cfdcc6; /* dịu hơn chữ chính, nhưng nền vẫn đặc (không dùng opacity cho cả khối) */
       }
       #debug {
-        top: 66px; /* dưới thanh lưu game */
+        top: 196px; /* dưới radar và thanh lưu game */
         right: 16px;
         font-size: 18px;
         line-height: 1.15;
@@ -196,6 +196,45 @@
       #horn[data-ready='true'] .horn-fill {
         background: #5eead4;
       }
+      #radar {
+        top: 10px;
+        right: 16px;
+        width: 144px;
+        height: 144px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px #0b1410, 0 0 0 4px var(--hud-edge), 0 0 0 6px #0b1410;
+        pointer-events: auto;
+        cursor: crosshair;
+      }
+      #radar canvas {
+        display: block;
+        width: 144px;
+        height: 144px;
+        image-rendering: pixelated;
+      }
+      #stance {
+        bottom: 66px; /* ngay cạnh khung Tù Và */
+        left: 260px;
+        padding: 1px 8px 3px;
+        font-size: 20px;
+        line-height: 1.05;
+        background: var(--hud-plate);
+        border: 2px solid var(--hud-edge);
+        box-sizing: border-box;
+        pointer-events: auto;
+        cursor: pointer;
+        user-select: none;
+      }
+      #stance .stance-text {
+        font-size: 22px;
+        color: #bbf7d0;
+      }
+      #stance[data-stance='hold'] {
+        border-color: #bef264;
+      }
+      #stance[data-stance='hold'] .stance-text {
+        color: #bef264;
+      }
       #build-menu {
         bottom: 122px; /* góc dưới trái, trên thanh Tù Và — không che chỗ đặt công trình */
         left: 16px;
@@ -260,7 +299,7 @@
         background: #fde68a;
       }
       #save-bar {
-        top: 10px;
+        top: 162px; /* dưới radar */
         right: 16px;
         display: flex;
         flex-wrap: wrap;
@@ -579,12 +618,17 @@
   <body>
     <div id="app"></div>
     <div id="title" class="hud">Làng Rêu Tinh Thạch</div>
-    <div id="hint" class="hud">WASD: di chuyển · Chuột trái: chọn · Chuột phải: mục tiêu ưu tiên · Space: Tù Và · B: xây dựng · Q/E hoặc giữ chuột giữa: xoay · Lăn chuột: zoom · M: âm thanh · Esc: menu · F3: thông số</div>
+    <div id="hint" class="hud">WASD: di chuyển · Chuột trái: chọn · Chuột phải: mục tiêu ưu tiên / dời chốt · Space: Tù Và · H: trấn giữ · Bấm radar: xem xa · B: xây dựng · Q/E hoặc giữ chuột giữa: xoay · Lăn chuột: zoom · M: âm thanh · Esc: menu · F3: thông số</div>
     <pre id="resources" class="hud"></pre>
     <div id="horn" class="hud">
       <div>Tù Và [Space] · <span class="horn-text">Sẵn sàng</span></div>
       <div class="horn-bar"><div class="horn-fill"></div></div>
     </div>
+    <div id="stance" class="hud" data-stance="follow">
+      <div>Đội hình [H]</div>
+      <div class="stance-text">🏃 Bám sát</div>
+    </div>
+    <div id="radar" class="hud" title="Radar — bấm hoặc kéo để xem xa; đi WASD để camera về Trưởng Làng"></div>
     <div id="raid" class="hud" data-mode="idle">
       <div class="raid-text"></div>
       <div class="raid-bar"><div class="raid-fill"></div></div>

@@ -17,7 +17,10 @@ Game 2.5D HD-Pixel chạy thẳng trên trình duyệt PC: dẫn một đội l�
 | `WASD` / mũi tên | Di chuyển Trưởng làng (đội hình tự chạy theo) |
 | Chuột trái | Chọn, khai thác, mở bảng công trình |
 | Chuột phải lên quái | Mục tiêu ưu tiên cho cả đội |
+| Chuột phải lên đất khi trấn giữ | Dời điểm trấn giữ |
 | `Space` | Tù Và Triệu Tập: gọi đội lùi về và tạo khiên |
+| `H` | Đội hình: Bám sát ↔ Trấn giữ tại chỗ |
+| Bấm / kéo radar | Xem xa chỗ đó (đi `WASD` để quay về) |
 | `B` | Bảng xây dựng |
 | `Q` / `E`, giữ chuột giữa | Xoay camera · Con lăn: zoom |
 | `M` | Bật / tắt nhạc và hiệu ứng âm thanh |

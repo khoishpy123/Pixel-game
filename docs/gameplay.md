@@ -12,6 +12,12 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
 - **Trưởng Làng tự đánh thường** (tia ngắn từ gậy tinh thể) vào mục tiêu ưu tiên, không thì quái gần nhất trong tầm. Chiêu chủ động để milestone sau.
 - **Trưởng Làng ngất (không chết):** khi về `0 HP`, ông ngất tại chỗ; quái thôi nhắm ông; cả đội rút về quanh Đài; mất `50%` **đồ đang mang theo**; sau `5 giây` tỉnh lại cạnh Đài với `50% HP`.
 - **Đồ mang theo & Kho:** đồ quái rơi vào túi Trưởng làng (*mang theo*), tự cất vào *kho* của làng khi ông đứng trong `4 m` quanh Đài. Ngất chỉ làm mất đồ mang theo; kho chỉ bị mất khi Soft-Fail trong Fog Raid.
+- **Chế độ đội hình Bám sát / Trấn giữ** (phím `H` hoặc nút *Đội hình* cạnh khung Tù Và, số ở `SQUAD.hold`):
+  - **Bám sát** (mặc định): đội xếp bán nguyệt sau lưng Trưởng làng, đánh quái trong `8 m` quanh ông, bỏ đuổi khi mục tiêu cách ông quá `14 m`.
+  - **Trấn giữ:** neo tại tâm đội hình lúc bấm (`holdAnchor`). Đội đứng quanh điểm neo: hàng trước (cận chiến) cách `1.6 m` về phía ngoài, quay mặt ra xa Đài (phía quái tràn tới), hàng sau (đánh xa) lùi vào trong `1.4 m`; điểm neo sát Đài (`< 3 m`) thì quay theo hướng Trưởng làng đang nhìn. Lính lao ra đánh quái vào trong `5 m` quanh điểm neo, bỏ khi mục tiêu ra quá `8 m` rồi quay về chốt; **không theo Trưởng làng** khi ông đi chỗ khác (đứng xa ông thì mất Vòng Hào Quang).
+  - Đang Trấn giữ, **chuột phải lên mặt đất** (cách Trưởng làng `≤ 14 m`, như mục tiêu ưu tiên) dời điểm neo tới đó; điểm rơi vào vành đá thì đẩy ra chỗ trống gần nhất. Chuột phải lên quái vẫn là mục tiêu ưu tiên: lính đánh xong thì về chốt.
+  - Về **Bám sát** khi bấm `H` / nút lần nữa, thổi **Tù Và**, hoặc Trưởng làng **ngất** (đội rút về Đài như cũ). Không có lính nào trong đội hình (còn sống) thì không Trấn giữ được. Lính tuần tra không bị ảnh hưởng.
+  - Chế độ và điểm neo được lưu trong save (`saveVersion 7`).
 
 ## Bản đồ, vành đá & phòng thủ
 
@@ -171,7 +177,10 @@ Tách từ `CLAUDE.md` mục 5. **Đọc phần liên quan trước khi sửa / 
 - **Điều khiển PC chuẩn:**
   - `WASD` / `Phím mũi tên`: Di chuyển Trưởng làng (đội hình tự động chạy theo dạng bán nguyệt, cận chiến hàng trước, đánh xa hàng sau). Hướng di chuyển tính theo `cameraYaw` (bấm `W` luôn là "đi lên màn hình").
   - `Chuột phải` lên quái: Chỉ định mục tiêu ưu tiên cho toàn đội dồn sát thương. Chỉ đặt được khi quái cách Trưởng làng ≤ `14 m` (xa hơn thì không đặt vòng cam, hiện thông báo *"Mục tiêu quá xa, hãy tiến lại gần hơn"*); mục tiêu tự hủy khi quái cách Trưởng làng quá `16 m` (tính từ Trưởng làng, không phải từ hang — Boss có dây xích `16 m` quanh hang vẫn theo luật này).
-  - `Space`: Kích hoạt **Tù Và Triệu Tập** (kéo toàn đội lùi ngay về sát Trưởng làng + tạo lớp khiên hấp thụ sát thương cho **cả lính lẫn Trưởng làng**).
+  - `Space`: Kích hoạt **Tù Và Triệu Tập** (kéo toàn đội lùi ngay về sát Trưởng làng + tạo lớp khiên hấp thụ sát thương cho **cả lính lẫn Trưởng làng**). Đang Trấn giữ thì đội bỏ chốt, về Bám sát.
+  - `H`: đổi chế độ đội hình **Bám sát ↔ Trấn giữ** (xem «Lính, Trưởng làng & đồ mang theo»). `Chuột phải` lên mặt đất khi đang Trấn giữ: dời điểm neo.
+  - **Radar** (góc trên phải, tròn `144 px`, phủ bán kính `100 m`): xoay theo camera (lên radar = lên màn hình, chữ B chỉ hướng Bắc). Khu chưa thắp trụ phủ sương tím (trừ `10 m` quanh Trưởng làng — cùng luật với sương trên bản đồ, nên radar không lộ trại quái); vành đá và 4 cửa màu đá. Chấm trắng viền xanh = Trưởng làng; khung mờ = vùng camera đang nhìn; chấm xanh lá = dân làng và lính (đội hình lẫn tuần tra); chấm ngọc = Đài và 12 Bệ Đá Cổ (sáng hơn khi đã thắp trụ); ô vuông xanh chanh = điểm Trấn giữ; chấm đỏ nhấp nháy = quái Fog Raid, mũi tên đỏ ở cửa đang báo động / bị tràn vào; chấm đỏ sẫm = quái thường đang nhìn thấy; đầu lâu vàng = Golem Đá, tím = Cổ Thụ Hắc Ám (chỉ hiện khi chỗ đó không bị sương che).
+  - **Bấm / kéo trên radar:** camera lướt tới điểm đó (**xem xa**) và ở lại tới khi Trưởng làng đi (`WASD`) thì lướt về. Trong lúc xem xa, nắng và bóng đổ theo chỗ đang xem; trại / Boss gần chỗ đang xem cũng thức (Zone Culling tính cả khoảng cách tới chỗ đang xem), sương vẫn chỉ tan quanh Trưởng làng.
   - `Q` / `E` hoặc giữ `Chuột giữa` kéo: Xoay góc camera. `Con lăn chuột`: Zoom.
   - `Chuột trái` vào công trình / mỏ tài nguyên: Tương tác xây dựng, thu hoạch hoặc mở bảng nâng cấp.
   - `M`: đổi chế độ âm thanh, xoay vòng *bật cả nhạc nền và hiệu ứng → tắt nhạc nền → tắt hết* (nhớ cho lần mở sau).

@@ -2,7 +2,7 @@
 // Các chỉ số dưới đây đã được người dùng chốt (2026-12-08); luật gameplay ở docs/gameplay.md.
 
 export const GAME_VERSION = '1.2.0'; // phiên bản phát hành (CHANGELOG.md), hiện ở màn hình chính; khác SAVE_VERSION
-export const SAVE_VERSION = 6; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge)
+export const SAVE_VERSION = 7; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor)
 
 // Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
 export const DEBUG_TEST_SQUAD = false;
@@ -37,6 +37,7 @@ export const KEYBINDS = {
   rotateLeft: ['KeyQ'],
   rotateRight: ['KeyE'],
   horn: ['Space'],
+  stance: ['KeyH'], // đổi chế độ đội hình: Bám sát ↔ Trấn giữ
   debug: ['F3'],
   skipTime: ['F4'], // debug: tua tới buổi kế tiếp của chu kỳ ngày đêm
   build: ['KeyB'], // mở/đóng bảng xây dựng
@@ -535,6 +536,38 @@ export const UI = {
   toastSeconds: 2.5,
 };
 
+// Radar góc trên phải (minimap.js, canvas 2D — không thêm draw call WebGL). Radar xoay theo camera: lên radar = lên
+// màn hình (khớp WASD). Sương theo đúng isFogged() nên radar không lộ trại quái. Bấm / kéo trên radar = xem xa.
+export const MINIMAP = {
+  sizePx: 144, // khung tròn 144×144 px
+  rangeMeters: 100, // bán kính bản đồ phủ trên radar (vùng ngoài cùng tới 100 m)
+  refreshHz: 10, // vẽ lại bấy nhiêu lần mỗi giây
+  blinkSeconds: 0.5, // chu kỳ nhấp nháy của quái Fog Raid và mũi tên cửa báo động
+  fogDither: 0.18, // độ lốm đốm Bayer của lớp sương tím (0 = phẳng)
+  colors: {
+    ground: ['#6b9a4c', '#456e35', '#8a8270', '#8e86a6'], // vùng 0–3 đã quang sương: rêu sáng, rêu, đá, tím nhạt
+    fog: '#2a1f3d', // khu chưa thắp trụ
+    fogLight: '#3a2c55',
+    rock: '#a8a29e', // vành đá
+    rim: '#0b1410', // viền khung radar
+    chief: '#ffffff',
+    chiefEdge: '#38bdf8',
+    ally: '#4ade80', // dân làng + lính (đội hình lẫn tuần tra)
+    altar: '#5eead4',
+    pedestalLit: '#2dd4bf',
+    pedestal: '#0f766e', // bệ chưa thắp
+    raid: ['#ef4444', '#7f1d1d'], // quái Fog Raid nhấp nháy giữa đỏ tươi và đỏ sẫm
+    monster: '#b91c1c', // quái thường đang nhìn thấy được
+    alarm: ['#f87171', '#991b1b'], // mũi tên ở cửa đang báo động / bị tràn vào (nhấp nháy)
+    hold: '#bef264', // điểm trấn giữ
+    view: 'rgba(231, 245, 220, 0.55)', // khung vùng nhìn của camera
+    label: '#e7f5dc',
+    north: '#f87171', // chữ B (Bắc)
+  },
+  arrowRadius: 33, // m — mũi tên cửa báo động đặt ngoài vành đá, chĩa vào trong
+  labelRadiusPx: 63, // chữ B / Đ / N / T sát mép radar
+};
+
 // ---------- Tài nguyên & vật phẩm ----------
 
 export const RESOURCES = {
@@ -909,6 +942,17 @@ export const SQUAD = {
   priorityClickRange: 14, // chuột phải chỉ đặt được mục tiêu ưu tiên trong bán kính này quanh Trưởng làng
   priorityCancelRange: 16, // mục tiêu ưu tiên chạy xa hơn mức này thì tự hủy
   reviveOffset: { x: -2, z: 2.5 }, // chỗ lính hồi sinh, tính từ Đài
+  // Trấn giữ (phím H): đội đứng quanh điểm neo, không theo Trưởng làng. Hàng trước đứng phía ngoài điểm neo (quay mặt
+  // ra xa Đài, phía quái tràn tới), hàng sau lùi vào trong. Tù Và / Trưởng làng ngất → về Bám sát.
+  hold: {
+    engageRadius: 5, // m quanh điểm neo — quái vào vùng này thì lính lao ra đánh
+    leashRadius: 8, // m quanh điểm neo — mục tiêu chạy xa hơn thì bỏ, quay về chốt
+    frontRadius: 1.6, // hàng trước cách điểm neo (phía ngoài)
+    backRadius: 1.4, // hàng sau cách điểm neo (phía trong)
+    frontArcDeg: 110,
+    backArcDeg: 90,
+    faceAltarMin: 3, // m — điểm neo sát Đài hơn mức này thì quay theo hướng Trưởng làng đang nhìn
+  },
 };
 
 // Hồi máu ngoài giao tranh (không áp dụng trong Fog Raid)
@@ -1134,6 +1178,7 @@ export const ENTITIES = {
   // Tiểu Boss: level 0 → không nhân máu theo vùng, Giáp = 0 + armorBonus 4. boss: kháng choáng, Chòi Canh không bắn
   stoneGolem: {
     kind: 'monster', name: 'Golem Đá', role: 'Tiểu Boss · Hang Đá', faction: 'enemy', boss: true, slam: GOLEM.slam, deathFx: GOLEM.deathFx,
+    radarColor: '#facc15', // đầu lâu trên radar
     maxHp: 1200, damage: 16, attackInterval: 2, range: 1.9, moveSpeed: 2.6, aggroRadius: 8, leashRadius: 14,
     sprite: 'golem', ringSize: 3.2, loot: 'stoneGolem', lootRepeat: 'stoneGolemRepeat', attackStyle: 'melee',
     armorBonus: 4, respawnSeconds: GOLEM.respawnSeconds,
@@ -1141,7 +1186,7 @@ export const ENTITIES = {
   // Boss Vùng: level 0 → không nhân theo vùng, Giáp = armorBonus 5. Hạ 1 lần là xong (spawn respawn: false)
   ancientTree: {
     kind: 'monster', name: 'Cổ Thụ Hắc Ám', role: 'Boss Vùng · Lõi Rừng Sương Tím', faction: 'enemy', boss: true,
-    beam: ANCIENT_TREE.beam, summon: ANCIENT_TREE.summon, deathFx: ANCIENT_TREE.deathFx,
+    beam: ANCIENT_TREE.beam, summon: ANCIENT_TREE.summon, deathFx: ANCIENT_TREE.deathFx, radarColor: '#c084fc',
     maxHp: 2600, damage: 22, attackInterval: 2.2, range: 2.4, moveSpeed: 1.8, aggroRadius: 9, leashRadius: 16,
     sprite: 'ancientTree', scale: 1.4, ringSize: 4, loot: 'ancientTree', attackStyle: 'melee',
     armorBonus: 5, unlocks: 'Thách Thức Sương Đêm',

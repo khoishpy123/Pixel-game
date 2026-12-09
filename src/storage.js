@@ -22,6 +22,8 @@ const TRANSIENT = {
   buildMode: () => null,
   selectedEntityId: () => null,
   priorityTargetId: () => null,
+  cameraFocus: () => null,
+  cameraView: () => null,
 };
 
 // Trường không chứa tiến trình: thiếu thì lấy giá trị của ván mới. Trường tiến trình mà thiếu thì coi save là hỏng.
@@ -41,6 +43,8 @@ const migrate = {
   4: (d) => ({ ...d, entities: Array.isArray(d.entities) ? d.entities.map(rebalanceMonster) : d.entities }),
   // v5 → v6 (M4): thêm Thách Thức Sương Đêm (chưa chơi, kỷ lục 0)
   5: (d) => ({ ...d, challenge: createChallengeState() }),
+  // v6 → v7: chế độ đội hình Bám sát / Trấn giữ (save cũ vào ở Bám sát)
+  6: (d) => ({ ...d, squadStance: 'FOLLOW', holdAnchor: null }),
 };
 
 function rebalanceMonster(e) {
@@ -255,6 +259,12 @@ export function hydrate(data) {
   if (isObject(d.chief.carried)) for (const k of Object.keys(fresh.chief.carried)) d.chief.carried[k] ??= 0;
   fillMissing(d.raid, fresh.raid);
   fillMissing(d.challenge, fresh.challenge);
+  // Chế độ đội hình hỏng (điểm neo thiếu / không phải số) thì về Bám sát thay vì coi cả save là lỗi
+  const a = d.holdAnchor;
+  if (d.squadStance !== 'HOLD' || !isObject(a) || !isNum(a.x) || !isNum(a.z) || !isNum(a.heading)) {
+    d.squadStance = 'FOLLOW';
+    d.holdAnchor = null;
+  }
   for (const e of d.entities) fillMissing(e, createEntity(e)); // thực thể mặc định dựng từ chính bản lưu
   for (const [k, make] of Object.entries(TRANSIENT)) d[k] = make();
   delete d.savedAt;

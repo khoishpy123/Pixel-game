@@ -20,6 +20,12 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 - Bong bóng trên đầu: chấm than khi báo động raid hoặc dân bị đánh, tim khi thắng raid, Zzz trên dân đứng nghỉ ban đêm.
 - Đe Lò Rèn chớp sáng, tóe lửa theo nhịp búa; Vườn Nấm có 3 hình theo lượng nấm còn lại (mầm → nấm vừa → cụm chín phát sáng).
 
+### Chỉ huy đội hình & radar
+- Radar tròn góc trên phải: vành đá và 4 cửa, sương tím ở khu chưa thắp trụ, Trưởng làng, khung vùng camera đang nhìn, dân và lính, Đài và Bệ Đá Cổ, quái Fog Raid nhấp nháy + mũi tên ở cửa báo động, đầu lâu Golem / Cổ Thụ khi chỗ đó đã tan sương. Radar xoay theo camera.
+- Bấm hoặc kéo trên radar để xem xa chỗ đó; đi `WASD` thì camera về lại Trưởng làng.
+- Phím `H` (hoặc nút *Đội hình* cạnh Tù Và): **Trấn giữ** — đội đứng chốt tại chỗ, đánh quái trong 5 m quanh điểm neo rồi về chốt, không theo Trưởng làng. Chuột phải lên đất để dời chốt; `H` lần nữa, Tù Và hoặc Trưởng làng ngất thì về **Bám sát**.
+- Save lên bản 7 (lưu chế độ đội hình); save cũ mở bình thường, vào ở Bám sát. Ô lưu và bảng F3 dời xuống dưới radar.
+
 ### Giao diện
 - HUD: khung nền tối, viền sáng mảnh sau chữ nổi trên bản đồ (tên game, tài nguyên, Áp Lực Sương, Tù Và, dòng phím, thanh kênh, trạng thái lưu), chữ rõ cả ban đêm, khi có bloom và ở mép tilt-shift.
 

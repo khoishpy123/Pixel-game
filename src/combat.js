@@ -5,7 +5,7 @@ import {
   ZONE_MONSTERS, CULLING, HAUL, RESOURCE_ICONS, PATROL, COMBAT, RAID, RING, FENCE, WATCHTOWER, WEAPON_TIERS,
   NIGHT_LIGHTS, PIXELS_PER_METER, ANIM,
 } from './config.js';
-import { stepToward, slideMove, pushOutOfRock, GATES, gatePoint, outsideGateDistance } from './terrain.js';
+import { stepToward, slideMove, pushOutOfRock, isBlocked, GATES, gatePoint, outsideGateDistance } from './terrain.js';
 import { createSpriteMesh, releaseSpriteMesh, getFrames } from './sprites.js';
 import { pickFrame } from './anim.js';
 import { nightMonsterDamageMul, clockTime, dayLight } from './daynight.js';
@@ -358,6 +358,7 @@ function faintChief(state) {
   c.moving = false;
   c.targetId = null;
   state.priorityTargetId = null;
+  releaseHold(state, 'faint'); // đội rút về Đài như luật cũ, Trấn giữ tự tắt
   const lost = {};
   for (const res of Object.keys(c.carried)) {
     const n = Math.floor(c.carried[res] * CHIEF.carriedLossRatio);
@@ -442,10 +443,34 @@ function nearest(from, list, maxDist = Infinity) {
 
 // ---------- Đội hình ----------
 
+// Trấn giữ: hàng trước xòe phía ngoài điểm neo (theo anchor.heading), hàng sau lùi vào trong.
+function holdSlots(state, anchor) {
+  const fx = Math.sin(anchor.heading);
+  const fz = Math.cos(anchor.heading);
+  const H = SQUAD.hold;
+  const slots = new Map();
+  for (const row of ['front', 'back']) {
+    const members = state.entities.filter((e) => e.status === 'ALIVE' && e.squad && ENTITIES[e.type].row === row);
+    const dir = row === 'front' ? 1 : -1;
+    const radius = row === 'front' ? H.frontRadius : H.backRadius;
+    const arc = ((row === 'front' ? H.frontArcDeg : H.backArcDeg) * Math.PI) / 180;
+    members.forEach((e, i) => {
+      const t = members.length === 1 ? 0 : (i / (members.length - 1) - 0.5) * arc;
+      const cos = Math.cos(t);
+      const sin = Math.sin(t);
+      const ux = dir * fx;
+      const uz = dir * fz;
+      slots.set(e.id, { x: anchor.x + (ux * cos + uz * sin) * radius, z: anchor.z + (-ux * sin + uz * cos) * radius });
+    });
+  }
+  return slots;
+}
+
 // Vị trí bán nguyệt sau lưng Trưởng làng: hàng trước = cận chiến, hàng sau = đánh xa.
-// Khi Trưởng làng ngất, cả đội rút về quanh Đài.
+// Khi Trưởng làng ngất, cả đội rút về quanh Đài. Trấn giữ: đứng quanh điểm neo (holdSlots).
 function formationSlots(state) {
   const c = state.chief;
+  if (state.squadStance === 'HOLD' && state.holdAnchor && c.status !== 'FAINTED') return holdSlots(state, state.holdAnchor);
   const fainted = c.status === 'FAINTED';
   const anchor = fainted ? getAltar(state) : c;
   const heading = fainted ? Math.PI : c.heading;
@@ -471,13 +496,17 @@ function formationSlots(state) {
 }
 
 function pickSoldierTarget(state, s) {
-  const c = state.chief;
   // Mục tiêu ưu tiên còn tồn tại nghĩa là chưa chạy xa quá priorityCancelRange (tự hủy ở updateCombat)
   const priority = findEntity(state, state.priorityTargetId);
   if (isAliveMonster(priority)) return priority;
+  // Bám sát: canh quanh Trưởng làng. Trấn giữ: canh quanh điểm neo, mục tiêu ra khỏi dây xích thì quay về chốt.
+  const hold = state.squadStance === 'HOLD' ? state.holdAnchor : null;
+  const center = hold ?? state.chief;
+  const leash = hold ? SQUAD.hold.leashRadius : SQUAD.leashFromChief;
+  const engageR = hold ? SQUAD.hold.engageRadius : SQUAD.engageRadius;
   const current = findEntity(state, s.targetId);
-  if (isAliveMonster(current) && dist(current, c) <= SQUAD.leashFromChief) return current;
-  const nearby = aliveMonsters(state).filter((m) => dist(m, c) <= SQUAD.engageRadius);
+  if (isAliveMonster(current) && dist(current, center) <= leash) return current;
+  const nearby = aliveMonsters(state).filter((m) => dist(m, center) <= engageR);
   return nearest(s, nearby);
 }
 
@@ -719,16 +748,92 @@ function blowHorn(state) {
     e.shieldTimer = HORN.shieldSeconds;
   }
   for (const s of squad) s.targetId = null;
+  releaseHold(state, 'horn'); // Tù Và: bỏ chốt, cả đội tập hợp về Trưởng làng
   state.events.push({ type: 'horn', x: c.x, z: c.z });
+}
+
+// ---------- Chế độ đội hình: Bám sát / Trấn giữ ----------
+
+function squadMembers(state) {
+  return state.entities.filter((e) => kindOf(e) === 'soldier' && e.status === 'ALIVE' && e.squad);
+}
+
+// Hướng hàng trước khi trấn giữ ở (x, z): quay ra xa Đài (phía quái tràn tới); sát Đài thì theo hướng Trưởng làng
+function holdHeading(state, x, z) {
+  const altar = getAltar(state);
+  const dx = x - altar.x;
+  const dz = z - altar.z;
+  return Math.hypot(dx, dz) >= SQUAD.hold.faceAltarMin ? Math.atan2(dx, dz) : state.chief.heading;
+}
+
+// Điểm neo hợp lệ: trong bản đồ, không nằm trong vành đá (đẩy ra chỗ trống gần nhất)
+function anchorAt(state, x, z) {
+  const lim = MAP.halfSize - MAP.walkMargin;
+  const p = { x: Math.max(-lim, Math.min(lim, x)), z: Math.max(-lim, Math.min(lim, z)) };
+  if (isBlocked(p.x, p.z)) pushOutOfRock(p); // phe ta đi xuyên Hàng Rào → chỉ tránh đá
+  return { x: p.x, z: p.z, heading: holdHeading(state, p.x, p.z) };
+}
+
+function releaseHold(state, reason) {
+  if (state.squadStance !== 'HOLD') return;
+  state.squadStance = 'FOLLOW';
+  state.holdAnchor = null;
+  state.events.push({ type: 'squadStance', stance: 'FOLLOW', reason });
+}
+
+function setStance(state, stance) {
+  if (stance === 'TOGGLE') stance = state.squadStance === 'HOLD' ? 'FOLLOW' : 'HOLD';
+  if (stance === 'FOLLOW') {
+    releaseHold(state, 'command');
+    return;
+  }
+  if (stance !== 'HOLD' || state.squadStance === 'HOLD') return;
+  const c = state.chief;
+  if (c.status !== 'ALIVE') {
+    state.events.push({ type: 'stanceFailed', reason: 'fainted' });
+    return;
+  }
+  const squad = squadMembers(state);
+  if (squad.length === 0) {
+    state.events.push({ type: 'stanceFailed', reason: 'noSquad' });
+    return;
+  }
+  // Neo tại tâm đội hình hiện tại
+  const x = squad.reduce((sum, e) => sum + e.x, 0) / squad.length;
+  const z = squad.reduce((sum, e) => sum + e.z, 0) / squad.length;
+  state.squadStance = 'HOLD';
+  state.holdAnchor = anchorAt(state, x, z);
+  state.events.push({ type: 'squadStance', stance: 'HOLD', x: state.holdAnchor.x, z: state.holdAnchor.z });
+}
+
+// Chuột phải lên mặt đất khi đang Trấn giữ: dời điểm neo (trong priorityClickRange quanh Trưởng làng)
+function moveHoldAnchor(state, x, z) {
+  const c = state.chief;
+  if (state.squadStance !== 'HOLD' || c.status !== 'ALIVE' || !Number.isFinite(x) || !Number.isFinite(z)) return;
+  if (Math.hypot(x - c.x, z - c.z) > SQUAD.priorityClickRange) {
+    state.events.push({ type: 'holdTooFar' });
+    return;
+  }
+  state.holdAnchor = anchorAt(state, x, z);
+  for (const s of squadMembers(state)) s.targetId = null; // bỏ mục tiêu cũ, về chốt mới
+  state.events.push({ type: 'holdMoved', x: state.holdAnchor.x, z: state.holdAnchor.z });
 }
 
 // ---------- Quái ----------
 
 // Zone Culling: trại cách Trưởng làng > sleepDistance thì ngủ, < wakeDistance mới thức (có ngưỡng trễ).
-function updateCampSleep(state) {
+// Đang xem xa bằng radar (state.cameraFocus) thì tính cả khoảng cách tới chỗ đang xem, để khu đã quang sương ở xa
+// vẫn thấy quái / Boss thay vì hang trống (khu còn sương thì quái vẫn bị sương che như cũ).
+function cullDistance(state, x, z) {
   const c = state.chief;
+  const f = state.cameraFocus;
+  const d = Math.hypot(x - c.x, z - c.z);
+  return f ? Math.min(d, Math.hypot(x - f.x, z - f.z)) : d;
+}
+
+function updateCampSleep(state) {
   for (const camp of state.camps) {
-    const d = dist(camp, c);
+    const d = cullDistance(state, camp.x, camp.z);
     const asleep = camp.asleep ? d > CULLING.wakeDistance : d > CULLING.sleepDistance;
     if (asleep === camp.asleep) continue;
     camp.asleep = asleep;
@@ -741,7 +846,7 @@ function updateCampSleep(state) {
       m.asleep = false;
       continue;
     }
-    const d = Math.hypot(m.homeX - c.x, m.homeZ - c.z);
+    const d = cullDistance(state, m.homeX, m.homeZ);
     m.asleep = m.asleep ? d > CULLING.wakeDistance : d > CULLING.sleepDistance;
   }
 }
@@ -1155,6 +1260,14 @@ function separate(state) {
 export function handleCommand(state, cmd) {
   if (cmd.type === 'HORN') {
     blowHorn(state);
+    return;
+  }
+  if (cmd.type === 'SET_SQUAD_STANCE') {
+    setStance(state, cmd.stance);
+    return;
+  }
+  if (cmd.type === 'SET_HOLD_ANCHOR') {
+    moveHoldAnchor(state, cmd.x, cmd.z);
     return;
   }
   if (cmd.type !== 'REVIVE') return;

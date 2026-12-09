@@ -414,6 +414,8 @@ export function createNewGame() {
       shieldTimer: 0,
     },
     hornRecallTimer: 0, // > 0: lính đang chạy gấp về sát Trưởng làng
+    squadStance: 'FOLLOW', // FOLLOW: đội hình bám theo Trưởng làng | HOLD: trấn giữ quanh holdAnchor (phím H)
+    holdAnchor: null, // { x, z, heading } khi HOLD — heading: hướng hàng trước quay mặt (rad, vector (sin, cos))
     entities: [...WORLD.spawns, ...startingVillagers(), ...spawns, ...bossSpawns()].map(createEntity),
     nextId: 1, // bộ đếm tạo id cho thực thể sinh ra lúc chơi (nhà, dân được cứu…)
     buildMode: null, // tạm thời: { type, x, z, reason } khi đang đặt công trình — bỏ qua khi lưu
@@ -435,6 +437,10 @@ export function createNewGame() {
       distance: CAMERA.distance,
     },
     selectedEntityId: null, // tạm thời — bỏ qua khi lưu game
+    // Tạm thời (main.js ghi, không lưu): cameraFocus { x, z } khi đang xem xa bằng radar (null = bám Trưởng làng);
+    // cameraView { cx, cz, corners: [{ x, z } ×4] } — tâm rig camera + 4 góc màn hình chiếu xuống đất (radar, nắng)
+    cameraFocus: null,
+    cameraView: null,
     events: [], // logic → ui/fx/audio; main.js xả 1 lần mỗi frame
     commands: [], // ui/input → logic
   };

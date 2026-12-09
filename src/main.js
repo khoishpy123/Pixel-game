@@ -1,6 +1,6 @@
 // Entry point: renderer, camera rig, game loop, nối các module.
 import * as THREE from 'three';
-import { CAMERA, LOOP, ENTITIES, SQUAD, SAVE } from './config.js';
+import { CAMERA, LOOP, ENTITIES, SQUAD, SAVE, MAP } from './config.js';
 import { createNewGame, findEntity } from './state.js';
 import {
   initInput, isHeld, wasPressed, getMoveAxis, consumeWheel, consumeDragX, endInputFrame, getPointer,
@@ -206,7 +206,10 @@ function handleTarget(cmd) {
     return;
   }
   state.priorityTargetId = null;
-  if (result?.groundPoint) showClickPing(result.groundPoint);
+  // Đang Trấn giữ: chuột phải lên mặt đất (kể cả trúng công trình) = dời điểm neo; combat.js kiểm tra tầm 14 m
+  const ground = state.squadStance === 'HOLD' ? (result?.groundPoint ?? groundPointAt(cmd.ndcX, cmd.ndcY)) : result?.groundPoint;
+  if (state.squadStance === 'HOLD' && ground) state.commands.push({ type: 'SET_HOLD_ANCHOR', x: ground.x, z: ground.z });
+  if (ground) showClickPing(ground);
 }
 
 // Lưu game bất đồng bộ: kết quả báo lại qua state.events (saveCode / importFailed). Nạp save / ván mới thì tải lại trang.
@@ -243,13 +246,21 @@ function handleSaveCommand(cmd) {
 }
 const SAVE_COMMANDS = new Set(['EXPORT_SAVE', 'IMPORT_SAVE', 'NEW_GAME', 'RESTORE_BACKUP', 'BACKUP_INFO', 'QUIT_TO_MENU']);
 
+// Bấm / kéo trên radar (minimap.js): camera lướt tới điểm đó, giữ ở đó tới khi Trưởng làng đi (WASD)
+function handleRadarFocus(cmd) {
+  if (!Number.isFinite(cmd.x) || !Number.isFinite(cmd.z)) return;
+  const lim = MAP.halfSize;
+  state.cameraFocus = { x: THREE.MathUtils.clamp(cmd.x, -lim, lim), z: THREE.MathUtils.clamp(cmd.z, -lim, lim) };
+}
+
 function processCommands() {
   for (const cmd of state.commands) {
     if (cmd.type === 'SELECT') handleSelect(cmd);
+    else if (cmd.type === 'RADAR_FOCUS') handleRadarFocus(cmd);
     else if (cmd.type === 'TARGET') handleTarget(cmd);
     else if (SAVE_COMMANDS.has(cmd.type)) handleSaveCommand(cmd);
     else {
-      combatCommand(state, cmd); // HORN, REVIVE
+      combatCommand(state, cmd); // HORN, REVIVE, SET_SQUAD_STANCE, SET_HOLD_ANCHOR
       handleEconomyCommand(state, cmd); // HARVEST, BUILD_TOWER, OPEN_CAGE, OPEN_CHEST, ASSIGN/UNASSIGN_WORKER, BUILD_MODE, BUILD, BUILD_CANCEL, FORGE_WEAPON, FORGE_CLOAK, CRAFT, RECRUIT, UPGRADE_STAR, SET_SQUAD
     }
   }
@@ -267,12 +278,33 @@ function simulate(gameDt, axis) {
 
 function updateCameraRig(dt) {
   const follow = 1 - Math.exp(-CAMERA.followLerp * dt);
-  rig.position.x += (state.chief.x - rig.position.x) * follow;
-  rig.position.z += (state.chief.z - rig.position.z) * follow;
+  const target = state.cameraFocus ?? state.chief; // đang xem xa bằng radar thì lướt tới chỗ đó
+  rig.position.x += (target.x - rig.position.x) * follow;
+  rig.position.z += (target.z - rig.position.z) * follow;
   rig.rotation.y = state.camera.yaw;
 
   viewDistance += (state.camera.distance - viewDistance) * (1 - Math.exp(-CAMERA.zoomLerp * dt));
   placeCamera(viewDistance);
+  updateCameraView();
+}
+
+// Tâm rig + 4 góc màn hình chiếu xuống mặt đất y = 0 → state.cameraView (radar vẽ khung nhìn, world.js đặt nắng)
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const viewHit = new THREE.Vector3();
+const VIEW_CORNERS = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+function updateCameraView() {
+  rig.updateMatrixWorld(true);
+  const view = (state.cameraView ??= { cx: 0, cz: 0, corners: VIEW_CORNERS.map(() => ({ x: 0, z: 0 })) });
+  view.cx = rig.position.x;
+  view.cz = rig.position.z;
+  VIEW_CORNERS.forEach(([nx, ny], i) => {
+    ndc.set(nx, ny);
+    raycaster.setFromCamera(ndc, camera);
+    if (raycaster.ray.intersectPlane(groundPlane, viewHit)) {
+      view.corners[i].x = viewHit.x;
+      view.corners[i].z = viewHit.z;
+    }
+  });
 }
 
 // Chế độ khôi phục: không mô phỏng, không render, không tự lưu — chỉ lệnh lưu và thông báo
@@ -388,7 +420,9 @@ function runFrame(rawDt) {
   updateCameraControls(dt);
   if (stressScene) updateStress(state);
 
-  simulate(gameDt, getMoveAxis());
+  const axis = getMoveAxis();
+  if (axis.x !== 0 || axis.y !== 0) state.cameraFocus = null; // Trưởng làng đi → camera về bám theo
+  simulate(gameDt, axis);
 
   handleFxEvents(state);
   syncUnitMeshes(state, gameDt, dt);
