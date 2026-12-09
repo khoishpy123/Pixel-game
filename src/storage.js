@@ -10,7 +10,7 @@
 //   closing  — vừa ghi save mới / xóa slot, đang chờ tải lại trang: không ghi đè nữa
 // Bản dự phòng (`<slot>-backup`) chỉ được chép từ phiên đang chạy ổn định, không bao giờ từ phiên lỗi.
 import { SAVE, SAVE_VERSION, ENTITIES, ZONE_MONSTERS, WORLD } from './config.js';
-import { createRaidState, createChallengeState, bossSpawns, createEntity, createNewGame, isSoldier } from './state.js';
+import { createRaidState, createChallengeState, createRelicState, bossSpawns, createEntity, createNewGame, isSoldier } from './state.js';
 import { dayNumber } from './daynight.js';
 
 // Trường tạm thời: không lưu, đặt lại khi tải
@@ -24,6 +24,7 @@ const TRANSIENT = {
   priorityTargetId: () => null,
   cameraFocus: () => null,
   cameraView: () => null,
+  totem: () => null, // Cọc Tiêu chỉ đứng vài giây → tải lại thì mất (hồi chiêu vẫn lưu trên Trưởng làng)
 };
 
 // Trường không chứa tiến trình: thiếu thì lấy giá trị của ván mới. Trường tiến trình mà thiếu thì coi save là hỏng.
@@ -45,6 +46,8 @@ const migrate = {
   5: (d) => ({ ...d, challenge: createChallengeState() }),
   // v6 → v7: chế độ đội hình Bám sát / Trấn giữ (save cũ vào ở Bám sát)
   6: (d) => ({ ...d, squadStance: 'FOLLOW', holdAnchor: null }),
+  // v7 → v8: Cổ Vật Tinh Thạch (chưa rèn cái nào)
+  7: (d) => ({ ...d, relics: createRelicState() }),
 };
 
 function rebalanceMonster(e) {
@@ -259,6 +262,9 @@ export function hydrate(data) {
   if (isObject(d.chief.carried)) for (const k of Object.keys(fresh.chief.carried)) d.chief.carried[k] ??= 0;
   fillMissing(d.raid, fresh.raid);
   fillMissing(d.challenge, fresh.challenge);
+  // Cổ Vật: chỉ nhận true / false; hỏng thì coi như chưa rèn (không làm hỏng cả save)
+  if (!isObject(d.relics)) d.relics = createRelicState();
+  for (const k of Object.keys(fresh.relics)) d.relics[k] = d.relics[k] === true;
   // Chế độ đội hình hỏng (điểm neo thiếu / không phải số) thì về Bám sát thay vì coi cả save là lỗi
   const a = d.holdAnchor;
   if (d.squadStance !== 'HOLD' || !isObject(a) || !isNum(a.x) || !isNum(a.z) || !isNum(a.heading)) {

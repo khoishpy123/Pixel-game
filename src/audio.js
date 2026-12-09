@@ -237,6 +237,20 @@ const SOUNDS = {
   tick: () => tone({ type: 'square', from: 1200, duration: 0.04, peak: 0.08 }),
   // Trưởng làng ngất
   faint: () => tone({ type: 'square', from: 420, to: 90, duration: 0.55, peak: 0.15, filter: { type: 'lowpass', frequency: 1400 } }),
+  // Giày Lướt: tiếng gió vút ngắn + ánh tinh thể
+  dash: () => {
+    noise({ duration: 0.16, peak: 0.3, from: 900, to: 4200, q: 2 });
+    tone({ type: 'sine', from: 1400, to: 2400, duration: 0.1, peak: 0.07 });
+  },
+  // Cắm Cọc Tiêu: tiếng gõ cọc xuống đất + hợp âm tinh thể ngân
+  totem: () => {
+    tone({ type: 'triangle', from: 180, to: 110, duration: 0.12, peak: 0.3 });
+    [784, 988, 1175].forEach((f, i) => tone({ type: 'sine', from: f, duration: 0.4, peak: 0.1, delay: 0.06 + i * 0.05 }));
+  },
+  // Xung hồi máu của Cọc Tiêu: tiếng chuông nhỏ, nhẹ
+  totemPulse: () => tone({ type: 'sine', from: 1320, to: 1480, duration: 0.18, peak: 0.06 }),
+  // Né đòn nhờ miễn nhiễm khi lướt
+  dodge: () => tone({ type: 'square', from: 1600, to: 2200, duration: 0.05, peak: 0.05, filter: { type: 'lowpass', frequency: 3000 } }),
   // Hồi sinh / tỉnh lại
   revive: () => [523, 659, 784, 1047].forEach((f, i) => tone({ type: 'sine', from: f, duration: 0.14, peak: 0.2, delay: i * 0.07 })),
   // Báo động Fog Raid: kèn trầm thổi 3 hồi

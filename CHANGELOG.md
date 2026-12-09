@@ -26,6 +26,15 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 - Phím `H` (hoặc nút *Đội hình* cạnh Tù Và): **Trấn giữ** — đội đứng chốt tại chỗ, đánh quái trong 5 m quanh điểm neo rồi về chốt, không theo Trưởng làng. Chuột phải lên đất để dời chốt; `H` lần nữa, Tù Và hoặc Trưởng làng ngất thì về **Bám sát**.
 - Save lên bản 7 (lưu chế độ đội hình); save cũ mở bình thường, vào ở Bám sát. Ô lưu và bảng F3 dời xuống dưới radar.
 
+### Cổ Vật Tinh Thạch & Thách Thức Sương Đêm
+- Lò Rèn có thêm mục **Cổ Vật Tinh Thạch**, rèn 1 lần dùng mãi:
+  - **Giày Lướt Tinh Thạch** (`Q`, 10 Lam Thạch + 2 Mảnh Bản Vẽ): lướt 5.5 m theo hướng đang đi hoặc hướng chuột, né mọi đòn và không bị đẩy lùi trong 0.3 s, để lại vệt bóng lam ngọc. Hồi 6 giây.
+  - **Cọc Tiêu Hồi Phục** (`E`, 10 Hổ Phách + 3 Mảnh Bản Vẽ): cắm cọc tinh thể tại chân Trưởng làng trong 6 giây, mỗi giây phát xung hồi 6% máu cho Trưởng làng và lính trong 4.5 m, kể cả lúc raid. Hồi 18 giây.
+  - Nút kỹ năng có thanh hồi chiêu hiện cạnh nút Đội hình sau khi rèn.
+- **Xoay camera đổi sang `Z` / `C`** (vẫn giữ chuột giữa), nhường `Q` / `E` cho kỹ năng.
+- Thách Thức Sương Đêm: cứ mỗi 4 đợt có **Golem Đá dẫn đầu** ở cửa đông quái nhất, biết đập đất; hạ thì rơi Hổ Phách, Lam Thạch, Đá Rêu.
+- Save lên bản 8 (lưu Cổ Vật đã rèn); save cũ mở bình thường.
+
 ### Giao diện
 - HUD: khung nền tối, viền sáng mảnh sau chữ nổi trên bản đồ (tên game, tài nguyên, Áp Lực Sương, Tù Và, dòng phím, thanh kênh, trạng thái lưu), chữ rõ cả ban đêm, khi có bloom và ở mép tilt-shift.
 

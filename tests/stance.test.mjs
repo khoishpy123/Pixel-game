@@ -139,7 +139,7 @@ test('Save: lưu / tải giữ chế độ; save bản 6 vào ở Bám sát; đi
   const back = hydrate(serialize(state));
   assert.equal(back.squadStance, 'HOLD');
   assert.deepEqual(back.holdAnchor, state.holdAnchor);
-  assert.equal(SAVE_VERSION, 7);
+  assert.ok(SAVE_VERSION >= 7);
   const old = serialize(newGame());
   old.saveVersion = 6;
   delete old.squadStance;

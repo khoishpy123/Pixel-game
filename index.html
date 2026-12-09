@@ -212,9 +212,17 @@
         height: 144px;
         image-rendering: pixelated;
       }
-      #stance {
-        bottom: 66px; /* ngay cạnh khung Tù Và */
+      #skills {
+        bottom: 66px; /* ngay cạnh khung Tù Và: nút đội hình + nút Cổ Vật (Q / E) */
         left: 260px;
+        display: flex;
+        align-items: flex-end;
+        gap: 6px;
+      }
+      #skills > .hud {
+        position: static; /* xếp hàng trong #skills thay vì tự định vị */
+      }
+      #stance {
         padding: 1px 8px 3px;
         font-size: 20px;
         line-height: 1.05;
@@ -234,6 +242,43 @@
       }
       #stance[data-stance='hold'] .stance-text {
         color: #bef264;
+      }
+      .skill {
+        min-width: 96px;
+        padding: 1px 6px 5px;
+        font-size: 20px;
+        line-height: 1.05;
+        background: var(--hud-plate);
+        border: 2px solid var(--hud-edge);
+        box-sizing: border-box;
+        pointer-events: auto;
+        cursor: pointer;
+        user-select: none;
+      }
+      .skill[hidden] {
+        display: none;
+      }
+      .skill .skill-text {
+        color: #99f6e4;
+      }
+      .skill[data-ready='false'] .skill-text {
+        color: #9ca3af;
+      }
+      .skill .skill-bar {
+        height: 8px;
+        margin-top: 2px;
+        background: #0f2f2b;
+        border: 2px solid #0b1410;
+      }
+      .skill .skill-fill {
+        height: 100%;
+        background: #6b7280;
+      }
+      .skill[data-ready='true'] {
+        border-color: #5eead4;
+      }
+      .skill[data-ready='true'] .skill-fill {
+        background: #5eead4;
       }
       #build-menu {
         bottom: 122px; /* góc dưới trái, trên thanh Tù Và — không che chỗ đặt công trình */
@@ -618,15 +663,26 @@
   <body>
     <div id="app"></div>
     <div id="title" class="hud">Làng Rêu Tinh Thạch</div>
-    <div id="hint" class="hud">WASD: di chuyển · Chuột trái: chọn · Chuột phải: mục tiêu ưu tiên / dời chốt · Space: Tù Và · H: trấn giữ · Bấm radar: xem xa · B: xây dựng · Q/E hoặc giữ chuột giữa: xoay · Lăn chuột: zoom · M: âm thanh · Esc: menu · F3: thông số</div>
+    <div id="hint" class="hud">WASD: di chuyển · Chuột trái: chọn · Chuột phải: mục tiêu ưu tiên / dời chốt · Space: Tù Và · Q / E: Cổ Vật · H: trấn giữ · Bấm radar: xem xa · B: xây dựng · Z/C hoặc giữ chuột giữa: xoay · Lăn chuột: zoom · M: âm thanh · Esc: menu · F3: thông số</div>
     <pre id="resources" class="hud"></pre>
     <div id="horn" class="hud">
       <div>Tù Và [Space] · <span class="horn-text">Sẵn sàng</span></div>
       <div class="horn-bar"><div class="horn-fill"></div></div>
     </div>
-    <div id="stance" class="hud" data-stance="follow">
-      <div>Đội hình [H]</div>
-      <div class="stance-text">🏃 Bám sát</div>
+    <div id="skills" class="hud">
+      <div id="stance" class="hud" data-stance="follow">
+        <div>Đội hình [H]</div>
+        <div class="stance-text">🏃 Bám sát</div>
+      </div>
+      <!-- Nút kỹ năng Cổ Vật: chỉ hiện khi đã rèn ở Lò Rèn (ui.js) -->
+      <div id="skill-dash" class="hud skill" data-skill="dash" hidden>
+        <div>[Q] <span class="skill-text">Lướt</span></div>
+        <div class="skill-bar"><div class="skill-fill"></div></div>
+      </div>
+      <div id="skill-totem" class="hud skill" data-skill="totem" hidden>
+        <div>[E] <span class="skill-text">Cọc Tiêu</span></div>
+        <div class="skill-bar"><div class="skill-fill"></div></div>
+      </div>
     </div>
     <div id="radar" class="hud" title="Radar — bấm hoặc kéo để xem xa; đi WASD để camera về Trưởng Làng"></div>
     <div id="raid" class="hud" data-mode="idle">

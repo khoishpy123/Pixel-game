@@ -260,8 +260,12 @@ function processCommands() {
     else if (cmd.type === 'TARGET') handleTarget(cmd);
     else if (SAVE_COMMANDS.has(cmd.type)) handleSaveCommand(cmd);
     else {
-      combatCommand(state, cmd); // HORN, REVIVE, SET_SQUAD_STANCE, SET_HOLD_ANCHOR
-      handleEconomyCommand(state, cmd); // HARVEST, BUILD_TOWER, OPEN_CAGE, OPEN_CHEST, ASSIGN/UNASSIGN_WORKER, BUILD_MODE, BUILD, BUILD_CANCEL, FORGE_WEAPON, FORGE_CLOAK, CRAFT, RECRUIT, UPGRADE_STAR, SET_SQUAD
+      if (cmd.type === 'DASH' && Number.isFinite(cmd.ndcX)) {
+        const p = groundPointAt(cmd.ndcX, cmd.ndcY); // hướng chuột trên mặt đất (combat.js chỉ dùng khi không giữ WASD)
+        if (p) Object.assign(cmd, { aimX: p.x, aimZ: p.z });
+      }
+      combatCommand(state, cmd); // HORN, REVIVE, SET_SQUAD_STANCE, SET_HOLD_ANCHOR, DASH, TOTEM
+      handleEconomyCommand(state, cmd); // HARVEST, BUILD_TOWER, OPEN_CAGE, OPEN_CHEST, ASSIGN/UNASSIGN_WORKER, BUILD_MODE, BUILD, BUILD_CANCEL, FORGE_WEAPON, FORGE_CLOAK, FORGE_RELIC, CRAFT, RECRUIT, UPGRADE_STAR, SET_SQUAD
     }
   }
   state.commands.length = 0;

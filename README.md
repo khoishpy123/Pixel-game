@@ -22,7 +22,8 @@ Game 2.5D HD-Pixel chạy thẳng trên trình duyệt PC: dẫn một đội l�
 | `H` | Đội hình: Bám sát ↔ Trấn giữ tại chỗ |
 | Bấm / kéo radar | Xem xa chỗ đó (đi `WASD` để quay về) |
 | `B` | Bảng xây dựng |
-| `Q` / `E`, giữ chuột giữa | Xoay camera · Con lăn: zoom |
+| `Q` / `E` | Cổ Vật (rèn ở Lò Rèn): `Q` lướt né đòn, `E` cắm Cọc Tiêu hồi máu cả đội |
+| `Z` / `C`, giữ chuột giữa | Xoay camera · Con lăn: zoom |
 | `M` | Bật / tắt nhạc và hiệu ứng âm thanh |
 | `Esc` | Menu tạm dừng (âm lượng, đồ họa Đầy đủ / Nhẹ, hậu kỳ bloom / tilt-shift, hướng dẫn, Save Code) |
 | `F3` | Bảng thông số (FPS, draw call) |
