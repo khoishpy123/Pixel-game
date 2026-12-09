@@ -10,7 +10,7 @@
 //   closing  — vừa ghi save mới / xóa slot, đang chờ tải lại trang: không ghi đè nữa
 // Bản dự phòng (`<slot>-backup`) chỉ được chép từ phiên đang chạy ổn định, không bao giờ từ phiên lỗi.
 import { SAVE, SAVE_VERSION, ENTITIES, ZONE_MONSTERS, WORLD } from './config.js';
-import { createRaidState, createChallengeState, createRelicState, bossSpawns, createEntity, createNewGame, isSoldier } from './state.js';
+import { createRaidState, createChallengeState, createRelicState, bossSpawns, createEntity, createNewGame, isSoldier, campRing } from './state.js';
 import { dayNumber } from './daynight.js';
 
 // Trường tạm thời: không lưu, đặt lại khi tải
@@ -48,7 +48,36 @@ const migrate = {
   6: (d) => ({ ...d, squadStance: 'FOLLOW', holdAnchor: null }),
   // v7 → v8: Cổ Vật Tinh Thạch (chưa rèn cái nào)
   7: (d) => ({ ...d, relics: createRelicState() }),
+  // v8 → v9 (sau 1.3): 5 loại quái mới — trại chưa đánh (mọi con còn sống, đầy máu) đổi sang đội hình mới
+  8: (d) => ({ ...d, entities: Array.isArray(d.entities) ? refreshUntouchedCamps(d.entities) : d.entities }),
 };
+
+// Trại mà người chơi chưa đụng tới: đổi loại quái theo ZONE_MONSTERS[vùng].camp, giữ id / chỗ đứng / trạng thái ngủ.
+// Trại đã đánh dở hoặc đã dọn giữ nguyên (không hồi quái đã chết, không đổi quái đang bị thương).
+function refreshUntouchedCamps(entities) {
+  const byCamp = new Map();
+  for (const e of entities) {
+    if (!e?.campId || ENTITIES[e.type]?.kind !== 'monster') continue;
+    if (!byCamp.has(e.campId)) byCamp.set(e.campId, []);
+    byCamp.get(e.campId).push(e);
+  }
+  const swap = new Map(); // id → loại mới
+  for (const [campId, members] of byCamp) {
+    const untouched = members.every((e) => e.status === 'ALIVE' && e.hp === e.maxHp && !e.targetId && !e.returning);
+    const zone = members[0].level;
+    if (!untouched || !ZONE_MONSTERS[zone]?.camp) continue;
+    const ring = campRing(zone, campId);
+    if (members.filter((e) => e.type !== 'beetleLord').length !== ring.length) continue; // khác cỡ trại → để nguyên
+    for (const r of ring) swap.set(r.id, r.type);
+  }
+  return entities.map((e) => {
+    const type = swap.get(e?.id);
+    if (!type || type === e.type) return e;
+    const scale = ZONE_MONSTERS[e.level] ?? { hpMul: 1 };
+    const maxHp = Math.round(ENTITIES[type].maxHp * scale.hpMul);
+    return { ...e, type, maxHp, hp: maxHp };
+  });
+}
 
 function rebalanceMonster(e) {
   const def = ENTITIES[e?.type];

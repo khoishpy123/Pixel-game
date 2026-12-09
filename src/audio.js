@@ -263,6 +263,10 @@ const SOUNDS = {
   },
   // Chòi Canh bắn tia: tiếng "vút" tinh thể cao, nhẹ
   beam: () => tone({ type: 'sine', from: 1800, to: 2600, duration: 0.07, peak: 0.07 }),
+  // Quái mới (sau 1.3): Dơi lướt rít, Bọ Nổ gồng xì xì, Pháp Sư Sương Mù phát sóng (trầm, khác tiếng hồi máu phe ta)
+  shriek: () => tone({ type: 'square', from: 2400, to: 1300, duration: 0.12, peak: 0.07, filter: { type: 'lowpass', frequency: 3500 } }),
+  fuse: () => noise({ duration: 0.6, peak: 0.12, from: 5200, to: 2200, q: 2 }),
+  ward: () => [392, 311].forEach((f, i) => tone({ type: 'triangle', from: f, to: f * 0.92, duration: 0.22, peak: 0.12, delay: i * 0.09 })),
   // Quái đập Hàng Rào: tiếng gỗ bị nện
   bash: () => {
     tone({ type: 'triangle', from: 140, to: 90, duration: 0.09, peak: 0.35 });
