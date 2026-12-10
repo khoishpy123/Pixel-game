@@ -832,7 +832,7 @@ function updateEntityCard(state) {
     : null;
   const actionKey = JSON.stringify([
     entity.id, dead.map((d) => d.id), crystals, state.raidActive, towerReason, cageReason, assignReason,
-    def.kind === 'node' ? workersAt(state, entity.id).length : null, state.channel !== null, chestReason, forgeKey,
+    def.kind === 'node' ? workersAt(state, entity.id).length : null, state.channel !== null, chestReason, state.chief.status, forgeKey,
     campKey, soldierKey, coreKey, challengeKey,
   ]);
   const key = JSON.stringify([entity.id, hp, entity.status, lines]);
@@ -996,18 +996,32 @@ function renderWorkerActions(state, node, reason) {
   }
 }
 
+// Ở xa (chỉ thiếu tầm) thì nút vẫn bấm được: Trưởng làng tự đi tới rồi kênh (economy.js approachInstead)
+function canApproach(state, reason) {
+  return reason === 'far' && state.chief.status === 'ALIVE';
+}
+
+function channelLabel(state, reason, seconds, reasons, ...args) {
+  if (canApproach(state, reason)) return `Đi tới rồi kênh ${seconds} giây`;
+  return reason ? reasons[reason](...args) : `Kênh ${seconds} giây, đứng yên`;
+}
+
+function channelBlocked(state, reason) {
+  return (reason !== null && !canApproach(state, reason)) || state.channel !== null;
+}
+
 function renderCageAction(state, cage, reason) {
   cardReviveEl.replaceChildren();
   cardReviveEl.style.display = 'block';
-  const label = reason ? CAGE_REASONS[reason]() : `Kênh ${CAGE.channelSeconds} giây, đứng yên`;
-  cardReviveEl.append(actionRow(label, [actionButton('Phá lồng', { cage: cage.id }, reason !== null || state.channel !== null)]));
+  const label = channelLabel(state, reason, CAGE.channelSeconds, CAGE_REASONS);
+  cardReviveEl.append(actionRow(label, [actionButton('Phá lồng', { cage: cage.id }, channelBlocked(state, reason))]));
 }
 
 function renderChestAction(state, chest, reason) {
   cardReviveEl.replaceChildren();
   cardReviveEl.style.display = 'block';
-  const label = reason ? CHEST_REASONS[reason]() : `Kênh ${CHEST.channelSeconds} giây, đứng yên`;
-  cardReviveEl.append(actionRow(label, [actionButton('Mở rương', { chest: chest.id }, reason !== null || state.channel !== null)]));
+  const label = channelLabel(state, reason, CHEST.channelSeconds, CHEST_REASONS);
+  cardReviveEl.append(actionRow(label, [actionButton('Mở rương', { chest: chest.id }, channelBlocked(state, reason))]));
 }
 
 // Một dòng của bảng Lò Rèn: tên + dòng phụ (chi phí) bên trái, nút bên phải
@@ -1172,11 +1186,11 @@ function renderTowerAction(state, pedestal, reason) {
   const row = document.createElement('div');
   row.className = 'revive-row';
   const label = document.createElement('span');
-  label.textContent = reason ? TOWER_REASONS[reason](state, pedestal) : `Kênh ${TOWER.channelSeconds} giây, đứng yên`;
+  label.textContent = channelLabel(state, reason, TOWER.channelSeconds, TOWER_REASONS, state, pedestal);
   const button = document.createElement('button');
   button.dataset.tower = pedestal.id;
   button.textContent = pedestal.tower === 'OFF' ? 'Thắp lại' : 'Thắp Trụ';
-  button.disabled = reason !== null || state.channel !== null;
+  button.disabled = channelBlocked(state, reason);
   row.append(label, button);
   cardReviveEl.append(row);
 }

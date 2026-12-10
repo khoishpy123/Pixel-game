@@ -52,7 +52,8 @@ export const KEYBINDS = {
 // Bảng phím tắt: dùng chung cho Hướng dẫn (menu.js) và bảng [?] / giữ Tab (ui.js) — sửa một chỗ.
 export const KEY_HELP = [
   ['WASD / mũi tên', 'Di chuyển Trưởng làng, đội lính tự bám theo'],
-  ['Chuột trái', 'Chọn, khai thác gỗ / đá, mở bảng công trình'],
+  ['Chuột trái', 'Chọn, khai thác gỗ / đá, mở bảng công trình; mỏ ở xa: tự đi tới'],
+  ['Chuột trái (đất trống)', 'Di chuyển Trưởng làng tới đó; giữ để đi theo con trỏ'],
   ['Chuột phải', 'Đặt quái làm mục tiêu ưu tiên cho cả đội; lên đất khi trấn giữ: dời chốt'],
   ['Space', 'Tù Và: gọi cả đội lùi về, có khiên'],
   ['H', 'Đội hình Bám sát ↔ Trấn giữ tại chỗ'],
@@ -993,6 +994,13 @@ export const CHIEF = {
   wakeHpRatio: 0.5,
   carriedLossRatio: 0.5, // tỉ lệ đồ mang theo bị mất
   wakeOffset: { x: 2, z: 2.5 }, // chỗ tỉnh lại, tính từ Đài
+  // Đi bằng chuột trái (song song WASD): đi qua stepToward (vòng qua cửa ngõ như mọi đơn vị)
+  clickMove: {
+    arriveRadius: 0.35, // m — tới trong bán kính này là dừng
+    stuckSeconds: 0.4, // đi được dưới minProgressRatio quãng đường chuẩn liên tục chừng này giây = kẹt → bỏ đích
+    minProgressRatio: 0.25,
+    reachMargin: 0.4, // m — bấm mỏ / nút bệ, lồng, rương ở xa: dừng trong tầm tương tác trừ khoảng này rồi tự làm
+  },
 };
 
 export const SQUAD = {
@@ -1311,7 +1319,7 @@ export const SELECTION = {
   targetPulseSpeed: 9,
   priorityRingScale: 1.15, // vòng mục tiêu ưu tiên to hơn vòng chọn
   priorityPulseAmount: 0.12,
-  colors: { ally: 0xfde68a, enemy: 0xf87171, ping: 0xe7f5dc, priority: 0xfb923c, aura: 0x5eead4, range: 0xa7f3d0, slam: 0xef4444, beam: 0xc026d3 },
+  colors: { ally: 0xfde68a, enemy: 0xf87171, ping: 0xe7f5dc, movePing: 0x22d3ee, priority: 0xfb923c, aura: 0x5eead4, range: 0xa7f3d0, slam: 0xef4444, beam: 0xc026d3 },
 };
 
 export const LIGHTING = {

@@ -3,11 +3,12 @@
 // Không chạm DOM — báo ra ngoài bằng state.events.
 import {
   ENTITIES, NODES, TOWER, BUILD, VILLAGE, MAP, HAUL, CAGE, CHEST, LOOT, FORGE, ITEMS, WEAPON_CLASSES, WEAPON_TIERS,
-  TRAINING, COMMANDER_CLOAK, FENCE, WATCHTOWER, RING, RELICS,
+  TRAINING, COMMANDER_CLOAK, FENCE, WATCHTOWER, RING, RELICS, CHIEF,
 } from './config.js';
 import {
   findEntity, campCleared, addEntity, removeEntity, sectorOf, isSectorLit, nodeMaxStock, nodeRegenSeconds,
   populationOf, capacityOf, isNodeWorkable, maxHpOf, newId, rollLoot, isSoldier, squadCap, squadCount, fillSquad, fenceMaxHp,
+  moveTarget,
 } from './state.js';
 import { stepToward, isRingCellAt, GATES, gatePoint } from './terrain.js';
 import { handleRaidCommand } from './raid.js';
@@ -71,6 +72,7 @@ export function chestBlockReason(state, chest) {
 
 function startChannel(state, kind, target, duration) {
   if (state.channel) return false;
+  state.chiefMoveTarget = null; // đang đi bằng chuột thì dừng lại để kênh (đi tiếp sẽ ngắt kênh)
   state.channel = { kind, targetId: target.id, t: 0, duration, hp: state.chief.hp };
   state.events.push({ type: 'channelStart', kind, id: target.id });
   return true;
@@ -731,6 +733,15 @@ function setSquad(state, unit, inSquad) {
 
 // ---------- Lệnh ----------
 
+// Bấm mỏ / nút bệ, lồng, rương khi Trưởng làng ở ngoài tầm: tự đi tới (chuột) rồi đẩy lại lệnh khi tới nơi.
+// Lệnh đẩy lại mang approached → nếu vẫn xa (kẹt) thì báo lỗi như cũ, không đi vòng mãi. Trả true nếu đã cho đi.
+function approachInstead(state, cmd, target, range) {
+  if (cmd.approached || state.chief.status !== 'ALIVE') return false;
+  const stopAt = Math.max(CHIEF.clickMove.arriveRadius, range - CHIEF.clickMove.reachMargin);
+  state.chiefMoveTarget = moveTarget(target.x, target.z, { stopAt, act: { type: cmd.type, id: target.id } });
+  return true;
+}
+
 export function handleEconomyCommand(state, cmd) {
   if (cmd.type === 'START_CHALLENGE' || cmd.type === 'QUIT_CHALLENGE') {
     handleRaidCommand(state, cmd); // Thách Thức Sương Đêm: logic ở raid.js
@@ -759,12 +770,12 @@ export function handleEconomyCommand(state, cmd) {
       state.events.push({ type: 'nodeLocked', id: node.id });
       return;
     }
-    if (dist(state.chief, node) > NODES.harvestRange) {
-      state.events.push({ type: 'harvestTooFar', id: node.id });
-      return;
-    }
     if (node.stock <= 0) {
       state.events.push({ type: 'nodeEmpty', id: node.id });
+      return;
+    }
+    if (dist(state.chief, node) > NODES.harvestRange) {
+      if (!approachInstead(state, cmd, node, NODES.harvestRange)) state.events.push({ type: 'harvestTooFar', id: node.id });
       return;
     }
     startChannel(state, 'harvest', node, NODES.harvestSeconds);
@@ -772,6 +783,7 @@ export function handleEconomyCommand(state, cmd) {
     const pedestal = findEntity(state, cmd.id);
     if (!pedestal || ENTITIES[pedestal.type].kind !== 'pedestal') return;
     const reason = towerBlockReason(state, pedestal);
+    if (reason === 'far' && approachInstead(state, cmd, pedestal, TOWER.interactRange)) return;
     if (reason) {
       state.events.push({ type: 'towerFailed', id: pedestal.id, reason });
       return;
@@ -781,6 +793,7 @@ export function handleEconomyCommand(state, cmd) {
     const cage = findEntity(state, cmd.id);
     if (!cage || ENTITIES[cage.type].kind !== 'cage') return;
     const reason = cageBlockReason(state, cage);
+    if (reason === 'far' && approachInstead(state, cmd, cage, CAGE.interactRange)) return;
     if (reason) {
       state.events.push({ type: 'cageFailed', id: cage.id, reason });
       return;
@@ -790,6 +803,7 @@ export function handleEconomyCommand(state, cmd) {
     const chest = findEntity(state, cmd.id);
     if (!chest || ENTITIES[chest.type].kind !== 'chest') return;
     const reason = chestBlockReason(state, chest);
+    if (reason === 'far' && approachInstead(state, cmd, chest, CHEST.interactRange)) return;
     if (reason) {
       state.events.push({ type: 'chestFailed', id: chest.id, reason });
       return;

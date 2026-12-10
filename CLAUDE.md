@@ -67,7 +67,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 
 **Quy tắc phụ thuộc (Dependency Rules):**
 - `config.js` không import bất kỳ module nào khác.
-- `terrain.js` chỉ import `config.js`, gồm hàm thuần (không mesh, không state): ô đá, va chạm (`slideMove`, `pushOutOfRock`) và chỉ đường qua cửa (`stepToward`). **Mọi bước đi của đơn vị** đi qua `stepToward()` (`moveToward` ở `combat.js`, `walkTo` ở `economy.js`); Trưởng làng đi WASD dùng `slideMove()`. `world.js` đọc `rockCells()` để vẽ đá.
+- `terrain.js` chỉ import `config.js`, gồm hàm thuần (không mesh, không state): ô đá, va chạm (`slideMove`, `pushOutOfRock`) và chỉ đường qua cửa (`stepToward`). **Mọi bước đi của đơn vị** đi qua `stepToward()` (`moveToward` ở `combat.js`, `walkTo` ở `economy.js`); Trưởng làng đi WASD dùng `slideMove()`, đi bằng chuột trái dùng `stepToward()` (`followMoveTarget` ở `combat.js`). `world.js` đọc `rockCells()` để vẽ đá.
   - Chi tiết mặt nạ cửa bịt (Hàng Rào): `docs/architecture.md` › Va chạm & chỉ đường (`terrain.js`).
 - `daynight.js` chỉ import `config.js`, gồm hàm thuần tính từ `state.time` (không lưu trạng thái riêng); `world.js` đọc để chỉnh ánh sáng, `raid.js` / `combat.js` đọc hệ số ban đêm.
 - `lighting.js` (M6) chỉ import `config.js`: hàm thuần đọc `state` → danh sách nguồn sáng, không mesh, không giữ trạng thái; `world.js` đưa kết quả vào vũng sáng mặt đất, đèn lồng và đèn dùng chung. `anim.js` (M6) cũng thuần, chỉ import `config.js`; `combat.js` áp kết quả lên mesh. Thời gian khung hình / đèn đang chuyển nằm ở mesh hoặc module hiển thị, **không vào `state`**.
