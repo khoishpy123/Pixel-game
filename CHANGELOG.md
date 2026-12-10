@@ -4,6 +4,10 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 
 ## Chưa phát hành
 
+### Dễ nhìn hơn
+- Điểm thu hoạch (Gỗ, Đá, Vườn Nấm, mỏ đã thắp trụ) còn hàng hiện viền pixel vàng nhạt khi Trưởng làng đến gần (`5 m`); đứng trong tầm khai thác thì viền đậm hơn và lấp lánh. Ban đêm viền sáng rõ hơn. Điểm đã cạn vẫn xám, không có viền.
+- Radar hiện ô nhỏ cho điểm khai thác, màu theo tài nguyên (gỗ nâu cam, đá trắng, nấm hồng, quặng theo màu quặng); cạn thì xám.
+
 ### Sửa lỗi
 - Bảng xây dựng (`B`) không còn che chỗ đặt: chọn công trình thì bảng ẩn, chỉ còn dòng gợi ý ở đáy màn hình (tên công trình, đặt được hay vì sao không — chữ đỏ khi không đặt được). Đặt xong, chuột phải hoặc `Esc` thì đóng hẳn bảng.
 - Bảng xây dựng gọn hơn: mỗi công trình 1 dòng (tên, số đã xây, giá bằng icon Gỗ / Đá); rê chuột lên dòng xám để xem vì sao chưa xây được.
