@@ -96,7 +96,7 @@ export function nearGate(x, z, clear) {
   return GATES.some((g) => x * g.dx + z * g.dz > 0 && Math.abs(x * g.lx + z * g.lz - RING.gateCenter) < clear);
 }
 
-// Mỗi ô đá 1 mảnh tường: [{ sprite, x, z, scale }]. Bỏ ô có Trụ Cổng; cọc gỗ gần cửa đổi thành tường chính.
+// Mỗi ô đá 1 mảnh tường: [{ sprite, x, z, scale, scaleX }]. Bỏ ô có Trụ Cổng; cọc gỗ gần cửa đổi thành tường chính.
 // Luôn rút đủ 4 số mỗi ô → đổi luật một ô không làm lệch các ô sau.
 export function wallPlacements() {
   const W = RING.wall;
@@ -120,7 +120,9 @@ export function wallPlacements() {
       }
     }
     if (sprite === W.stakeSprite && nearGate(c.x, c.z, W.stakeGateClear)) sprite = W.variants[0].sprite;
-    out.push({ sprite, x: c.x + dx * W.jitter, z: c.z + dz * W.jitter, scale: W.scale[0] + size * (W.scale[1] - W.scale[0]) });
+    out.push({
+      sprite, x: c.x + dx * W.jitter, z: c.z + dz * W.jitter, scale: W.scale[0] + size * (W.scale[1] - W.scale[0]), scaleX: W.widthScale,
+    });
   }
   return out;
 }
