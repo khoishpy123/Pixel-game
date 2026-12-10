@@ -143,6 +143,7 @@ export function initUI(state, slot) {
     if (button.dataset.cage) state.commands.push({ type: 'OPEN_CAGE', id: button.dataset.cage });
     if (button.dataset.chest) state.commands.push({ type: 'OPEN_CHEST', id: button.dataset.chest });
     if (button.dataset.ruin) state.commands.push({ type: 'RESTORE_RUIN', id: button.dataset.ruin });
+    if (button.dataset.collect) state.commands.push({ type: 'COLLECT_PRODUCE', id: button.dataset.collect });
     if (button.dataset.forge) state.commands.push({ type: 'FORGE_WEAPON', weaponClass: button.dataset.forge });
     if (button.dataset.core) state.commands.push({ type: 'UPGRADE_CORE', id: button.dataset.core });
     if (button.dataset.craft) state.commands.push({ type: 'CRAFT', recipe: button.dataset.craft });
@@ -484,7 +485,10 @@ function handleEvent(state, ev) {
     if (Object.keys(ev.items).length > 0) parts.push(formatItems(ev.items));
     if (Object.keys(ev.resources).length > 0) parts.push(`${formatItems(ev.resources)} (mang theo)`);
     text = `Mở rương: ${parts.join(' · ') || 'trống'}`;
-  } else if (ev.type === 'itemsGained') text = `Nhận được: ${formatItems(ev.items)}`;
+  } else if (ev.type === 'itemsGained' || ev.type === 'produceCollected') text = `Nhận được: ${formatItems(ev.items)}`;
+  else if (ev.type === 'produced') {
+    text = `${nameOf(state, ev.id)} kết tinh 1 ${itemName(ev.item)} (${ev.stored}/${ev.cap}) — bấm vào để nhận`;
+  }
   else if (ev.type === 'forged') text = `Đã rèn vũ khí ${weaponClassName(ev.weaponClass)} lên bậc ${ev.name}`;
   else if (ev.type === 'crafted') text = `Đã rèn ${ev.amount} ${itemName(ev.item)}`;
   else if (ev.type === 'forgeFailed') text = FORGE_REASONS[ev.reason]();
@@ -849,7 +853,7 @@ function updateEntityCard(state) {
   const actionKey = JSON.stringify([
     entity.id, dead.map((d) => d.id), crystals, state.raidActive, towerReason, cageReason, assignReason,
     def.kind === 'node' ? workersAt(state, entity.id).length : null, state.channel !== null, chestReason, state.chief.status, forgeKey,
-    campKey, soldierKey, coreKey, challengeKey, ruinReason,
+    campKey, soldierKey, coreKey, challengeKey, ruinReason, def.produces ? entity.stored : null,
   ]);
   const key = JSON.stringify([entity.id, hp, entity.status, lines]);
   if (actionKey !== cardActionKey) {
@@ -863,6 +867,7 @@ function updateEntityCard(state) {
     else if (entity.type === 'watchtower') renderWatchtower(state, entity);
     else if (def.kind === 'soldier') renderSoldierActions(state, entity);
     else if (def.kind === 'node') renderWorkerActions(state, entity, assignReason);
+    else if (def.produces) renderProduceAction(state, entity);
     else renderReviveList(state, dead, crystals);
   }
   if (key === cardKey) return;
@@ -942,7 +947,15 @@ function cardLines(state, e, def) {
     const s = sectorOf(e.x, e.z);
     if (s) lines.push(sectorName(s.zone, s.quadrant));
     lines.push(`Dựng lại thành ${BUILD.buildings[def.restores].name}`);
-    lines.push(`Chi phí (từ kho): ${formatItems(ruinCost(e))} · ${Math.round(RUINS.costMul * 100)}% giá xây mới`);
+    const share = def.restoreCost ? '' : ` · ${Math.round(RUINS.costMul * 100)}% giá xây mới`;
+    lines.push(`Chi phí (từ kho): ${formatItems(ruinCost(e))}${share}`);
+  }
+  if (def.produces) {
+    const p = def.produces;
+    const left = Math.ceil(p.seconds - e.produceTimer);
+    const next = e.stored >= p.cap ? 'đã đầy, nhận để tiếp tục' : `viên kế tiếp sau ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    lines.push(`Kết tinh 1 ${itemName(p.item)} mỗi ${Math.round(p.seconds / 60)} phút · giữ tối đa ${p.cap}`);
+    lines.push(`Đang có ${e.stored}/${p.cap} · ${next}`);
   }
   if (e.type === 'forge') lines.push('Rèn từ xa được · bậc vũ khí áp cho cả binh chủng');
   if (e.type === 'trainingCamp') {
@@ -1045,6 +1058,15 @@ function renderChestAction(state, chest, reason) {
   cardReviveEl.style.display = 'block';
   const label = channelLabel(state, reason, CHEST.channelSeconds, CHEST_REASONS);
   cardReviveEl.append(actionRow(label, [actionButton('Mở rương', { chest: chest.id }, channelBlocked(state, reason))]));
+}
+
+// Công trình tự sinh vật phẩm (Đền Tinh Thạch): nhận từ xa được
+function renderProduceAction(state, e) {
+  cardReviveEl.replaceChildren();
+  cardReviveEl.style.display = 'block';
+  const p = ENTITIES[e.type].produces;
+  const label = e.stored > 0 ? `${e.stored} ${itemName(p.item)} chờ nhận` : 'Chưa có gì để nhận';
+  cardReviveEl.append(actionRow(label, [actionButton('Nhận', { collect: e.id }, e.stored <= 0)]));
 }
 
 // Phế tích: tái thiết ngay (không kênh); ở xa thì nút vẫn bấm được — Trưởng làng tự đi tới

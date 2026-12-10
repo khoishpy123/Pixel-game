@@ -295,7 +295,9 @@ function placeBuilding(state, type, x, z) {
 
 // Chi phí tái thiết: RUINS.costMul × giá xây mới của công trình sẽ dựng, làm tròn từng loại
 export function ruinCost(ruin) {
-  const cost = BUILD.buildings[ENTITIES[ruin.type].restores].cost;
+  const def = ENTITIES[ruin.type];
+  if (def.restoreCost) return { ...def.restoreCost }; // Đền: giá cố định
+  const cost = BUILD.buildings[def.restores].cost;
   return Object.fromEntries(Object.entries(cost).map(([k, n]) => [k, Math.round(n * RUINS.costMul)]));
 }
 
@@ -318,6 +320,30 @@ function restoreRuin(state, ruin) {
   const e = createBuilding(state, type, ruin.x, ruin.z);
   if (selected) state.selectedEntityId = e.id; // thẻ thông tin chuyển sang công trình vừa dựng
   state.events.push({ type: 'built', id: e.id, building: type, x: e.x, z: e.z, restored: true, ruin: ruin.type });
+}
+
+// ---------- Công trình tự sinh vật phẩm (trường produces, vd. Đền Tinh Thạch) ----------
+
+function updateProducers(state, dt) {
+  for (const e of state.entities) {
+    const p = ENTITIES[e.type].produces;
+    if (!p || e.stored >= p.cap) continue;
+    e.produceTimer += dt;
+    if (e.produceTimer < p.seconds) continue;
+    e.produceTimer -= p.seconds;
+    e.stored += 1;
+    if (e.stored >= p.cap) e.produceTimer = 0; // đầy thì ngừng tích
+    state.events.push({ type: 'produced', id: e.id, item: p.item, stored: e.stored, cap: p.cap });
+  }
+}
+
+function collectProduce(state, e) {
+  const p = ENTITIES[e.type].produces;
+  if (!p || e.stored <= 0) return;
+  const n = e.stored;
+  state.items[p.item] = (state.items[p.item] ?? 0) + n;
+  e.stored = 0;
+  state.events.push({ type: 'produceCollected', id: e.id, items: { [p.item]: n }, x: e.x, z: e.z });
 }
 
 // ---------- Dân làng: nhàn rỗi, khuân vác, bỏ chạy ----------
@@ -858,6 +884,9 @@ export function handleEconomyCommand(state, cmd) {
       return;
     }
     restoreRuin(state, ruin);
+  } else if (cmd.type === 'COLLECT_PRODUCE') {
+    const e = findEntity(state, cmd.id);
+    if (e) collectProduce(state, e);
   } else if (cmd.type === 'UPGRADE_CORE') {
     const tower = findEntity(state, cmd.id);
     if (tower?.type === 'watchtower') upgradeCore(state, tower);
@@ -902,6 +931,7 @@ export function updateEconomy(state, dt) {
     }
     if (e.stock >= max) e.regenTimer = 0;
   }
+  updateProducers(state, dt);
   updateVillagers(state, dt);
   updateChannel(state, dt);
 }

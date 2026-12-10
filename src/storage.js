@@ -55,6 +55,8 @@ const migrate = {
   8: (d) => ({ ...d, entities: Array.isArray(d.entities) ? refreshUntouchedCamps(d.entities) : d.entities }),
   // v9 → v10 (sau 1.3): 4 phế tích tái thiết ở Vùng 1 — bỏ qua phế tích mà người chơi đã xây công trình đè lên nền móng
   9: (d) => ({ ...d, entities: Array.isArray(d.entities) ? withRuins(d.entities) : d.entities }),
+  // v10 → v11 (sau 1.3): thêm phế tích Đền Tinh Thạch Vỡ ở Vùng 2 (cùng luật bỏ qua như trên)
+  10: (d) => ({ ...d, entities: Array.isArray(d.entities) ? withRuins(d.entities) : d.entities }),
 };
 
 // Nền móng (m) theo BUILD.buildings[type].cells — chỉ dùng để so chồng lấn khi migrate (Hàng Rào ở cửa, không tới Vùng 1)

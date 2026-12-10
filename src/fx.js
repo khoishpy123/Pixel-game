@@ -579,6 +579,8 @@ export function handleFxEvents(state) {
       if (ev.restored) sparkle(ev.x, ev.z, FX.sparkleBurst); // tái thiết phế tích
       requestShake(FX.hornShake);
       playSound('deposit');
+    } else if (ev.type === 'produceCollected') {
+      playSound('pickup');
     } else if (ev.type === 'channelStart') {
       playSound('tick');
     } else if (ev.type === 'cageOpened') {
