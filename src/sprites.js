@@ -1820,6 +1820,62 @@ const SPRITES = {
   },
 
   // ----- Làng -----
+  // Rùa Đá Thồ Hàng (sau 1.3, 40×28): mai đá xám phủ rêu, thồ thùng gỗ + bao tải buộc dây, mẩu Lam Thạch trên mai,
+  // đầu ô liu thò ra bên phải, 4 chân ngắn. Khung: bước chậm nặng nề (thân hạ 1 px), không đánh, không chết (như dân).
+  packTurtle: {
+    w: 40,
+    h: 28,
+    frames: { kind: 'beast', legRow: 22, lift: 1, heavy: true, attack: { rect: [30, 10, 40, 22], windup: [-1, 0], strike: [1, 0] }, death: 'flip' },
+    draw(p) {
+      const skin = ['#1f2a14', '#3f5a2a', '#5f7d3a', '#8aa856'];
+      const stone = ['#1c1917', '#57534e', '#78716c', '#a8a29e'];
+      const moss = ['#1a2e05', '#365314', '#4d7c0f', '#84cc16'];
+      const wood = ['#3a2410', '#6b4423', '#8b5a2b', '#b07a3e'];
+      const sack = ['#4a3b22', '#8a7048', '#b0925c', '#d6bb85'];
+      const rope = '#c49a5a';
+      // chân phía xa (tối), đuôi ngắn
+      p.block(9, 20, 4, 5, [skin[0], skin[0], skin[1], skin[1]]);
+      p.block(24, 20, 4, 5, [skin[0], skin[0], skin[1], skin[1]]);
+      p.pts([[3, 20], [4, 20], [4, 21], [5, 21], [5, 19]], skin[1]);
+      // cổ + đầu (bên phải, đón nắng)
+      p.block(29, 15, 4, 5, skin);
+      p.orb(34.5, 15.5, 4.5, 3.6, skin);
+      p.rect(35, 17, 4, 1, skin[0]); // miệng
+      p.rect(35, 14, 2, 2, '#14100d'); // mắt
+      p.px(36, 14, '#f5f5dc');
+      p.pts([[33, 13], [34, 12], [37, 12]], skin[3]);
+      // mai đá: vòm lớn, chân mai tối
+      const dome = (x, y) => y <= 21;
+      p.orb(18, 17, 14, 8.5, stone, dome);
+      p.rect(5, 20, 27, 2, stone[1]);
+      p.rect(5, 21, 27, 1, stone[0]);
+      for (const x of [9, 15, 21, 27]) p.rect(x, 19, 1, 2, stone[0]); // rãnh phiến chân mai
+      // vết nứt chia phiến trên mai
+      p.pts([[11, 14], [12, 15], [12, 16], [20, 12], [21, 13], [21, 14], [26, 15], [27, 16]], stone[0]);
+      p.pts([[13, 15], [22, 13], [28, 15]], stone[3]);
+      // rêu phủ mép trên mai, rủ xuống vài sợi
+      p.orb(9.5, 13, 4, 2, moss);
+      p.orb(28, 13.5, 4, 2, moss);
+      for (const [x, y, h] of [[6, 14, 3], [8, 15, 2], [29, 15, 2], [31, 15, 3]]) p.rect(x, y, 1, h, moss[1]);
+      p.pts([[9, 11], [27, 12]], moss[3]);
+      // mẩu Lam Thạch mọc trên mai (phát sáng khi bật Bloom)
+      crystal(p, 31, 9, 13, (y) => 1 + (y - 9) * 0.3, ['#0c4a6e', '#38bdf8', '#7dd3fc', '#e0f2fe']);
+      // hàng thồ: thùng gỗ + bao tải, dây buộc vắt qua mai
+      p.block(10, 4, 9, 7, wood, { top: true });
+      p.rect(10, 7, 9, 1, wood[1]);
+      p.pts([[11, 5], [17, 9]], wood[0]);
+      p.orb(23, 8, 4.5, 3.8, sack);
+      p.rect(22, 4, 2, 1, sack[1]); // miệng bao buộc túm
+      p.px(23, 3, sack[3]);
+      p.rect(14, 11, 1, 9, rope);
+      p.rect(23, 11, 1, 8, rope);
+      p.rect(10, 9, 9, 1, rope);
+      // chân phía gần: chân cột, móng sáng
+      p.block(7, 21, 5, 6, skin);
+      p.block(22, 21, 5, 6, skin);
+      p.pts([[7, 26], [9, 26], [22, 26], [24, 26]], skin[3]);
+    },
+  },
   villager: {
     w: 32,
     h: 32,

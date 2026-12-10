@@ -2,7 +2,7 @@
 import {
   ENTITIES, RESOURCES, ITEMS, WEAPON_TIERS, UI, HORN, NODES, TOWER, BUILD, HAUL, CAGE, CHEST, FORGE, WEAPON_CLASSES,
   BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE, SQUAD, RELICS,
-  KEYBINDS, KEY_HELP, VILLAGE, RUINS, UNIT_NAMES, ROSTER, DISCOVERY, ZONES,
+  KEYBINDS, KEY_HELP, VILLAGE, RUINS, UNIT_NAMES, ROSTER, DISCOVERY, ZONES, PACK_BEAST,
 } from './config.js';
 import {
   findEntity, maxHpOf, sectorName, sectorOf, nodeMaxStock, populationOf, capacityOf, isNodeWorkable, campCleared,
@@ -13,7 +13,7 @@ import {
   towerCost, towerBlockReason, workersAt, assignBlockReason, cageBlockReason, chestBlockReason, buildingCount,
   nextWeaponCost, forgeWeaponBlockReason, craftBlockReason, nextCloakCost, forgeCloakBlockReason,
   recruitBlockReason, nextStarCost, starBlockReason, nextCoreCost, coreUpgradeBlockReason, coreTierOf, socketCoreBlockReason,
-  forgeRelicBlockReason, ruinBlockReason, ruinCost,
+  forgeRelicBlockReason, ruinBlockReason, ruinCost, isPackBeast, packBeastCount, packBeastBlockReason,
 } from './economy.js';
 import {
   pressureRate, raidGateNames, raidMonstersLeft, inChallenge, currentWave, alarmDuration, challengeBlockReason, quitBlockReason,
@@ -168,6 +168,7 @@ export function initUI(state, slot) {
     if (button.dataset.chest) state.commands.push({ type: 'OPEN_CHEST', id: button.dataset.chest });
     if (button.dataset.ruin) state.commands.push({ type: 'RESTORE_RUIN', id: button.dataset.ruin });
     if (button.dataset.collect) state.commands.push({ type: 'COLLECT_PRODUCE', id: button.dataset.collect });
+    if (button.dataset.raise) state.commands.push({ type: 'RAISE_PACK_BEAST', id: button.dataset.raise });
     if (button.dataset.forge) state.commands.push({ type: 'FORGE_WEAPON', weaponClass: button.dataset.forge });
     if (button.dataset.core) state.commands.push({ type: 'UPGRADE_CORE', id: button.dataset.core });
     if (button.dataset.craft) state.commands.push({ type: 'CRAFT', recipe: button.dataset.craft });
@@ -534,6 +535,8 @@ function handleEvent(state, ev) {
     const e = findEntity(state, ev.id);
     if (e && ENTITIES[e.type].kind === 'soldier') text = `${nameOf(state, e.id)} đã ngã — hồi sinh tại Đài`;
   } else if (ev.type === 'areaDiscovered') bannerQueue.push(ev.id);
+  else if (ev.type === 'packBeastRaised') text = `${nameOf(state, ev.id)} đã về làng — tự thồ hàng ở tuyến khai thác xa nhất`;
+  else if (ev.type === 'packBeastFailed') text = PACK_BEAST_REASONS[ev.reason]();
   else if (ev.type === 'namesMode') text = ev.always ? 'Luôn hiện tên dân / lính [N]' : 'Tên dân / lính chỉ hiện khi rê chuột [N]';
   else if (ev.type === 'gameLoaded') text = ev.slot ? `Đã tải tiến trình Ô ${ev.slot}` : 'Đã tải tiến trình đã lưu';
   if (text) showToast(text);
@@ -586,6 +589,11 @@ const FORGE_REASONS = {
   socketed: () => `Đã khảm ${ITEMS.ancientCore.name}`,
   cloakTier: () => `Cần Áo Choàng Chỉ Huy bậc ${COMMANDER_CLOAK.maxTier}`,
   noCore: () => `Chưa có ${ITEMS.ancientCore.name} (hạ Boss Cổ Thụ Hắc Ám)`,
+};
+
+const PACK_BEAST_REASONS = {
+  max: () => `Làng đã có đủ ${PACK_BEAST.max} ${ENTITIES[PACK_BEAST.type].name}`,
+  resources: () => `Kho chưa đủ: cần ${formatItems(PACK_BEAST.cost)}`,
 };
 
 const RECRUIT_REASONS = {
@@ -932,9 +940,11 @@ function updateRoster(state, rawDt) {
   }
   if (!rosterOpen) return;
   const groups = [
-    ['Dân làng', units.filter((e) => !isSoldier(e))],
+    ['Dân làng', units.filter((e) => !isSoldier(e) && !isPackBeast(e))],
     ['Binh lính', units.filter((e) => isSoldier(e))],
   ];
+  const beasts = units.filter(isPackBeast);
+  if (beasts.length > 0) groups.push(['Thú thồ', beasts]);
   const rows = groups.map(([title, list]) => [title, list.map((e) => [e.id, e.name, rosterInfo(state, e)])]);
   const key = JSON.stringify([rows, state.selectedEntityId]);
   if (key === rosterKey) return;
@@ -1038,6 +1048,7 @@ function updateEntityCard(state) {
     entity.id, dead.map((d) => d.id), crystals, state.raidActive, towerReason, cageReason, assignReason,
     def.kind === 'node' ? workersAt(state, entity.id).length : null, state.channel !== null, chestReason, state.chief.status, forgeKey,
     campKey, soldierKey, coreKey, challengeKey, ruinReason, def.produces ? entity.stored : null,
+    def.raises ? [packBeastBlockReason(state), packBeastCount(state)] : null,
   ]);
   const key = JSON.stringify([entity.id, hp, entity.status, lines]);
   if (actionKey !== cardActionKey) {
@@ -1052,6 +1063,7 @@ function updateEntityCard(state) {
     else if (def.kind === 'soldier') renderSoldierActions(state, entity);
     else if (def.kind === 'node') renderWorkerActions(state, entity, assignReason);
     else if (def.produces) renderProduceAction(state, entity);
+    else if (def.raises) renderRaiseAction(state, entity);
     else renderReviveList(state, dead, crystals);
   }
   if (key === cardKey) return;
@@ -1242,6 +1254,23 @@ function renderChestAction(state, chest, reason) {
   cardReviveEl.style.display = 'block';
   const label = channelLabel(state, reason, CHEST.channelSeconds, CHEST_REASONS);
   cardReviveEl.append(actionRow(label, [actionButton('Mở rương', { chest: chest.id }, channelBlocked(state, reason))]));
+}
+
+// Công trình nuôi thú thồ (trường raises — Trại Khai Thác & Kho): nuôi từ xa được
+function renderRaiseAction(state, e) {
+  cardReviveEl.replaceChildren();
+  cardReviveEl.style.display = 'block';
+  const def = ENTITIES[ENTITIES[e.type].raises];
+  const reason = packBeastBlockReason(state);
+  const n = packBeastCount(state);
+  const label = reason === 'resources' || !reason
+    ? `${def.name}: ${n}/${PACK_BEAST.max} · ${formatItems(PACK_BEAST.cost)}`
+    : PACK_BEAST_REASONS[reason]();
+  cardReviveEl.append(actionRow(label, [actionButton('Nuôi', { raise: e.id }, reason !== null)]));
+  const hint = document.createElement('div');
+  hint.className = 'revive-title';
+  hint.textContent = `Mỗi chuyến thồ gấp ${def.packBeast.carryMul} dân, tự đi tuyến có dân khuân vác xa Kho nhất`;
+  cardReviveEl.append(hint);
 }
 
 // Công trình tự sinh vật phẩm (Đền Tinh Thạch): nhận từ xa được
