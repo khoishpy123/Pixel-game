@@ -2,11 +2,11 @@
 import {
   ENTITIES, RESOURCES, ITEMS, WEAPON_TIERS, UI, HORN, NODES, TOWER, BUILD, HAUL, CAGE, CHEST, FORGE, WEAPON_CLASSES,
   BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE, SQUAD, RELICS,
-  KEYBINDS, KEY_HELP,
+  KEYBINDS, KEY_HELP, VILLAGE,
 } from './config.js';
 import {
   findEntity, maxHpOf, sectorName, sectorOf, nodeMaxStock, populationOf, capacityOf, isNodeWorkable, campCleared,
-  weaponTierInfo, isSoldier, squadCap, squadCount, armorOf, critChanceOf, challengeUnlocked,
+  weaponTierInfo, isSoldier, squadCap, squadCount, armorOf, critChanceOf, challengeUnlocked, fenceMaxHp,
 } from './state.js';
 import {
   towerCost, towerBlockReason, workersAt, assignBlockReason, cageBlockReason, chestBlockReason, buildingCount,
@@ -26,6 +26,9 @@ let buildHintEl;
 let buildMenuOpen = false;
 let buildKey = '';
 let buildPlacing = false; // đã chọn công trình, đang đặt (bảng ẩn)
+let buildTipEl;
+let buildTipType = null; // công trình đang rê chuột trong bảng xây
+let buildTipKey = '';
 
 const BUILD_REASONS = {
   max: (type) => `Đã đủ ${BUILD.buildings[type].max} ${BUILD.buildings[type].name}`,
@@ -108,9 +111,21 @@ export function initUI(state, slot) {
   cardReviveEl = cardEl.querySelector('.revive');
   buildMenuEl = document.getElementById('build-menu');
   buildHintEl = document.getElementById('build-hint');
+  buildTipEl = document.getElementById('build-tip');
+  // Nút không đủ điều kiện dùng aria-disabled (không dùng `disabled`): nút `disabled` không nhận sự kiện chuột
+  // ở mọi trình duyệt, nên sẽ không hiện được chú thích vì sao chưa xây được.
   buildMenuEl.addEventListener('click', (e) => {
     const button = e.target.closest('button[data-build]');
-    if (button && !button.disabled) state.commands.push({ type: 'BUILD_MODE', building: button.dataset.build });
+    if (button && button.getAttribute('aria-disabled') !== 'true') {
+      state.commands.push({ type: 'BUILD_MODE', building: button.dataset.build });
+    }
+  });
+  buildMenuEl.addEventListener('mouseover', (e) => {
+    const button = e.target.closest('button[data-build]');
+    if (button) buildTipType = button.dataset.build;
+  });
+  buildMenuEl.addEventListener('mouseleave', () => {
+    buildTipType = null;
   });
   initSaveUI(state);
   channelEl = document.getElementById('channel');
@@ -307,8 +322,10 @@ export function isBuildMenuOpen() {
 export function closeBuildMenu() {
   buildMenuOpen = false;
   buildPlacing = false;
+  buildTipType = null;
   buildMenuEl.style.display = 'none';
   buildHintEl.style.display = 'none';
+  hideBuildTip();
 }
 
 export function toggleDebug() {
@@ -1179,6 +1196,7 @@ function updateBuildMenu(state) {
   buildMenuEl.style.display = buildPlacing ? 'none' : 'block';
   buildHintEl.style.display = buildPlacing ? 'block' : 'none';
   if (buildPlacing) {
+    hideBuildTip();
     const name = BUILD.buildings[bm.type].name;
     const status = bm.x === null ? 'đưa chuột tới chỗ muốn đặt' : bm.reason ? BUILD_REASONS[bm.reason](bm.type) : 'chuột trái đặt';
     buildHintEl.textContent = `${name}: ${status} · chuột phải / Esc hủy`;
@@ -1189,8 +1207,14 @@ function updateBuildMenu(state) {
   const items = Object.entries(BUILD.buildings).filter(([, b]) => b.inMenu);
   const counts = items.map(([type]) => buildingCount(state, type));
   const key = JSON.stringify([state.storage, counts]);
-  if (key === buildKey) return;
-  buildKey = key;
+  if (key !== buildKey) {
+    buildKey = key;
+    renderBuildMenu(state, items, counts);
+  }
+  updateBuildTip(state);
+}
+
+function renderBuildMenu(state, items, counts) {
 
   buildMenuEl.replaceChildren();
   const title = document.createElement('div');
@@ -1202,19 +1226,130 @@ function updateBuildMenu(state) {
     button.dataset.build = type;
     const capped = b.max !== undefined && counts[i] >= b.max;
     const affordable = Object.entries(b.cost).every(([res, n]) => state.storage[res] >= n);
-    button.disabled = capped || !affordable;
-    button.title = capped ? BUILD_REASONS.max(type) : !affordable ? BUILD_REASONS.resources(type) : `${b.name} — ${formatItems(b.cost)}`;
+    button.setAttribute('aria-disabled', String(capped || !affordable)); // lý do hiện trong chú thích khi rê chuột
     const name = document.createElement('span');
     name.className = 'build-name';
     name.textContent = b.max !== undefined ? `${b.name} ${counts[i]}/${b.max}` : b.name;
     const cost = document.createElement('span');
     cost.className = 'build-cost';
     cost.innerHTML = Object.entries(b.cost)
-      .map(([res, n]) => `<span class="res" title="${itemName(res)}"><img src="${hudIconUrl(res)}" alt="">${n}</span>`)
+      .map(([res, n]) => `<span class="res"><img src="${hudIconUrl(res)}" alt="">${n}</span>`)
       .join('');
     button.append(name, cost);
     buildMenuEl.append(button);
   }
+}
+
+// Chú thích khi rê chuột vào một dòng của bảng xây: công dụng, hiệu ứng / chỉ số, điều kiện xây.
+// Số đọc từ config.js; chữ mô tả là chữ giao diện nên để ở đây (như chú thích Action Bar).
+const BUILD_INFO = {
+  house: (state) => ({
+    use: 'Chỗ ở cho dân làng và lính. Thiếu chỗ thì dân được cứu phải đứng chờ ở Đài.',
+    stats: [
+      `+${VILLAGE.capacityPerHouse} sức chứa dân · làng đang ${populationOf(state)}/${capacityOf(state)}`,
+      `Đài có sẵn ${VILLAGE.baseCapacity} chỗ; đủ ${VILLAGE.maxHouses} nhà → trần ${VILLAGE.baseCapacity + VILLAGE.maxHouses * VILLAGE.capacityPerHouse} dân`,
+    ],
+  }),
+  storehouse: () => ({
+    use: 'Điểm tập kết thứ hai: dân khuân vác nộp hàng ở chỗ gần nhất (Đài hoặc Kho).',
+    stats: [
+      'Xây gần mỏ xa Đài → bớt đường đi, hàng về kho nhanh hơn',
+      `Mỗi chuyến dân nộp ${HAUL.batchSize} nguyên liệu`,
+    ],
+  }),
+  mushroomGarden: () => ({
+    use: 'Nguồn Lương thực (biên chế lính, nâng Sao). Giao dân khai thác như mỏ.',
+    stats: [
+      `Mọc 1 Lương thực mỗi ${ENTITIES.mushroomGarden.regenSeconds} s, chứa tối đa ${ENTITIES.mushroomGarden.maxStock}`,
+      'Vườn mới xây bắt đầu trống, nấm mọc dần',
+    ],
+  }),
+  forge: () => ({
+    use: 'Bấm vào Lò Rèn để mở bảng rèn. Rèn từ xa được, chỉ cần làng có Lò Rèn.',
+    stats: [
+      `Vũ khí từng binh chủng: ${WEAPON_TIERS[0].name} → ${WEAPON_TIERS[WEAPON_TIERS.length - 1].name} (sát thương tới ×${WEAPON_TIERS[WEAPON_TIERS.length - 1].damageMul})`,
+      'Tinh Thạch Hồi Sinh · Áo Choàng Chỉ Huy (thêm quân số đội hình)',
+      `Cổ Vật: ${RELICS.dash.name} [${keyLabel('dash')}], ${RELICS.totem.name} [${keyLabel('totem')}]`,
+    ],
+  }),
+  trainingCamp: () => ({
+    use: 'Bấm vào Trại để biên chế dân nhàn rỗi thành lính.',
+    stats: [
+      `Biên chế: ${formatItems(TRAINING.recruitCost)} mỗi lính (${TRAINING.recruitClasses.map((c) => ENTITIES[c].name).join(', ')})`,
+      `Nâng Sao tới ${TRAINING.maxStars}★: mỗi Sao +${Math.round(TRAINING.statBonusPerStar * 100)}% máu và sát thương`,
+    ],
+  }),
+  fence: (state) => ({
+    use: 'Bịt trọn 1 cửa ngõ. Chỉ chặn quái Fog Raid, quái thường và phe ta đi qua được.',
+    stats: [
+      `Máu ${fenceMaxHp(state)} (tăng theo cấp raid), tự hồi ${Math.round(FENCE.regenPerSecond * 100)}% mỗi giây ngoài raid`,
+      'Vỡ thì cửa mở lại, phải xây lại đủ giá',
+    ],
+    where: 'Chỉ dựng ở cửa ngõ, mỗi cửa 1 rào',
+    extra: [{ ok: !state.raidActive, text: state.raidActive ? 'Fog Raid đang diễn ra: chưa dựng được' : 'Không dựng được lúc Fog Raid' }],
+  }),
+  watchtower: () => ({
+    use: 'Tự bắn tia vào quái gần nhất (trừ Boss). Đồ rơi từ quái chòi hạ vào thẳng kho.',
+    stats: [
+      `Tầm ${WATCHTOWER.range} m · ${WATCHTOWER.damage} sát thương mỗi ${WATCHTOWER.attackInterval} s`,
+      `Nâng lõi trên thẻ chòi: ${WEAPON_TIERS[WATCHTOWER.splashFromTier - 1].name} bắn lan, ${WEAPON_TIERS[WATCHTOWER.slowFromTier - 1].name} thêm làm chậm`,
+    ],
+  }),
+};
+
+const BUILD_TIP_GAP = 10; // px — khoảng cách chú thích với mép phải bảng xây (bằng 2 lớp viền + bóng)
+const BUILD_TIP_MARGIN = 8; // px — chú thích không sát mép màn hình
+
+function hideBuildTip() {
+  if (!buildTipEl || buildTipKey === '') return;
+  buildTipEl.style.display = 'none';
+  buildTipKey = '';
+}
+
+function updateBuildTip(state) {
+  const type = buildTipType;
+  const b = type ? BUILD.buildings[type] : null;
+  const row = b ? buildMenuEl.querySelector(`button[data-build="${type}"]`) : null;
+  if (!row) {
+    hideBuildTip();
+    return;
+  }
+  const info = BUILD_INFO[type]?.(state) ?? { use: '', stats: [] };
+  const count = buildingCount(state, type);
+  const cost = Object.entries(b.cost).map(([res, n]) => ({ res, n, have: state.storage[res] ?? 0 }));
+  const key = JSON.stringify([type, info, count, cost]);
+  if (key === buildTipKey) return;
+  buildTipKey = key;
+
+  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const line = (cls, html) => `<div class="tip-line ${cls}">${html}</div>`;
+  const missing = cost.filter((c) => c.have < c.n).map((c) => `${c.n - c.have} ${itemName(c.res)}`);
+  const conditions = [];
+  conditions.push(line(
+    missing.length === 0 ? 'ok' : 'bad',
+    `Giá ${cost.map((c) => `<span class="res"><img src="${hudIconUrl(c.res)}" alt="">${c.n}</span>`).join(' ')}`
+      + ` <span class="tip-have">· ${missing.length === 0 ? 'kho đủ' : `thiếu ${missing.join(', ')}`}</span>`,
+  ));
+  if (b.max !== undefined) {
+    conditions.push(line(count < b.max ? 'ok' : 'bad', count < b.max ? `Đã xây ${count}/${b.max}` : `Đã đủ ${b.max}/${b.max} — không xây thêm được`));
+  }
+  conditions.push(line('info', esc(info.where ?? 'Chỉ đặt ở Vùng 0 hoặc khu đã thắp trụ')));
+  for (const x of info.extra ?? []) conditions.push(line(x.ok ? 'info' : 'bad', esc(x.text)));
+
+  const [cw, ch] = b.cells.map((n) => n * BUILD.gridSize);
+  buildTipEl.innerHTML = `<div class="tip-head"><span class="tip-name">${esc(b.name)}</span><span class="tip-size">nền ${cw}×${ch} m</span></div>`
+    + `<div class="tip-use">${esc(info.use)}</div>`
+    + `<div class="tip-sec">Hiệu ứng</div>${info.stats.map((t) => line('stat', esc(t))).join('')}`
+    + `<div class="tip-sec">Điều kiện</div>${conditions.join('')}`;
+  buildTipEl.style.display = 'block';
+
+  // Bên phải bảng xây, ngang dòng đang rê; kẹp trong màn hình
+  const menuRect = buildMenuEl.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  const tipH = buildTipEl.offsetHeight;
+  const top = Math.max(BUILD_TIP_MARGIN, Math.min(rowRect.top - BUILD_TIP_MARGIN, window.innerHeight - tipH - BUILD_TIP_MARGIN));
+  buildTipEl.style.left = `${Math.round(menuRect.right + BUILD_TIP_GAP)}px`;
+  buildTipEl.style.top = `${Math.round(top)}px`;
 }
 
 // ---------- Thanh kênh năng lượng ----------
