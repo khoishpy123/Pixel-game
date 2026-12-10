@@ -184,7 +184,21 @@ export const RING = {
     { id: 'S', name: 'Nam', dx: 0, dz: 1 },
     { id: 'W', name: 'Tây', dx: -1, dz: 0 },
   ],
-  rocksPerCell: [1, 2], // số tảng đá vẽ trên mỗi ô (ngẫu nhiên theo seed)
+  // Tường Đá Xếp Phủ Rêu (chỉ hình vẽ — va chạm vẫn theo ô đá ở terrain.js): mỗi ô đá 1 mảnh tường, biến thể rút theo
+  // weight (seed cố định), lệch ngẫu nhiên ±jitter/2 m, cỡ trong scale. Cọc gỗ chỉ đặt khi cách trục cửa (theo trục ngang)
+  // trên stakeGateClear m, để không lẫn với Hàng Rào Gỗ Đá bịt cửa. Không lật ngang (nắng vẽ sẵn từ bên phải).
+  wall: {
+    seed: 0x51ab1e,
+    variants: [
+      { sprite: 'wallStone', weight: 0.55 },
+      { sprite: 'wallMossy', weight: 0.3 },
+      { sprite: 'wallStakes', weight: 0.15 },
+    ],
+    stakeSprite: 'wallStakes',
+    stakeGateClear: 8,
+    jitter: 0.4,
+    scale: [0.95, 1.08],
+  },
   treeClearBand: [21.5, 28.5], // không mọc cây trong dải này
   treeClearGate: 4, // m — không mọc cây quanh trục cửa (theo trục ngang), trong dải bán kính treeClearGateRadial
   treeClearGateRadial: [15, 35], // m — lối vào cửa (theo bán kính) không mọc cây
@@ -1516,10 +1530,13 @@ export const ZONE_FLORA = {
 export const DECOR = {
   sprites: {
     stoneLantern: { light: { color: 0xfbbf24, radius: 3.2, flicker: 0.2 }, glows: [{ glow: 'lanternGlow', x: 8.5, y: 18 }] },
+    gatePillar: { light: { color: 0x5eead4, radius: 2.6 }, glows: [{ glow: 'pillarGlow', x: 8, y: 14, day: 1 }] },
   },
   scales: { minecart: 1.2, mineBeam: 1.2, darkRoots: 1.4, runeStone: 1.2 }, // phóng to cả sprite (mặc định 1)
   // Đèn Lồng Đá Rêu: 2 chiếc 2 bên mỗi cửa (lệch ngang ±lateral m so với tâm cửa), phía trong vành đá
   gateLanterns: { sprite: 'stoneLantern', radial: 20.5, lateral: 4.3 },
+  // Trụ Đá Cổng Làng: 2 trụ ở 2 mép khe mỗi cửa (lệch ngang ±lateral m so với tâm cửa — khe cửa rộng 6 m), trên vành đá
+  gatePillars: { sprite: 'gatePillar', radial: 25, lateral: 4 },
   // Biển Chỉ Đường & Rào Gỗ Mục dọc đường mòn ra Vùng 1: mỗi cửa 1 chiếc ở mỗi bán kính, so le hai bên đường
   signposts: { sprite: 'signpost', radial: [31, 38], lateral: 2.6 },
   // Quanh hang Boss: dx, dz (m) tính từ hang, ngoài vùng đánh (đập đất 4 m, tia quét 9 m)

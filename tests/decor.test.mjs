@@ -1,9 +1,10 @@
 // Làm đẹp theo vùng (sau 1.1): đường mòn 4 cửa, tiểu cảnh, cây theo vùng, đèn tiểu cảnh, âm nền theo vùng — hàm thuần.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PATHS, DECOR, RING, MAP, ZONES, ZONE_FLORA, AUDIO, ENTITIES, GOLEM, ANCIENT_TREE, NIGHT_LIGHTS } from '../src/config.js';
-import { pathDistance, pathMeander, decorPlacements } from '../src/decor.js';
-import { GATES, gatePoint, isRockAt, isRingCellAt } from '../src/terrain.js';
+import { PATHS, DECOR, RING, MAP, ZONES, ZONE_FLORA, AUDIO, ENTITIES, GOLEM, ANCIENT_TREE, NIGHT_LIGHTS, BUILD } from '../src/config.js';
+import { pathDistance, pathMeander, decorPlacements, wallPlacements, gatePillarPlacements, nearGate } from '../src/decor.js';
+import { footprintOf } from '../src/economy.js';
+import { GATES, gatePoint, isRockAt, isRingCellAt, rockCells } from '../src/terrain.js';
 import { initialSpawns, createNewGame } from '../src/state.js';
 import { staticLightSources } from '../src/lighting.js';
 import { ambienceTarget } from '../src/audio.js';
@@ -91,4 +92,46 @@ test('âm nền: đổi theo vùng, nhỏ lại khi chiến đấu và về đê
   // ranh giới: trộn dần, không nhảy bậc
   const edge = at(ZONES[1].inner);
   assert.ok(edge.freq > Math.min(A[0].freq, A[1].freq) && edge.freq < Math.max(A[0].freq, A[1].freq));
+});
+
+test('tường vành đai: mỗi ô đá 1 mảnh (trừ ô Trụ Cổng), chỉ trên ô đá, cọc gỗ xa cửa, cố định theo seed', () => {
+  const walls = wallPlacements();
+  const pillars = gatePillarPlacements();
+  const cellKey = (x, z) => `${Math.floor(x / BUILD.gridSize)},${Math.floor(z / BUILD.gridSize)}`;
+  const pillarCells = new Set(pillars.map((p) => cellKey(p.x, p.z)));
+  const rocks = rockCells();
+  assert.equal(walls.length, rocks.length - pillarCells.size);
+  const sprites = new Set(RING.wall.variants.map((v) => v.sprite));
+  const seen = new Set();
+  for (const w of walls) {
+    assert.ok(sprites.has(w.sprite), w.sprite);
+    const k = cellKey(w.x, w.z);
+    assert.ok(!seen.has(k) && !pillarCells.has(k), `ô ${k}`);
+    seen.add(k);
+    assert.ok(isRockAt(w.x, w.z), `mảnh tường (${w.x}, ${w.z}) lệch ra ngoài ô đá`);
+    assert.ok(w.scale >= RING.wall.scale[0] && w.scale <= RING.wall.scale[1]);
+    if (w.sprite === RING.wall.stakeSprite) assert.ok(!nearGate(w.x, w.z, RING.wall.stakeGateClear - 1), 'cọc gỗ sát cửa');
+  }
+  for (const s of sprites) assert.ok(walls.some((w) => w.sprite === s), `thiếu biến thể ${s}`);
+  assert.deepEqual(wallPlacements(), walls);
+});
+
+test('Trụ Cổng: 2 trụ mỗi cửa, đứng trên ô đá sát 2 mép khe cửa, không bị Hàng Rào bịt cửa che mất', () => {
+  const pillars = gatePillarPlacements();
+  assert.equal(pillars.length, GATES.length * 2);
+  for (const p of pillars) {
+    assert.ok(isRockAt(p.x, p.z), `${p.id} không nằm trên đá`);
+    assert.ok(DECOR.sprites[p.sprite]?.light && DECOR.sprites[p.sprite]?.glows, p.id);
+  }
+  for (const g of GATES) {
+    const f = footprintOf('fence', g.center.x, g.center.z);
+    for (const p of pillars.filter((q) => q.id.startsWith(`pillar-${g.id}`))) {
+      // updateFlora (world.js) giấu vật trong khung công trình + 0,5 m: trụ phải ở ngoài
+      assert.ok(Math.abs(p.x - g.center.x) >= f.w / 2 + 0.5 || Math.abs(p.z - g.center.z) >= f.h / 2 + 0.5, p.id);
+      // ô đá ngay bên trong khe cửa (sát trụ) vẫn đi được
+      const lateral = p.x * g.lx + p.z * g.lz - RING.gateCenter;
+      const inside = gatePoint(g, RING.radius, lateral - Math.sign(lateral) * 2);
+      assert.ok(!isRockAt(inside.x, inside.z), `khe cửa ${g.id} bị bịt`);
+    }
+  }
 });
