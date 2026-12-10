@@ -297,6 +297,15 @@ function draw(state) {
     }
   }
 
+  // Điểm khai thác (Gỗ, Đá, Vườn Nấm, mỏ): ô vuông nhỏ màu tài nguyên, cạn hàng thì xám; mỏ trong khu còn sương thì ẩn
+  for (const e of state.entities) {
+    const def = ENTITIES[e.type];
+    if (def.kind !== 'node' || isFogged(state, e.x, e.z)) continue;
+    const p = at(e);
+    dot(p.px, p.py, 4, C.rim);
+    dot(p.px, p.py, 2, e.stock > 0 ? C.nodes[def.resource] ?? C.nodeEmpty : C.nodeEmpty);
+  }
+
   // Điểm trấn giữ
   if (state.squadStance === 'HOLD' && state.holdAnchor) {
     const p = at(state.holdAnchor);

@@ -297,6 +297,21 @@ export const NODES = {
   regenSeconds: 15, // mỗi chừng này giây hồi 1 đơn vị, tới maxStock
 };
 
+// Làm nổi bật điểm thu hoạch (sau 1.3): điểm khai thác còn hàng mà Trưởng làng khai thác được (mỏ phải đã thắp trụ) hiện
+// viền pixel 1 px (không chịu ánh sáng, không bắt Bloom) khi Trưởng làng đứng gần; trong tầm khai thác thì viền đậm hơn
+// và lấp lánh. Chỉ hình ảnh: state.js › harvestHint() chọn mức, world.js đặt uniform của shader sprite chung.
+export const HARVEST_HINT = {
+  range: 5, // m — bắt đầu hiện viền mờ (tầm khai thác thật là NODES.harvestRange)
+  color: 0xfde68a, // viền vàng nhạt
+  nearLevel: 0.5, // độ sáng viền khi ở gần nhưng chưa trong tầm khai thác (0–1)
+  reachLevel: 0.85, // trong tầm khai thác
+  nightBoost: 0.3, // ban đêm cộng thêm (× nightFactor), kẹp tối đa 1
+  pulse: 0.15, // biên độ thở của viền (± phần độ sáng)
+  pulseSpeed: 3, // rad/s
+  sparkleColor: 0xfffbeb,
+  sparkleRate: 1.6, // số đốm lấp lánh mỗi giây (mỗi đốm: chấm → dấu cộng → tắt)
+};
+
 export const SPRITE = {
   weaponLayerOffset: 0.01, // m — sprite vũ khí nằm trước thân một chút để không nhấp nháy chồng hình
   bobSpeed: 12,
@@ -603,6 +618,9 @@ export const MINIMAP = {
     monster: '#b91c1c', // quái thường đang nhìn thấy được
     alarm: ['#f87171', '#991b1b'], // mũi tên ở cửa đang báo động / bị tràn vào (nhấp nháy)
     hold: '#bef264', // điểm trấn giữ
+    // điểm khai thác theo tài nguyên (khu còn sương thì ẩn); cạn hàng thì xám
+    nodes: { wood: '#c08552', stone: '#d6d3d1', food: '#f472b6', copper: '#f97316', bluestone: '#38bdf8', amber: '#fbbf24' },
+    nodeEmpty: '#57534e',
     view: 'rgba(231, 245, 220, 0.55)', // khung vùng nhìn của camera
     label: '#e7f5dc',
     north: '#f87171', // chữ B (Bắc)

@@ -7,6 +7,10 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 ### Đồ họa
 - Vành đá quanh làng thành **Tường Đá Xếp Phủ Rêu**: phiến đá xám xanh xếp lớp, rêu dày trên đỉnh, xen đoạn tường mẻ có mẩu tinh thạch lam và đoạn rào cọc gỗ xám buộc dây (chỉ ở xa cửa, không lẫn với Hàng Rào Gỗ Đá). Hai mép mỗi cửa ngõ có **Trụ Đá Cổng** gắn tinh thạch lam, ban đêm tỏa sáng. Va chạm, đường đi và save không đổi.
 
+### Dễ nhìn hơn
+- Điểm thu hoạch (Gỗ, Đá, Vườn Nấm, mỏ đã thắp trụ) còn hàng hiện viền pixel vàng nhạt khi Trưởng làng đến gần (`5 m`); đứng trong tầm khai thác thì viền đậm hơn và lấp lánh. Ban đêm viền sáng rõ hơn. Điểm đã cạn vẫn xám, không có viền.
+- Radar hiện ô nhỏ cho điểm khai thác, màu theo tài nguyên (gỗ nâu cam, đá trắng, nấm hồng, quặng theo màu quặng); cạn thì xám.
+
 ### Giao diện
 - Bảng xây dựng (`B`): rê chuột vào một công trình hiện chú thích bên phải — công dụng, hiệu ứng / chỉ số (vd. sức chứa nhà, tầm bắn Chòi Canh, máu Hàng Rào theo cấp raid) và điều kiện (giá kèm phần còn thiếu, số đã xây / tối đa, chỗ được đặt). Dòng xám cũng hiện chú thích để biết vì sao chưa xây được.
 
