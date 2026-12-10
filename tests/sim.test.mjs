@@ -24,8 +24,9 @@ function raidScenario(seed, { wave, soldiers, stars = 1 }) {
 }
 
 test('cùng seed → cùng trạng thái cuối (mô phỏng tất định)', () => {
-  const a = raidScenario(11, { wave: 2, soldiers: ['guard', 'archer'] });
-  const b = raidScenario(11, { wave: 2, soldiers: ['guard', 'archer'] });
+  // đợt 2 có Nhện Phun Tơ (bắn xa hơn tầm Trưởng làng đứng yên) → cần đủ lính để raid kết thúc
+  const a = raidScenario(11, { wave: 2, soldiers: ['guard', 'swordsman', 'archer'] });
+  const b = raidScenario(11, { wave: 2, soldiers: ['guard', 'swordsman', 'archer'] });
   assert.notEqual(a.result, 'TIMEOUT', 'raid phải kết thúc thì mới so được');
   assert.equal(a.result, b.result);
   assert.equal(hashState(a.s), hashState(b.s));

@@ -92,17 +92,24 @@ function sectorSpawns() {
         id: `${campId}-lord`, type: 'beetleLord', campId, level: zone, wander: 1, respawn: false,
         x: c.x + (c.x / out) * CAMP.lordOffset, z: c.z + (c.z / out) * CAMP.lordOffset,
       });
-      const n = ZONE_MONSTERS[zone].beetles;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2;
-        spawns.push({
-          id: `${campId}-${i + 1}`, type: 'mossBeetle', campId, level: zone, wander: CAMP.wander, respawn: false,
-          x: c.x + Math.cos(a) * CAMP.ringRadius, z: c.z + Math.sin(a) * CAMP.ringRadius,
-        });
-      }
+      campRing(zone, campId, c).forEach((m) => spawns.push(m));
     }
   }
   return { spawns, camps };
+}
+
+// Quái đứng vòng quanh Bệ Đá Cổ của trại (ZONE_MONSTERS[zone].camp, theo thứ tự chỗ đứng). Dùng cả khi migrate save
+// cũ (storage.js): cùng số chỗ → cùng id `camp-…-1…n`.
+export function campRing(zone, campId, c = null) {
+  const types = ZONE_MONSTERS[zone].camp;
+  const n = types.length;
+  return types.map((type, i) => {
+    const a = (i / n) * Math.PI * 2;
+    return {
+      id: `${campId}-${i + 1}`, type, campId, level: zone, wander: CAMP.wander, respawn: false,
+      x: (c?.x ?? 0) + Math.cos(a) * CAMP.ringRadius, z: (c?.z ?? 0) + Math.sin(a) * CAMP.ringRadius,
+    };
+  });
 }
 
 // Toàn bộ thực thể cố định lúc bắt đầu ván (dùng để rải cây giống hệt nhau dù đã tải save đã mở rương/cứu lồng)
@@ -127,6 +134,8 @@ export function createEntity(spawn) {
       patrolZ: null,
       patrolWait: 0,
       hitCount: 0, // đếm đòn đánh cho kỹ năng "đòn thứ N" (đột phá Sao)
+      slowTimer: 0, // bị Nhện Phun Tơ làm chậm (sau 1.3)
+      slowMul: 0,
     });
   }
   if (def.kind === 'monster') {
@@ -154,6 +163,20 @@ export function createEntity(spawn) {
       tauntId: null, // Vệ Binh đang khiêu khích quái này
       tauntTimer: 0,
       reaggroTimer: 0, // quái raid vừa bỏ đuổi: > 0 thì chưa phát hiện lại phe ta (chống thả diều)
+      slowTimer: 0, // bị làm chậm (lõi Chòi Canh Hổ Phách)
+      slowMul: 0,
+      // AI chống thả diều & quái mới (sau 1.3): lao vồ / lướt (burst = tốc độ tạm thời), gồng tự nổ, sóng hỗ trợ, Giáp tạm
+      lungeCooldown: 0,
+      leapCooldown: 0,
+      burstTimer: 0,
+      burstSpeed: 0,
+      blastWindup: 0, // > 0: Bọ Nổ đang gồng (vòng đỏ ở blastX/Z)
+      blastX: 0,
+      blastZ: 0,
+      blastStructureId: null, // Đài / Hàng Rào mà quái raid đang đánh lúc bắt đầu gồng (nổ trúng luôn)
+      supportTimer: ENTITIES[spawn.type].support?.interval ?? 0,
+      wardTimer: 0, // > 0: được Pháp Sư Sương Mù cộng wardArmor Giáp
+      wardArmor: 0,
     });
     if (def.boss) Object.assign(e, freshBossFields(def), { kills: 0 }); // kills: số lần bị hạ (chọn bảng rơi đồ)
   }
@@ -268,7 +291,8 @@ export function breakthrough(e, n) {
 export function armorOf(e) {
   const def = ENTITIES[e.type];
   const base = def.kind === 'monster' ? (MONSTER_ARMOR.byLevel[e.level] ?? 0) + (def.armorBonus ?? 0) : def.armor ?? 0;
-  return Math.max(0, base - (e.shred ?? 0));
+  const ward = (e.wardTimer ?? 0) > 0 ? e.wardArmor ?? 0 : 0; // Pháp Sư Sương Mù: +Giáp tạm thời
+  return Math.max(0, base + ward - (e.shred ?? 0));
 }
 
 // Tỉ lệ chí mạng: chung COMBAT.critChance, binh chủng có số riêng (Kiếm Sĩ), đột phá 5★ có thể nâng thêm
@@ -396,9 +420,9 @@ export function freshBossFields(def) {
   return f;
 }
 
-// Boss đang gồng một chiêu (không ngủ đông, vẽ cảnh báo)
+// Quái đang gồng một chiêu: Boss đập đất / tia quét, Bọ Nổ tự nổ (không ngủ đông, vẽ cảnh báo, khung gồng)
 export function bossWindingUp(e) {
-  return (e.slamWindup ?? 0) > 0 || (e.beamWindup ?? 0) > 0;
+  return (e.slamWindup ?? 0) > 0 || (e.beamWindup ?? 0) > 0 || (e.blastWindup ?? 0) > 0;
 }
 
 export function createNewGame() {
@@ -428,6 +452,8 @@ export function createNewGame() {
       dashDirX: 0,
       dashDirZ: 0,
       immuneTimer: 0,
+      slowTimer: 0, // bị Nhện Phun Tơ làm chậm (sau 1.3)
+      slowMul: 0,
       idle: 0, // số giây liên tục không đánh/không bị đánh (≥ HEAL.outOfCombatSeconds thì hồi máu)
       shield: 0,
       shieldTimer: 0,

@@ -21,6 +21,7 @@ let unitScene = null; // để tạo mesh cho đơn vị xuất hiện lúc đan
 let fenceMask = 0; // bit các cửa đang bị Hàng Rào bịt — tính lại đầu mỗi frame từ state (không lưu)
 const pendingSummons = []; // bọ Boss gọi trong frame — thêm vào state sau vòng lặp thực thể
 let dashRequest = null; // lệnh DASH chờ frame này (cần trục WASD của updateCombat): { aimX, aimZ } hoặc {}
+const flankSides = new Map(); // monsterId → −1 / +1: phía bọc sườn (≥ 2 quái cận chiến cùng nhắm 1 mục tiêu), tính lại mỗi frame
 
 // ---------- Khởi tạo mesh ----------
 
@@ -41,7 +42,7 @@ function addUnitMesh(scene, e) {
   // Khung hình (M6 đợt 6D): texture dùng chung theo sprite, đồng hồ diễn hoạt riêng từng mesh (không vào state)
   body.userData.frames = getFrames(def.sprite, def.swing);
   body.userData.anim = { walked: 0, attackT: null, deathT: e.status === 'DEAD' ? Infinity : null, faintT: null, lastX: e.x, lastZ: e.z, lastStatus: e.status, winding: false };
-  const tint = ZONE_MONSTERS[e.level]?.tint ?? def.tint; // quái vùng sâu đổi màu theo vùng
+  const tint = (def.zoneTint === false ? null : ZONE_MONSTERS[e.level]?.tint) ?? def.tint; // quái vùng sâu đổi màu theo vùng
   if (tint) body.material.color.setHex(tint);
   if (def.weapon) {
     // Vũ khí là vật thể nhỏ: không đổ bóng (bóng thân đã đủ), bớt 1 draw call pha bóng mỗi đơn vị
@@ -117,7 +118,7 @@ function computeFenceMask(state) {
 // Đi về (tx, tz), tránh vành đá (đi vòng qua cửa); tới trong bán kính stopAt thì trả về true.
 // Quái bị Hổ Phách làm chậm đi chậm hơn.
 function moveToward(state, e, tx, tz, speed, dt, stopAt = 0) {
-  if ((e.slowTimer ?? 0) > 0) speed *= 1 - (e.slowMul ?? 0);
+  speed *= slowFactor(e);
   const step = stepToward(e, tx, tz, speed * dt, stopAt, closedGatesFor(e));
   if (!step) {
     e.moving = false;
@@ -176,6 +177,8 @@ function attack(state, attacker, target, baseDamage, armorIgnore = 0) {
   }
   const p = { sourceId: attacker.id, targetId: target.id, damage, crit, style, x: attacker.x, z: attacker.z };
   if (armorIgnore) p.armorIgnore = armorIgnore;
+  const onHitSlow = ENTITIES[attacker.type].onHitSlow; // Nhện Phun Tơ: tơ làm chậm phe ta
+  if (onHitSlow) p.slow = onHitSlow;
   const shred = breakthrough(attacker, 3)?.armorShred; // Pháp Sư 3★: đòn trúng giảm Giáp quái
   if (shred) Object.assign(p, { shred, shredSeconds: breakthrough(attacker, 3).shredSeconds });
   const pierce = breakthrough(attacker, 5)?.pierceTargets; // Cung Thủ 5★: tên xuyên
@@ -212,7 +215,7 @@ function updateProjectiles(state, dt) {
       }
       const source = findEntity(state, p.sourceId);
       if (p.splash) splashOn(state, p, source, target);
-      if (p.slow) slowMonster(target, p.slow);
+      if (p.slow) slowUnit(state, target, p.slow);
       strike(state, source, target, p.damage, p.crit, false, p.armorIgnore ?? 0);
       return pierceOn(state, p, target);
     }
@@ -227,15 +230,25 @@ function splashOn(state, p, source, hit) {
   for (const m of aliveMonsters(state)) {
     if (m === hit || dist(m, hit) > p.splash.radius) continue;
     if (source?.type === 'watchtower' && ENTITIES[m.type].boss) continue; // Chòi Canh không bắn Boss
-    if (p.slow) slowMonster(m, p.slow);
+    if (p.slow) slowUnit(state, m, p.slow);
     applyDamage(state, m, p.damage * p.splash.mul, source);
   }
 }
 
-function slowMonster(m, slow) {
-  if (kindOf(m) !== 'monster') return;
-  m.slowMul = slow.mul;
-  m.slowTimer = slow.seconds;
+// Làm chậm: quái (lõi Chòi Canh Hổ Phách) hoặc Trưởng làng / lính (tơ Nhện Phun Tơ). Giày Lướt đang miễn nhiễm thì né được;
+// khiên Tù Và chỉ đỡ sát thương, không chặn làm chậm. Công trình (Đài, Hàng Rào) không bị gì.
+function slowUnit(state, e, slow) {
+  const k = kindOf(e);
+  if (e.status !== 'ALIVE' || (k !== 'monster' && k !== 'chief' && k !== 'soldier')) return;
+  if ((e.immuneTimer ?? 0) > 0) return;
+  e.slowMul = slow.mul;
+  e.slowTimer = slow.seconds;
+  if (k !== 'monster') state.events.push({ type: 'slowed', id: e.id, x: e.x, z: e.z, seconds: slow.seconds });
+}
+
+// Hệ số tốc độ khi đang bị làm chậm
+function slowFactor(e) {
+  return (e.slowTimer ?? 0) > 0 ? 1 - (e.slowMul ?? 0) : 1;
 }
 
 // Tên xuyên: trúng xong bay tiếp tới quái gần chỗ trúng nhất chưa bị mũi này trúng (true = đạn còn bay).
@@ -315,16 +328,19 @@ function breakFence(state, f) {
 }
 
 // Quái do lính tuần tra hạ (quanh Đài): đồ rơi vào thẳng kho; còn lại vào túi Trưởng làng như cũ.
-function killMonster(state, m, source) {
+// selfDestruct: Bọ Nổ tự nổ — không rơi đồ, không tính là đòn kết liễu (fx không hit-stop).
+function killMonster(state, m, source, { selfDestruct = false } = {}) {
   const def = ENTITIES[m.type];
   m.status = 'DEAD';
   m.targetId = null;
   m.moving = false;
+  m.blastWindup = 0;
+  m.burstTimer = 0;
   m.respawnTimer = def.respawnSeconds ?? MONSTER.respawnSeconds;
   clearReferencesTo(state, m.id);
 
   // Boss: lần hạ đầu và các lần sau dùng 2 bảng rơi đồ khác nhau. Bọ do Boss gọi ra không rơi đồ.
-  const table = m.summonerId ? null : def.lootRepeat && (m.kills ?? 0) > 0 ? def.lootRepeat : def.loot;
+  const table = m.summonerId || selfDestruct ? null : def.lootRepeat && (m.kills ?? 0) > 0 ? def.lootRepeat : def.loot;
   if (def.boss) {
     m.kills = (m.kills ?? 0) + 1;
     Object.assign(m, freshBossFields(def));
@@ -342,7 +358,7 @@ function killMonster(state, m, source) {
   for (const [res, n] of Object.entries(drops)) bag[res] += n;
   for (const [item, n] of Object.entries(items)) state.items[item] += n; // vật phẩm vào thẳng túi, không mất khi ngất
   if (Object.keys(items).length > 0) state.events.push({ type: 'itemsGained', items });
-  state.events.push({ type: 'died', id: m.id, x: m.x, z: m.z });
+  state.events.push({ type: 'died', id: m.id, x: m.x, z: m.z, selfDestruct });
   if (Object.keys(drops).length === 0) return;
   if (byPatrol) state.events.push({ type: 'patrolLoot', items: drops, x: m.x, z: m.z, byTower });
   else state.events.push({ type: 'loot', items: drops, x: m.x, z: m.z });
@@ -427,7 +443,8 @@ function updateChief(state, dt, axis) {
     state.chiefMoveTarget = null;
     const vx = Math.cos(yaw) * axis.x - Math.sin(yaw) * axis.y;
     const vz = -Math.sin(yaw) * axis.x - Math.cos(yaw) * axis.y;
-    slideMove(c, c.x + vx * CHIEF.moveSpeed * dt, c.z + vz * CHIEF.moveSpeed * dt); // vành đá chặn, trượt dọc vách
+    const speed = CHIEF.moveSpeed * slowFactor(c); // tơ Nhện Phun Tơ làm chậm (Giày Lướt thì không)
+    slideMove(c, c.x + vx * speed * dt, c.z + vz * speed * dt); // vành đá chặn, trượt dọc vách
     c.heading = Math.atan2(vx, vz);
     if (axis.x !== 0) c.facing = Math.sign(axis.x);
   } else if (state.chiefMoveTarget) {
@@ -487,7 +504,8 @@ function followMoveTarget(state, c, dt) {
   const def = CHIEF.clickMove;
   const x0 = c.x;
   const z0 = c.z;
-  const step = stepToward(c, t.x, t.z, CHIEF.moveSpeed * dt, t.stopAt);
+  const speed = CHIEF.moveSpeed * slowFactor(c); // tơ Nhện Phun Tơ làm chậm cả khi đi bằng chuột
+  const step = stepToward(c, t.x, t.z, speed * dt, t.stopAt);
   const moved = Math.hypot(c.x - x0, c.z - z0);
   if (!step) return arriveMoveTarget(state, t);
   if (moved > 1e-4) {
@@ -497,7 +515,7 @@ function followMoveTarget(state, c, dt) {
     const screenX = step.dx * Math.cos(yaw) - step.dz * Math.sin(yaw); // trục phải của camera = (cos yaw, −sin yaw)
     if (Math.abs(screenX) > 0.1 * Math.hypot(step.dx, step.dz)) c.facing = Math.sign(screenX);
   }
-  if (moved < CHIEF.moveSpeed * dt * def.minProgressRatio) t.stuck += dt;
+  if (moved < speed * dt * def.minProgressRatio) t.stuck += dt;
   else t.stuck = 0;
   if (t.stuck >= def.stuckSeconds && !t.follow) arriveMoveTarget(state, t);
 }
@@ -690,7 +708,7 @@ function soldierAttack(state, s, target, damage) {
   const b3 = breakthrough(s, 3);
   const b5 = breakthrough(s, 5);
   if (s.type === 'guard') {
-    taunt(state, s, b5?.tauntRadius ?? COMBAT.guardTauntRadius);
+    taunt(state, s, b5?.tauntRadius ?? COMBAT.guardTauntRadius, target);
     attack(state, s, target, damage);
     if (b3 && n % b3.everyNthHit === 0) stun(state, target, b3.stunSeconds);
   } else if (s.type === 'swordsman') {
@@ -708,10 +726,12 @@ function soldierAttack(state, s, target, damage) {
   }
 }
 
-// Quái quanh Vệ Binh bị kéo sang đánh Vệ Binh, khóa mục tiêu trong COMBAT.tauntSeconds
-function taunt(state, guard, radius) {
+// Quái quanh Vệ Binh bị kéo sang đánh Vệ Binh, khóa mục tiêu trong COMBAT.tauntSeconds.
+// Quái ignoreFrontline (Sát Thủ Sương Tím) chỉ bị kéo khi chính nó là mục tiêu của đòn Vệ Binh.
+function taunt(state, guard, radius, hit = null) {
   for (const m of aliveMonsters(state)) {
     if (dist(m, guard) > radius) continue;
+    if (ENTITIES[m.type].ignoreFrontline && m !== hit) continue;
     m.tauntId = guard.id;
     m.tauntTimer = COMBAT.tauntSeconds;
     m.targetId = guard.id;
@@ -736,6 +756,11 @@ function stun(state, m, seconds) {
     m.beamTimer = def.beam.cooldown;
     state.events.push({ type: 'beamCancelled', id: m.id, x: m.x, z: m.z });
   }
+  if ((m.blastWindup ?? 0) > 0) {
+    m.blastWindup = 0; // Bọ Nổ bị choáng: hủy cú nổ (hết choáng mà còn đủ điều kiện thì gồng lại từ đầu)
+    state.events.push({ type: 'blastCancelled', id: m.id, x: m.x, z: m.z });
+  }
+  m.burstTimer = 0;
   state.events.push({ type: 'stunned', id: m.id, x: m.x, z: m.z });
 }
 
@@ -814,6 +839,7 @@ function updateSoldier(state, s, dt, slots) {
   if (s.status !== 'ALIVE') return;
   const def = ENTITIES[s.type];
   s.cooldown = Math.max(0, s.cooldown - dt);
+  if ((s.slowTimer ?? 0) > 0) s.slowTimer = Math.max(0, s.slowTimer - dt); // tơ Nhện Phun Tơ
 
   // Vòng Hào Quang: đứng gần Trưởng làng (ông còn tỉnh) thì đánh mạnh và nhanh hơn
   const c = state.chief;
@@ -1024,11 +1050,23 @@ function updateMonster(state, m, dt) {
     if (m.shredTimer === 0) m.shred = 0;
   }
   if ((m.slowTimer ?? 0) > 0) m.slowTimer = Math.max(0, m.slowTimer - dt);
+  if ((m.wardTimer ?? 0) > 0) m.wardTimer = Math.max(0, m.wardTimer - dt);
+  m.lungeCooldown = Math.max(0, (m.lungeCooldown ?? 0) - dt);
+  m.leapCooldown = Math.max(0, (m.leapCooldown ?? 0) - dt);
+  m.burstTimer = Math.max(0, (m.burstTimer ?? 0) - dt);
   if ((m.stunTimer ?? 0) > 0) {
     m.stunTimer = Math.max(0, m.stunTimer - dt); // choáng: đứng yên, không đánh
     m.moving = false;
     return;
   }
+  // Bọ Nổ đang gồng: đứng yên, hết giờ thì nổ (Soft-Fail rút lui thì hủy)
+  if (m.blastWindup > 0 && !m.raidRetreat) {
+    m.moving = false;
+    m.blastWindup = Math.max(0, m.blastWindup - dt);
+    if (m.blastWindup === 0) selfDestruct(state, m);
+    return;
+  }
+  if (m.raidRetreat) m.blastWindup = 0;
   if (m.raid) {
     // Tiểu Boss dẫn đầu đợt Thách Thức: gồng / đập đất như ở hang (Soft-Fail rút lui thì hủy cú đập)
     if (m.slamWindup > 0 && !m.raidRetreat) {
@@ -1084,6 +1122,8 @@ function updateMonster(state, m, dt) {
   }
 
   if (m.returning) {
+    // Chống thả diều: quái thường bị kéo quá dây xích hồi máu nhanh suốt đường về (Boss thì hồi đầy khi tới hang)
+    if (!def.boss) m.hp = Math.min(maxHpOf(m), m.hp + maxHpOf(m) * MONSTER.leashRegen * dt);
     if (moveToward(state, m, home.x, home.z, def.moveSpeed, dt, MONSTER.homeTolerance)) {
       m.returning = false;
       // Boss về tới hang: hồi đầy máu, chiêu và mốc gọi bọ đếm lại từ đầu, bọ đã gọi biến mất
@@ -1099,22 +1139,17 @@ function updateMonster(state, m, dt) {
 
   if (!target) {
     const allies = [state.chief, ...state.entities].filter((e) => isTargetableAlly(state, e));
-    target = nearest(m, allies, def.aggroRadius);
+    target = pickAllyTarget(m, def, allies, def.aggroRadius);
     m.targetId = target?.id ?? null;
   }
 
+  if (def.support) updateSupport(state, m, def, dt, !!target);
   if (target && def.slam && startGroundSlam(state, m, def, dt)) return;
   if (target && def.beam && startBeam(state, m, def, target, dt)) return;
+  if (target && def.selfDestruct && startBlast(state, m, def, target, dist(m, target) <= def.selfDestruct.triggerRange)) return;
 
   if (target) {
-    const inRange = moveToward(state, m, target.x, target.z, def.moveSpeed, dt, def.range * SQUAD.approachRangeRatio);
-    if (inRange || dist(m, target) <= def.range) {
-      faceDirection(state, m, target.x - m.x, target.z - m.z);
-      if (m.cooldown <= 0) {
-        attack(state, m, target, def.damage * monsterDmgMul(state, m));
-        m.cooldown = def.attackInterval;
-      }
-    }
+    if (closeIn(state, m, def, target, dt)) monsterStrike(state, m, def, target);
     return;
   }
 
@@ -1158,10 +1193,11 @@ function updateRaidMonster(state, m, def, dt) {
     if (fighter(taunter)) target = taunter; // khiêu khích của Vệ Binh vẫn có tác dụng
   }
   if (!target || target.type === 'altar') {
-    const near = m.reaggroTimer > 0 ? null : nearest(m, [state.chief, ...state.entities].filter(fighter), def.aggroRadius);
+    const near = m.reaggroTimer > 0 ? null : pickAllyTarget(m, def, [state.chief, ...state.entities].filter(fighter), def.aggroRadius);
     target = near ?? getAltar(state);
   }
   m.targetId = target.id;
+  if (def.support) updateSupport(state, m, def, dt, true); // quái raid luôn đang giao chiến
   if (def.slam && startGroundSlam(state, m, def, dt)) return; // có phe ta trong vòng đập (cả lúc đang đánh Đài)
   const fence = fenceToBash(state, m, target);
   if (fence) {
@@ -1169,8 +1205,15 @@ function updateRaidMonster(state, m, def, dt) {
     return;
   }
   const isAltar = target.type === 'altar';
-  const reach = isAltar ? RAID.altarReach : def.range;
-  const inRange = moveToward(state, m, target.x, target.z, def.moveSpeed, dt, isAltar ? reach : reach * SQUAD.approachRangeRatio);
+  if (!isAltar) {
+    if (def.selfDestruct && startBlast(state, m, def, target, dist(m, target) <= def.selfDestruct.triggerRange)) return;
+    if (closeIn(state, m, def, target, dt)) monsterStrike(state, m, def, target);
+    return;
+  }
+  // Đánh Đài: mọi quái (cả quái đánh xa) đứng sát thân Đài — bắn Đài từ xa thì đứng ngoài tầm đội hình giữ Đài, kéo raid mãi
+  const reach = RAID.altarReach;
+  if (def.selfDestruct && startBlast(state, m, def, target, dist(m, target) <= reach + 0.3)) return;
+  const inRange = moveToward(state, m, target.x, target.z, def.moveSpeed, dt, reach);
   const d = dist(m, target);
   if (isAltar && d < RAID.altarMinDistance && d > 1e-3) {
     // Đài là khối đá: quái bị đồng bọn chen vào cũng không đứng lọt vào giữa Đài
@@ -1223,7 +1266,9 @@ function decideBash(state, m) {
 function bashFence(state, m, def, fence, dt) {
   const p = gatePoint(GATES[fence.gate], FENCE.bashRadial, m.bashLat ?? 0);
   const arrived = moveToward(state, m, p.x, p.z, def.moveSpeed, dt, FENCE.bashReach);
-  if (!arrived && Math.hypot(p.x - m.x, p.z - m.z) > FENCE.bashReach * 2) return;
+  const near = arrived || Math.hypot(p.x - m.x, p.z - m.z) <= FENCE.bashReach * 2;
+  if (def.selfDestruct && startBlast(state, m, def, fence, near)) return; // Bọ Nổ: nổ ngay trước rào
+  if (!near) return;
   m.moving = false;
   faceDirection(state, m, fence.x - m.x, fence.z - m.z);
   if (m.cooldown <= 0) {
@@ -1265,9 +1310,146 @@ function respawnMonster(state, m) {
   m.cooldown = 0;
   m.returning = false;
   m.targetId = null;
-  Object.assign(m, { stunTimer: 0, shred: 0, shredTimer: 0, tauntId: null, tauntTimer: 0, slowTimer: 0 });
+  Object.assign(m, { stunTimer: 0, shred: 0, shredTimer: 0, tauntId: null, tauntTimer: 0, slowTimer: 0, blastWindup: 0, burstTimer: 0, wardTimer: 0 });
   if (ENTITIES[m.type].boss) Object.assign(m, freshBossFields(ENTITIES[m.type]));
   state.events.push({ type: 'respawn', id: m.id, boss: !!ENTITIES[m.type].boss, x: m.x, z: m.z });
+}
+
+// ---------- AI chống thả diều & 5 loại quái mới (sau 1.3) ----------
+
+// Đòn đánh của quái vào mục tiêu đã trong tầm
+function monsterStrike(state, m, def, target) {
+  faceDirection(state, m, target.x - m.x, target.z - m.z);
+  if (m.cooldown > 0) return;
+  attack(state, m, target, def.damage * monsterDmgMul(state, m));
+  m.cooldown = def.attackInterval;
+}
+
+// Chọn phe ta để nhắm: gần nhất trong tầm; quái ignoreFrontline ưu tiên Trưởng làng / lính hàng sau.
+function pickAllyTarget(m, def, allies, radius) {
+  if (def.ignoreFrontline) {
+    const soft = nearest(m, allies.filter((e) => kindOf(e) === 'chief' || ENTITIES[e.type].row === 'back'), radius);
+    if (soft) return soft;
+  }
+  return nearest(m, allies, radius);
+}
+
+// Tiến tới mục tiêu phe ta (true = trong tầm đánh). Đánh xa (keepDistance): lùi giữ khoảng cách. Cận chiến: lướt (leap) /
+// lao vồ (MONSTER.lunge) khi tới gần, bọc sườn khi ≥ 2 con cùng nhắm 1 mục tiêu. Mọi bước đi qua stepToward (vành đá chặn).
+function closeIn(state, m, def, target, dt) {
+  const d = dist(m, target);
+  // Quái đánh xa tiến tới sát mép khoảng cách giữ (không đứng ở rìa tầm bắn — ngoài tầm Trưởng làng đứng yên thì kéo mãi)
+  const stop = def.keepDistance ? Math.min(def.range, def.keepDistance + MONSTER.kiteStandOff) : def.range * SQUAD.approachRangeRatio;
+  if (def.keepDistance) {
+    if (d < def.keepDistance && d > 1e-3) {
+      const back = def.keepDistance - d + 0.5;
+      const bx = m.x + ((m.x - target.x) / d) * back;
+      const bz = m.z + ((m.z - target.z) / d) * back;
+      // Quái trại không lùi ra sát mép dây xích (lùi quá thì phải về trại, hồi máu → không bị đẩy lui mãi)
+      const leashOk = m.raid || Math.hypot(bx - m.homeX, bz - m.homeZ) <= def.leashRadius - MONSTER.kiteLeashMargin;
+      if (leashOk) {
+        moveToward(state, m, bx, bz, def.moveSpeed, dt);
+        return d <= def.range;
+      }
+    }
+    if (d <= stop) {
+      m.moving = false;
+      return true;
+    }
+    return moveToward(state, m, target.x, target.z, def.moveSpeed, dt, stop) || d <= def.range;
+  }
+  if (m.burstTimer <= 0 && !def.boss) startBurst(state, m, def, d);
+  if (m.burstTimer > 0) return moveToward(state, m, target.x, target.z, m.burstSpeed, dt, stop) || dist(m, target) <= def.range;
+  const aim = flankAim(m, target, d);
+  if (aim) {
+    moveToward(state, m, aim.x, aim.z, def.moveSpeed, dt);
+    return dist(m, target) <= def.range;
+  }
+  return moveToward(state, m, target.x, target.z, def.moveSpeed, dt, stop) || d <= def.range;
+}
+
+// Lướt áp sát (leap, Dơi Sóng Âm) hoặc lao vồ (mọi quái cận chiến không phải Boss): tốc độ tạm thời trong burstTimer
+function startBurst(state, m, def, d) {
+  const leap = def.leap;
+  if (leap && m.leapCooldown <= 0 && d <= leap.triggerRange && d > def.range + 0.5) {
+    m.burstTimer = leap.seconds;
+    m.burstSpeed = leap.distance / leap.seconds;
+    m.leapCooldown = leap.cooldown;
+    state.events.push({ type: 'monsterLeap', id: m.id, x: m.x, z: m.z });
+    return;
+  }
+  const L = MONSTER.lunge;
+  if (def.attackStyle === 'melee' && m.lungeCooldown <= 0 && d <= L.range && d > def.range) {
+    m.burstTimer = L.seconds;
+    m.burstSpeed = def.moveSpeed * L.speedMul;
+    m.lungeCooldown = L.cooldown;
+  }
+}
+
+// Phía bọc sườn của từng quái cận chiến (luân phiên +1 / −1 theo thứ tự trong state) khi ≥ 2 con cùng nhắm 1 mục tiêu
+function computeFlankSides(state) {
+  flankSides.clear();
+  const byTarget = new Map();
+  for (const m of state.entities) {
+    if (!m.targetId || m.status !== 'ALIVE' || m.asleep || m.returning || m.raidRetreat) continue;
+    const def = ENTITIES[m.type];
+    if (def.kind !== 'monster' || def.keepDistance || def.boss) continue;
+    if (!byTarget.has(m.targetId)) byTarget.set(m.targetId, []);
+    byTarget.get(m.targetId).push(m.id);
+  }
+  for (const ids of byTarget.values()) if (ids.length >= 2) ids.forEach((id, i) => flankSides.set(id, i % 2 ? -1 : 1));
+}
+
+// Điểm nhắm đã xoay ±flank.angleDeg quanh quái (hướng đi lệch khỏi đường thẳng tới mục tiêu); null = đi thẳng
+function flankAim(m, target, d) {
+  const side = flankSides.get(m.id);
+  if (!side || d <= MONSTER.flank.minDistance || target.type === 'altar') return null;
+  // Khác phía vành đá: để stepToward dẫn qua cửa như thường
+  if ((Math.hypot(m.x, m.z) < RING.radius) !== (Math.hypot(target.x, target.z) < RING.radius)) return null;
+  const a = (side * MONSTER.flank.angleDeg * Math.PI) / 180;
+  const dx = target.x - m.x;
+  const dz = target.z - m.z;
+  return { x: m.x + dx * Math.cos(a) - dz * Math.sin(a), z: m.z + dx * Math.sin(a) + dz * Math.cos(a) };
+}
+
+// Bọ Nổ: máu dưới ngưỡng hoặc đã áp sát (near) → đứng gồng, hiện vòng đỏ (true = đã bắt đầu gồng)
+function startBlast(state, m, def, target, near) {
+  const sd = def.selfDestruct;
+  if (!near && m.hp / maxHpOf(m) >= sd.hpRatio) return false;
+  const structure = target.type === 'altar' || target.type === 'fence';
+  Object.assign(m, { blastWindup: sd.windupSeconds, blastX: m.x, blastZ: m.z, blastStructureId: structure ? target.id : null });
+  m.moving = false;
+  m.burstTimer = 0;
+  state.events.push({ type: 'blastWindup', id: m.id, x: m.x, z: m.z });
+  return true;
+}
+
+// Hết giờ gồng: phe ta trong vòng nhận sát thương (qua Giáp, khiên Tù Và; Giày Lướt né), công trình đang bị đánh cũng trúng
+function selfDestruct(state, m) {
+  const sd = ENTITIES[m.type].selfDestruct;
+  const damage = sd.damage * monsterDmgMul(state, m);
+  const victims = slamVictims(state, m.blastX, m.blastZ, sd.radius);
+  for (const v of victims) applyDamage(state, v, damage, m);
+  const structure = findEntity(state, m.blastStructureId);
+  if (structure && structure.status === 'ALIVE') applyDamage(state, structure, damage, m);
+  state.events.push({ type: 'selfDestruct', id: m.id, x: m.blastX, z: m.blastZ, radius: sd.radius, hits: victims.length });
+  killMonster(state, m, null, { selfDestruct: true });
+}
+
+// Pháp Sư Sương Mù: đang giao chiến thì mỗi interval giây hồi máu + cộng Giáp tạm cho quái khác trong vòng (không hồi Boss)
+function updateSupport(state, m, def, dt, engaged) {
+  const sp = def.support;
+  m.supportTimer = Math.max(0, (m.supportTimer ?? sp.interval) - dt);
+  if (m.supportTimer > 0 || !engaged) return;
+  const allies = aliveMonsters(state).filter((o) => o !== m && !ENTITIES[o.type].boss && dist(o, m) <= sp.radius);
+  if (allies.length === 0) return; // chờ tới khi có đồng bọn trong vòng
+  for (const o of allies) {
+    heal(state, o, maxHpOf(o) * sp.healRatio);
+    o.wardTimer = sp.armorSeconds; // đặt lại, không cộng dồn
+    o.wardArmor = sp.armor;
+  }
+  m.supportTimer = sp.interval;
+  state.events.push({ type: 'mistWard', id: m.id, x: m.x, z: m.z, radius: sp.radius, count: allies.length });
 }
 
 // ---------- Tiểu Boss: đập đất ----------
@@ -1480,6 +1662,7 @@ export function updateCombat(state, dt, axis) {
   c.dashCooldown = Math.max(0, (c.dashCooldown ?? 0) - dt);
   c.totemCooldown = Math.max(0, (c.totemCooldown ?? 0) - dt);
   c.immuneTimer = Math.max(0, (c.immuneTimer ?? 0) - dt);
+  c.slowTimer = Math.max(0, (c.slowTimer ?? 0) - dt);
   state.hornRecallTimer = Math.max(0, state.hornRecallTimer - dt);
   tickShield(c, dt);
   for (const e of state.entities) if (kindOf(e) === 'soldier') tickShield(e, dt);
@@ -1487,6 +1670,7 @@ export function updateCombat(state, dt, axis) {
   updateCampSleep(state);
   updateChief(state, dt, axis);
   const slots = formationSlots(state);
+  computeFlankSides(state);
   for (const e of state.entities) {
     const k = kindOf(e);
     if (k === 'soldier') updateSoldier(state, e, dt, slots);
@@ -1594,6 +1778,8 @@ function applyFrame(mesh, f) {
   const ud = mesh.userData;
   const tex = ud.frames?.[f.set]?.[f.index] ?? ud.frames?.idle?.[0];
   if (tex && mesh.material.map !== tex) mesh.material.map = tex;
+  const glow = ud.frames?.glow?.[f.set]?.[f.index];
+  if (glow) mesh.material.userData.glowMap.value = glow; // ảnh phát sáng Bloom theo khung (frames.glow)
   mesh.material.userData.dissolve.value = f.dissolve;
   mesh.castShadow = f.dissolve === 0; // đang tan thì bóng không theo được lốm đốm → tắt bóng
   if (ud.weapon === undefined) ud.weapon = mesh.children.find((c) => c.userData.role === 'weapon') ?? null;

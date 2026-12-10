@@ -384,7 +384,7 @@ function emoteVillage(state, kind) {
 export function handleFxEvents(state) {
   for (const ev of state.events) {
     if (ev.type === 'attack') {
-      playSound(ev.style === 'melee' ? 'swing' : ev.style); // bolt (gậy) / arrow (cung) / orb (phép)
+      playSound(ev.style === 'melee' ? 'swing' : PROJECTILES.styles[ev.style]?.sound ?? ev.style); // bolt / arrow / orb; đạn quái dùng lại âm
       if (ev.style === 'melee') {
         const source = findEntity(state, ev.sourceId);
         const target = findEntity(state, ev.targetId);
@@ -426,6 +426,36 @@ export function handleFxEvents(state) {
         if (slam) requestShake(slam.shake);
         playSound('slam');
       }
+    } else if (ev.type === 'blastWindup') {
+      // Bọ Nổ gồng: tia lửa lam xì ra (vòng đỏ do world.js vẽ)
+      burst(ev.x, ev.z, ['#38bdf8', '#e0f2fe', '#ef4444'], 6, 0.5);
+      if (nearChief(state, ev)) playSound('fuse');
+    } else if (ev.type === 'selfDestruct') {
+      // Tự nổ: mảnh Lam Thạch văng tròn + vết nứt nhỏ. Không hit-stop / rung (chỉ dành cho đòn kết liễu và đập đất Golem)
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        spawnParticle(ev.x + Math.cos(a) * ev.radius * 0.6, 0.4, ev.z + Math.sin(a) * ev.radius * 0.6, i % 2 ? '#38bdf8' : '#e0f2fe', { speed: 4 });
+      }
+      burst(ev.x, ev.z, ['#0ea5e9', '#7dd3fc', '#f97316', '#1f2937'], 12, 0.5);
+      spawnScar('crack', ev.x, ev.z, ev.radius * 2.2, Math.random() * Math.PI * 2);
+      if (nearChief(state, ev)) playSound('crash');
+    } else if (ev.type === 'blastCancelled') {
+      sparkle(ev.x, ev.z, 4);
+      playSound('tick');
+    } else if (ev.type === 'monsterLeap') {
+      burst(ev.x, ev.z, ['#78716c', '#a78bfa'], 5, 0.4);
+      if (nearChief(state, ev)) playSound('shriek');
+    } else if (ev.type === 'mistWard') {
+      // Pháp Sư Sương Mù: vòng hạt tím lan ra đúng bán kính sóng
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        spawnParticle(ev.x + Math.cos(a) * ev.radius, 0.3, ev.z + Math.sin(a) * ev.radius, i % 2 ? '#c084fc' : '#f0abfc', { speed: 0.5, up: 1.6, gravity: false, life: 0.6 });
+      }
+      burst(ev.x, ev.z, ['#a855f7', '#f5d0fe'], 6, 1.6);
+      if (nearChief(state, ev)) playSound('ward');
+    } else if (ev.type === 'slowed') {
+      // trúng tơ Nhện: sợi tơ trắng bám quanh chân
+      burst(ev.x, ev.z, ['#f5f5f4', '#d6d3d1'], 5, 0.3);
     } else if (ev.type === 'beamWindup') {
       burst(ev.x, ev.z, ['#c026d3', '#4c1d95'], 6, 1.5);
       if (nearChief(state, ev)) playSound('rumble');
@@ -519,7 +549,7 @@ export function handleFxEvents(state) {
       if (ENTITIES[e.type].kind === 'monster') {
         if (!pixelFxAt(state, 'poof', ev.x, ev.z)) burst(ev.x, ev.z, ['#84cc16', '#3f6212', '#a3e635', '#292524'], FX.deathBurst);
         // Cảm giác lực chỉ khi trận đánh ở gần Trưởng làng (lính tuần tra hạ quái ở Đài thì không khựng màn hình)
-        if (Math.hypot(ev.x - state.chief.x, ev.z - state.chief.z) <= FX.feelRange) {
+        if (!ev.selfDestruct && Math.hypot(ev.x - state.chief.x, ev.z - state.chief.z) <= FX.feelRange) {
           requestHitStop(FX.hitStopSeconds);
           requestShake(FX.killShake);
           playSound('death');

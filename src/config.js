@@ -2,7 +2,7 @@
 // Các chỉ số dưới đây đã được người dùng chốt (2026-12-08); luật gameplay ở docs/gameplay.md.
 
 export const GAME_VERSION = '1.3.0'; // phiên bản phát hành (CHANGELOG.md), hiện ở màn hình chính; khác SAVE_VERSION
-export const SAVE_VERSION = 8; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor); 8: Cổ Vật Tinh Thạch (state.relics)
+export const SAVE_VERSION = 9; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor); 8: Cổ Vật Tinh Thạch (state.relics); 9: 5 loại quái mới (trại chưa đánh đổi đội hình)
 
 // Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
 export const DEBUG_TEST_SQUAD = false;
@@ -17,6 +17,12 @@ export const STRESS = {
   fences: true, // Hàng Rào bịt cả 4 cửa
   monsters: 40, // quái raid sống cùng lúc: thiếu thì nạp thêm ngay trong vành đá
   lordEvery: 6, // cứ chừng này con nạp thêm thì có 1 Bọ Chúa
+  // các con còn lại xoay vòng theo bảng này: đúng tỉ lệ raid Vùng 3 đợt 8 (RAID.mixByLevel[3]: 9 bọ, 1 Nhện, 1 Dơi, 1 Bọ Nổ,
+  // 3 Sát Thủ, 1 Pháp Sư trên 16 con) để đo cả sprite / đạn / vòng đỏ của quái mới
+  mix: [
+    'mossBeetle', 'mistStalker', 'mossBeetle', 'webSpitter', 'mossBeetle', 'caveShrieker', 'mossBeetle', 'mistStalker',
+    'mossBeetle', 'crystalExploder', 'mossBeetle', 'mistShaman', 'mossBeetle', 'mistStalker', 'mossBeetle', 'mossBeetle',
+  ],
   raidWave: 8, // stress=raid: Fog Raid đợt này, quái cấp Vùng 3 (thắp mọi trụ)
   challengeWave: 9, // stress=challenge: Thách Thức Sương Đêm đợt này
   cameraDistance: 26,
@@ -99,11 +105,14 @@ export const ZONES = [
 // Thứ tự khu theo góc tính từ trục +x, ngược chiều kim đồng hồ khi nhìn từ trên (Bắc = -z = lên màn hình lúc yaw 0)
 export const SECTOR_NAMES = ['Đông Bắc', 'Tây Bắc', 'Tây Nam', 'Đông Nam'];
 
-// Quái trại theo vùng: nhân máu/sát thương, tô màu, số bọ thường kèm Bọ Chúa
+// Quái trại theo vùng: nhân máu/sát thương, tô màu, đội hình vòng quanh Bệ Đá Cổ (kèm 1 Bọ Chúa đứng ngoài).
+// camp: loại quái theo thứ tự chỗ đứng trên vòng (id `camp-…-1`, `-2`…). Quái mới (sau 1.3) thay bọ thường 1:1 nên cỡ trại
+// giữ nguyên 4 / 5 / 6 con (TẠM, docs/balance.md).
 export const ZONE_MONSTERS = {
-  1: { hpMul: 1, dmgMul: 1, tint: null, beetles: 3 },
-  2: { hpMul: 1.7, dmgMul: 1.5, tint: 0xfdba74, beetles: 4 },
-  3: { hpMul: 2.3, dmgMul: 1.8, tint: 0xf0abfc, beetles: 5 }, // hạ từ ×2.6 / ×2.1 (raid V3 quá khó, chốt 2026-12-08)
+  1: { hpMul: 1, dmgMul: 1, tint: null, camp: ['mossBeetle', 'webSpitter', 'mossBeetle'] },
+  2: { hpMul: 1.7, dmgMul: 1.5, tint: 0xfdba74, camp: ['mossBeetle', 'caveShrieker', 'mossBeetle', 'crystalExploder'] },
+  // hạ từ ×2.6 / ×2.1 (raid V3 quá khó, chốt 2026-12-08)
+  3: { hpMul: 2.3, dmgMul: 1.8, tint: 0xf0abfc, camp: ['mossBeetle', 'mistStalker', 'mistShaman', 'mistStalker', 'mossBeetle'] },
 };
 export const CAMP = {
   ringRadius: 3.5, // bọ thường đứng vòng quanh Bệ Đá Cổ
@@ -211,6 +220,20 @@ export const RING = {
   sweepStep: 0.5, // m — đẩy lùi dài (Golem đập đất) chia thành bước ngắn bằng này
 };
 
+// Đội hình một đợt quái: `beetles` bọ thường (một phần đổi sang quái mới theo `mix`) + `lords` Bọ Chúa.
+// Thứ tự khóa = thứ tự ra quân: bọ thường, quái mới, Bọ Chúa sau cùng.
+function mixMonsters(beetles, lords, mix, wave) {
+  const out = { mossBeetle: beetles };
+  for (const { type, share, max, fromWave } of mix) {
+    const n = wave >= fromWave ? Math.min(max, Math.floor(beetles * share), out.mossBeetle) : 0;
+    if (n <= 0) continue;
+    out[type] = n;
+    out.mossBeetle -= n;
+  }
+  out.beetleLord = lords;
+  return out;
+}
+
 // Áp Lực Sương & Fog Raid (M4). Áp lực chỉ tăng khi đã thắp ít nhất 1 Trụ Ánh Sáng.
 export const RAID = {
   baseFillSeconds: 480, // áp lực 0 → 100% trong chừng này giây (mức gốc)
@@ -222,10 +245,30 @@ export const RAID = {
   spawnInterval: 1.2, // giây giữa 2 lượt xuất quái (mỗi lượt 1 con ở mỗi cửa còn quái chờ)
   // Đội hình quái theo đợt: bọ thường + Bọ Chúa, cấp vùng quyết định máu/sát thương/Giáp (ZONE_MONSTERS, MONSTER_ARMOR)
   // level = cấp quái raid lúc bắt đầu đợt (raidLevel); lordCapByLevel giới hạn thêm số Bọ Chúa theo cấp.
-  waveMonsters: (wave, level = RAID.minLevel) => ({
-    mossBeetle: Math.min(16, 4 + 2 * (wave - 1)),
-    beetleLord: Math.min(4, RAID.lordCapByLevel[level] ?? Infinity, Math.floor(wave / 2)),
-  }),
+  // Quái mới thay một phần bọ thường theo cấp raid (mixByLevel) → tổng số quái và trần 20 không đổi.
+  waveMonsters: (wave, level = RAID.minLevel) => mixMonsters(
+    Math.min(16, 4 + 2 * (wave - 1)),
+    Math.min(4, RAID.lordCapByLevel[level] ?? Infinity, Math.floor(wave / 2)),
+    RAID.mixByLevel[level] ?? [],
+    wave,
+  ),
+  // Quái mới theo cấp raid (TẠM): mỗi loại thay min(max, ⌊số bọ × share⌋) bọ thường, chỉ từ đợt fromWave.
+  // Cấp Vùng 1 có Nhện; Vùng 2 thêm Dơi + Bọ Nổ; Vùng 3 thêm Sát Thủ + Pháp Sư (tối đa 2 Pháp Sư).
+  mixByLevel: {
+    1: [{ type: 'webSpitter', share: 0.25, max: 3, fromWave: 2 }],
+    2: [
+      { type: 'webSpitter', share: 0.15, max: 2, fromWave: 2 },
+      { type: 'caveShrieker', share: 0.2, max: 3, fromWave: 2 },
+      { type: 'crystalExploder', share: 0.15, max: 2, fromWave: 2 },
+    ],
+    3: [
+      { type: 'webSpitter', share: 0.1, max: 2, fromWave: 2 },
+      { type: 'caveShrieker', share: 0.1, max: 2, fromWave: 2 },
+      { type: 'crystalExploder', share: 0.1, max: 2, fromWave: 2 },
+      { type: 'mistStalker', share: 0.2, max: 3, fromWave: 2 },
+      { type: 'mistShaman', share: 0.1, max: 2, fromWave: 3 },
+    ],
+  },
   // Tối đa 3 Bọ Chúa khi quái raid cấp Vùng 3 (TẠM — đợt 8+ bớt 1 con; mô phỏng ở docs/balance.md)
   lordCapByLevel: { 3: 3 },
   // Cấp vùng của quái raid = vùng cao nhất có ít nhất levelMinLitTowers Trụ Ánh Sáng đang sáng (state.js raidLevel):
@@ -257,10 +300,13 @@ export const CHALLENGE = {
   level: 3, // quái dùng chỉ số trại Vùng 3 (ZONE_MONSTERS[3])
   gatesByWave: (wave) => (wave <= 1 ? 2 : wave <= 3 ? 3 : 4),
   // Số quái theo đợt, tối đa 16 bọ + 4 Bọ Chúa (cùng trần hiệu năng 20 quái của Fog Raid)
-  waveMonsters: (wave) => ({
-    mossBeetle: Math.min(16, 6 + 2 * (wave - 1)),
-    beetleLord: Math.min(4, 1 + Math.floor((wave - 1) / 2)),
-  }),
+  // Quái mới pha theo bảng cấp Vùng 3 của Fog Raid (thay bọ thường, không thêm quái)
+  waveMonsters: (wave) => mixMonsters(
+    Math.min(16, 6 + 2 * (wave - 1)),
+    Math.min(4, 1 + Math.floor((wave - 1) / 2)),
+    RAID.mixByLevel[3],
+    wave,
+  ),
   // Quá trần số lượng thì quái mạnh dần mãi: nhân thêm máu / sát thương theo đợt (trên nền Vùng 3)
   hpPerWave: 0.1, // +10% máu mỗi đợt sau đợt 1
   dmgPerWave: 0.05, // +5% sát thương mỗi đợt sau đợt 1
@@ -466,6 +512,9 @@ export const PROJECTILES = {
     bolt: { color: 0x5eead4, bloom: 1.8 }, // gậy tinh thể Trưởng làng (bloom: nhân màu khi hậu kỳ bật)
     arrow: { color: 0xd9f99d }, // Cung thủ
     orb: { color: 0xc4b5fd, bloom: 1.8 }, // Pháp sư
+    // Đạn của quái (sound: tiếng phát khi bắn, dùng lại âm có sẵn)
+    web: { color: 0xf5f5f4, sound: 'arrow' }, // Nhện Phun Tơ: tia tơ trắng
+    mistBolt: { color: 0xd946ef, bloom: 1.6, sound: 'orb' }, // Pháp Sư Sương Mù: cầu sương tím
     beam: { color: 0xa7f3d0 }, // Chòi Canh (lõi Gỗ); lõi bậc 2–4 lấy màu WEAPON_TIERS
   },
 };
@@ -499,7 +548,7 @@ export const GRAPHICS = {
     // Đẩy sáng chọn lọc (chỉ khi hậu kỳ bật — tắt thì nhìn y như cũ): điểm ảnh tinh thể của sprite (crystal() / p.glow()
     // trong sprites.js) cộng thêm chính màu của nó × sprite × spriteGain[tên]; đạn / hiệu ứng pixelfx nhân màu theo
     // PROJECTILES.styles[].bloom / PIXEL_FX.kinds[].bloom.
-    glow: { sprite: 1.0, spriteGain: { copperMine: 0 } },
+    glow: { sprite: 1.0, spriteGain: { copperMine: 0, crystalBug: 0.55 } }, // Bọ Nổ: khung gồng gần trắng, gain 1 thì cháy trắng mất hình
     poolGround: 0.15, // độ sáng (sRGB 0–1) mặt đất đêm điển hình: vũng sáng qua hậu kỳ khớp đúng ở mức này
   },
 };
@@ -926,6 +975,11 @@ function chestBlueprints(zone) {
   return { item: 'blueprint', min: n, max: n, chance: 1 };
 }
 
+const BEETLE_LOOT = [
+  { resource: 'stone', min: 1, max: 2, chance: 1 },
+  { resource: 'food', min: 1, max: 1, chance: 0.3 },
+];
+
 // Bảng rơi đồ. chance: xác suất rơi; min–max: số lượng.
 export const LOOT = {
   depositRadius: 4, // Trưởng làng đứng trong bán kính này quanh Đài thì đồ mang theo tự cất vào kho
@@ -944,14 +998,17 @@ export const LOOT = {
     { item: 'reviveCrystal', min: 1, max: 1, chance: 0.25 },
   ],
   tables: {
-    mossBeetle: [
-      { resource: 'stone', min: 1, max: 2, chance: 1 },
-      { resource: 'food', min: 1, max: 1, chance: 0.3 },
-    ],
+    mossBeetle: BEETLE_LOOT,
     beetleLord: [
       { resource: 'stone', min: 5, max: 5, chance: 1 },
       { resource: 'food', min: 3, max: 3, chance: 1 },
     ],
+    // 5 quái mới (TẠM): rơi như bọ thường để không đổi nhịp kinh tế (Bọ Nổ tự nổ thì không rơi gì)
+    webSpitter: BEETLE_LOOT,
+    caveShrieker: BEETLE_LOOT,
+    crystalExploder: BEETLE_LOOT,
+    mistStalker: BEETLE_LOOT,
+    mistShaman: BEETLE_LOOT,
     // Golem Đá: lần hạ đầu / các lần sau (hồi lại sau 10 phút)
     stoneGolem: [
       { item: 'blueprint', min: BLUEPRINT_SOURCES.stoneGolem, max: BLUEPRINT_SOURCES.stoneGolem, chance: 1 },
@@ -1095,6 +1152,14 @@ export const MONSTER = {
   wanderSpeedRatio: 0.5,
   homeTolerance: 0.4,
   respawnSeconds: 30, // quái lang thang Vùng 0 hồi lại tại chỗ cũ; quái trại (respawn: false) không hồi
+  // ----- AI chống thả diều (sau 1.3, TẠM) -----
+  leashRegen: 0.2, // quái thường bị kéo quá dây xích, đang quay về nhà: hồi 20% MaxHP/giây (Boss vốn hồi đầy khi về hang)
+  // Bọc sườn: ≥ 2 quái cận chiến cùng nhắm 1 mục tiêu → hướng đi lệch ±angleDeg luân phiên, tới gần hơn minDistance thì đi thẳng
+  flank: { angleDeg: 28, minDistance: 2 },
+  // Lao vồ: quái cận chiến (không phải Boss) vào trong range tới mục tiêu → tốc độ ×speedMul trong seconds, hồi cooldown
+  lunge: { range: 3, speedMul: 1.45, seconds: 0.35, cooldown: 4 },
+  kiteLeashMargin: 2, // quái đánh xa ở trại chỉ lùi giữ khoảng cách khi chỗ lùi còn cách mép dây xích ≥ chừng này
+  kiteStandOff: 0.4, // quái đánh xa tiến tới cách mục tiêu keepDistance + chừng này rồi đứng bắn
 };
 
 // Tiểu Boss Golem Đá (M4): 1 hang riêng ở Vùng 2 phía Bắc, không thuộc trại nào, không chặn việc thắp trụ.
@@ -1283,6 +1348,48 @@ export const ENTITIES = {
     sprite: 'beetle', scale: 1.4, tint: 0xc4b5fd, ringSize: 2.3, loot: 'beetleLord', attackStyle: 'melee',
     armorBonus: 1, // cộng vào Giáp theo vùng (MONSTER_ARMOR)
   },
+  // ----- 5 loại quái mới (sau 1.3, số TẠM). Hành vi khai báo bằng trường, combat.js không rẽ nhánh theo tên loại:
+  // keepDistance (đánh xa, lùi giữ khoảng cách), onHitSlow (đạn làm chậm phe ta), leap (lướt áp sát),
+  // selfDestruct (gồng rồi tự nổ), ignoreFrontline (nhắm Trưởng làng / hàng sau), support (sóng hồi máu + Giáp cho đồng bọn).
+  // zoneTint: false → giữ màu gốc ở mọi vùng (quái đã có màu riêng của vùng mình).
+  webSpitter: {
+    kind: 'monster', name: 'Nhện Phun Tơ', role: 'Quái vật · Đánh xa', faction: 'enemy',
+    maxHp: 45, damage: 4, attackInterval: 1.8, range: 6.5, moveSpeed: 3.2, aggroRadius: 8, leashRadius: 14,
+    sprite: 'spider', ringSize: 1.7, loot: 'webSpitter', attackStyle: 'web',
+    keepDistance: 4.5, onHitSlow: { mul: 0.35, seconds: 2.5 },
+  },
+  caveShrieker: {
+    kind: 'monster', name: 'Dơi Sóng Âm', role: 'Quái vật · Áp sát', faction: 'enemy',
+    maxHp: 40, damage: 4, attackInterval: 1.0, range: 1.2, moveSpeed: 4.8, aggroRadius: 8, leashRadius: 14,
+    sprite: 'bat', ringSize: 1.7, loot: 'caveShrieker', attackStyle: 'melee',
+    leap: { triggerRange: 6, distance: 4.5, seconds: 0.2, cooldown: 5 },
+  },
+  crystalExploder: {
+    kind: 'monster', name: 'Bọ Nổ Lam Thạch', role: 'Quái vật · Tự nổ', faction: 'enemy', zoneTint: false,
+    maxHp: 50, damage: 4, attackInterval: 1.4, range: 1.2, moveSpeed: 3.0, aggroRadius: 7, leashRadius: 14,
+    sprite: 'crystalBug', ringSize: 1.7, loot: 'crystalExploder', attackStyle: 'melee',
+    // < hpRatio máu hoặc cách mục tiêu ≤ triggerRange: đứng gồng windupSeconds (vòng đỏ radius) rồi nổ, chết luôn, không rơi đồ.
+    // Bị hạ / bị choáng lúc gồng thì không nổ. Trúng phe ta trong vòng (qua Giáp, khiên Tù Và; Giày Lướt né được);
+    // quái raid đang đánh Đài / Hàng Rào thì nổ trúng luôn công trình đó.
+    selfDestruct: { hpRatio: 0.25, triggerRange: 1.5, windupSeconds: 1.0, radius: 1.8, damage: 18 },
+  },
+  mistStalker: {
+    kind: 'monster', name: 'Sát Thủ Sương Tím', role: 'Quái vật · Sát thủ', faction: 'enemy', zoneTint: false,
+    maxHp: 45, damage: 6, attackInterval: 1.2, range: 1.2, moveSpeed: 4.2, aggroRadius: 8, leashRadius: 14,
+    sprite: 'stalker', ringSize: 1.7, loot: 'mistStalker', attackStyle: 'melee',
+    // Chọn mục tiêu: Trưởng làng / lính hàng sau gần nhất trong tầm phát hiện (không có thì ai gần nhất).
+    // Khiêu khích lan của Vệ Binh không kéo được, trừ khi chính nó là mục tiêu của đòn Vệ Binh.
+    ignoreFrontline: true,
+  },
+  mistShaman: {
+    kind: 'monster', name: 'Pháp Sư Sương Mù', role: 'Quái vật · Hỗ trợ', faction: 'enemy', zoneTint: false,
+    maxHp: 50, damage: 6, attackInterval: 2.0, range: 7, moveSpeed: 3.0, aggroRadius: 8, leashRadius: 14,
+    sprite: 'mistShaman', ringSize: 1.7, loot: 'mistShaman', attackStyle: 'mistBolt',
+    keepDistance: 5,
+    // Đang giao chiến: mỗi interval giây hồi healRatio MaxHP + cộng armor Giáp trong armorSeconds (không cộng dồn) cho
+    // quái khác trong radius. Không hồi Boss, không tự hồi; chưa có đồng bọn nào trong vòng thì chờ.
+    support: { interval: 5, radius: 4, healRatio: 0.12, armor: 1, armorSeconds: 4 },
+  },
   // Tiểu Boss: level 0 → không nhân máu theo vùng, Giáp = 0 + armorBonus 4. boss: kháng choáng, Chòi Canh không bắn
   stoneGolem: {
     kind: 'monster', name: 'Golem Đá', role: 'Tiểu Boss · Hang Đá', faction: 'enemy', boss: true, slam: GOLEM.slam, deathFx: GOLEM.deathFx,
@@ -1320,6 +1427,7 @@ export const SELECTION = {
   priorityRingScale: 1.15, // vòng mục tiêu ưu tiên to hơn vòng chọn
   priorityPulseAmount: 0.12,
   colors: { ally: 0xfde68a, enemy: 0xf87171, ping: 0xe7f5dc, movePing: 0x22d3ee, priority: 0xfb923c, aura: 0x5eead4, range: 0xa7f3d0, slam: 0xef4444, beam: 0xc026d3 },
+  blastPool: 6, // vòng đỏ cảnh báo Bọ Nổ tự nổ: tạo sẵn chừng này cặp (vòng + vòng gồng), nhiều con gồng hơn thì con xa nhất không hiện
 };
 
 export const LIGHTING = {

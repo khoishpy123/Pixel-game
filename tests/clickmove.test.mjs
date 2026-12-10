@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { S, newGame, step, run } from './helpers.mjs';
-import { CHIEF, NODES, RING } from '../src/config.js';
+import { CHIEF, ENTITIES, NODES, RING } from '../src/config.js';
 import { serialize } from '../src/storage.js';
 import { isBlocked, freeSpotOnSide } from '../src/terrain.js';
 
@@ -147,7 +147,7 @@ test('Lệnh tới nơi mà vẫn xa (kẹt): báo lỗi như cũ, không đi v�
 test('Nút lồng ở xa (chỉ thiếu tầm) cũng tự đi tới rồi kênh; Trưởng làng ngất thì báo xa như cũ', () => {
   const s = calmGame();
   const cage = s.entities.find((e) => e.type === 'cage');
-  for (const m of s.entities.filter((e) => e.campId === cage.campId && ['beetleLord', 'mossBeetle'].includes(e.type))) m.status = 'DEAD';
+  for (const m of s.entities.filter((e) => e.campId === cage.campId && ENTITIES[e.type].kind === 'monster')) m.status = 'DEAD';
   assert.ok(S.campCleared(s, cage.campId));
   s.commands.push({ type: 'OPEN_CAGE', id: cage.id });
   step(s);
@@ -157,7 +157,7 @@ test('Nút lồng ở xa (chỉ thiếu tầm) cũng tự đi tới rồi kênh;
 
   const s2 = calmGame();
   const cage2 = s2.entities.find((e) => e.type === 'cage');
-  for (const m of s2.entities.filter((e) => e.campId === cage2.campId && ['beetleLord', 'mossBeetle'].includes(e.type))) m.status = 'DEAD';
+  for (const m of s2.entities.filter((e) => e.campId === cage2.campId && ENTITIES[e.type].kind === 'monster')) m.status = 'DEAD';
   s2.chief.status = 'FAINTED';
   s2.chief.faintTimer = 99;
   s2.commands.push({ type: 'OPEN_CAGE', id: cage2.id });

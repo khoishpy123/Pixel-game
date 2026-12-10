@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { S, newGame, step, startRaidNow, run, entitiesOf, seedRandom, addSoldiers } from './helpers.mjs';
-import { RAID, ZONE_MONSTERS, ENTITIES, FENCE } from '../src/config.js';
+import { RAID, ZONE_MONSTERS, ENTITIES, FENCE, CHALLENGE } from '../src/config.js';
 import { pressureRate } from '../src/raid.js';
 
 // Mọi test trong file chạy với RNG có seed để kết quả lặp lại được
@@ -17,9 +17,25 @@ const lit = (s, zone) => {
   return p;
 };
 
-test('số quái mỗi đợt có trần 16 bọ + 4 Bọ Chúa', () => {
+const total = (m) => Object.values(m).reduce((a, n) => a + n, 0);
+
+test('số quái mỗi đợt có trần 16 bọ + 4 Bọ Chúa (quái mới thay bọ thường, không cộng thêm)', () => {
   assert.deepEqual(RAID.waveMonsters(1), { mossBeetle: 4, beetleLord: 0 });
-  assert.deepEqual(RAID.waveMonsters(50), { mossBeetle: 16, beetleLord: 4 });
+  for (const level of [1, 2, 3]) {
+    const m = RAID.waveMonsters(50, level);
+    assert.equal(total(m) - m.beetleLord, 16, `cấp ${level}`);
+    assert.equal(m.beetleLord, Math.min(4, RAID.lordCapByLevel[level] ?? 4));
+  }
+});
+
+test('quái mới mở theo cấp raid: Vùng 1 chỉ có Nhện, Vùng 3 có Sát Thủ + tối đa 2 Pháp Sư từ đợt 3', () => {
+  assert.deepEqual(Object.keys(RAID.waveMonsters(2, 1)).sort(), ['beetleLord', 'mossBeetle', 'webSpitter']);
+  assert.equal(RAID.waveMonsters(1, 3).webSpitter, undefined); // đợt 1 chưa có quái mới
+  assert.equal(RAID.waveMonsters(2, 3).mistShaman, undefined);
+  const v3 = RAID.waveMonsters(8, 3);
+  assert.ok(v3.mistStalker > 0 && v3.mistShaman > 0 && v3.mistShaman <= 2);
+  assert.equal(RAID.waveMonsters(8, 2).mistStalker, undefined);
+  for (const wave of [1, 4, 8]) assert.equal(total(CHALLENGE.waveMonsters(wave)) <= 20, true);
 });
 
 test('raid cấp Vùng 3: tối đa RAID.lordCapByLevel[3] Bọ Chúa, cấp thấp hơn giữ nguyên', () => {
@@ -56,7 +72,7 @@ test('đầy áp lực → báo động → raid, hàng chờ đủ quái của 
   step(s);
   assert.equal(s.raid.phase, 'RAID');
   const n = RAID.waveMonsters(3);
-  assert.equal(s.raid.queue.length + entitiesOf(s, 'mossBeetle').filter((e) => e.raid).length, n.mossBeetle + n.beetleLord);
+  assert.equal(s.raid.queue.length + s.entities.filter((e) => e.raid).length, total(n));
 });
 
 // D6: cấp quái = vùng cao nhất có ≥ RAID.levelMinLitTowers (2) trụ sáng

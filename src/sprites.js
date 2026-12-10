@@ -731,6 +731,299 @@ const SPRITES = {
       }
     },
   },
+  // ----- 5 loại quái mới (sau 1.3), 32×32, quay phải như quái khác -----
+  // Nhện Phun Tơ: bụng tròn hoa văn tơ trắng ở sau, đầu ngực nhỏ phía trước, 4 mắt xanh lục, 8 chân cong
+  spider: {
+    w: 32,
+    h: 32,
+    // khung đánh vẽ lại (posed): gồng = ngẩng đầu ngực, ra đòn = ngẩng cao há nanh nhả giọt tơ (không lao tới)
+    frames: { kind: 'beast', legRow: 23, lift: 1, attack: { rect: [17, 6, 32, 27], windup: [0, 0], strike: [0, 0], posed: [0, 1] }, death: 'flip' },
+    draw(p) {
+      const body = ['#1c1520', '#3a2d42', '#584666', '#7f6b8e'];
+      const leg = ['#140f17', '#2c2233', '#4a3c55'];
+      const silk = '#e7e5e4';
+      // chân phía xa (tối, mảnh): từ thân vươn lên khớp gối rồi chĩa xuống đất, xòe ra hai phía
+      const line = (pts, color) => {
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const [ax, ay] = pts[i];
+          const [bx, by] = pts[i + 1];
+          const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
+          for (let k = 0; k <= n; k++) p.px(Math.round(ax + ((bx - ax) * k) / n), Math.round(ay + ((by - ay) * k) / n), color);
+        }
+      };
+      for (const [x, o, kx] of [[11, -1, 4], [14, -1, 2], [19, 1, 2], [22, 1, 4]]) line([[x, 18], [x + o * kx, 12], [x + o * (kx + 4), 28]], leg[0]);
+      // bụng tròn
+      p.orb(10, 16, 8, 7, body);
+      // hoa văn tơ trên bụng (đồng hồ cát) + núm nhả tơ
+      p.pts([[9, 11], [10, 12], [11, 12], [12, 11], [10, 13], [11, 13], [10, 14], [11, 14], [9, 15], [12, 15], [8, 16], [13, 16]], silk);
+      p.pts([[6, 13], [5, 15], [7, 18], [14, 13]], '#a8a29e');
+      p.rect(2, 17, 2, 2, body[1]);
+      p.px(1, 18, silk);
+      // đầu ngực + đầu (khung đánh: ngẩng lên, vẽ sau chân gần để không bị chân che)
+      const atk = POSE?.attack;
+      const head = () => {
+        const ry = atk == null ? 0 : -1;
+        const hy = atk == null ? 0 : atk === 0 ? -3 : -5;
+        const hx = atk == null ? 0 : -1;
+        p.orb(20, 19 + ry, 5, 4, body);
+        p.orb(25 + hx, 19.5 + hy, 3.5, 3, body);
+        if (atk != null) {
+          p.rect(22, 16 + hy + 2, 3, 3, body[2]); // cổ ngửa nối đầu ngực
+          p.rect(23 + hx, 22 + hy, 5, 1, body[0]); // cằm tối tách đầu khỏi thân
+        }
+        // 4 mắt xanh lục phát sáng
+        p.glow(() => {
+          p.pts([[25 + hx, 17 + hy], [27 + hx, 17 + hy], [26 + hx, 18 + hy], [28 + hx, 18 + hy]], '#4ade80');
+          p.pts([[27 + hx, 17 + hy], [28 + hx, 18 + hy]], '#dcfce7');
+        });
+        if (atk === 1) {
+          // há nanh, nhả giọt tơ trắng bay chếch lên trước miệng (đạn 'web' bay tiếp từ đây)
+          p.pts([[26, 17], [27, 18], [25, 18], [25, 19]], '#d6d3d1');
+          p.pts([[26, 18]], body[0]);
+          p.pts([[28, 16], [29, 15]], silk);
+          p.ellipse(30.5, 12.5, 1.8, 1.8, silk);
+          p.pts([[30, 11], [31, 11], [31, 12]], '#ffffff');
+          p.pts([[29, 13], [30, 14]], '#a8a29e');
+        } else {
+          // nanh
+          p.pts([[27 + hx, 21 + hy], [28 + hx, 22 + hy], [28 + hx, 23 + hy], [26 + hx, 22 + hy], [26 + hx, 23 + hy]], '#d6d3d1');
+          p.px(28 + hx, 23 + hy, '#78716c');
+        }
+      };
+      if (atk == null) head();
+      // chân phía gần (dày 2 px, sáng hơn): khớp gối cao, mũi chân chạm hàng 30
+      for (const [x, o, kx] of [[10, -1, 3], [13, -1, 1], [19, 1, 1], [22, 1, 3]]) {
+        branch(p, [[x, 21], [x + o * kx, 15], [x + o * (kx + 5), 29]], leg);
+        p.px(x + o * kx, 15, leg[2]);
+      }
+      if (atk != null) head();
+    },
+  },
+  // Dơi Sóng Âm: cánh màng dang rộng, tai nhọn, mắt đỏ, miệng há phát sóng âm; lơ lửng (không chạm đất)
+  bat: {
+    w: 32,
+    h: 32,
+    // khung: vỗ cánh = nhấc mép dưới hai cánh luân phiên; gồng = ngửa đầu; ra đòn (posed) = há miệng phát vòng cung sóng âm
+    frames: { kind: 'beast', legRow: 13, lift: 2, attack: { rect: [12, 2, 32, 24], windup: [-1, -1], strike: [0, 0], posed: [1] }, death: 'fall' },
+    draw(p) {
+      const fur = ['#1c1412', '#3b2a26', '#5a4038', '#7d5a4d'];
+      const wing = ['#1f1720', '#382a3a', '#544057', '#735a76'];
+      // cánh trái (phía sau, tối hơn): xương cánh + màng xẻ răng cưa ở mép dưới
+      p.rect(3, 9, 11, 5, wing[1]);
+      p.rect(1, 8, 4, 3, wing[1]);
+      p.pts([[3, 14], [4, 15], [7, 14], [8, 15], [9, 16], [12, 14], [13, 15]], wing[1]);
+      p.pts([[2, 8], [3, 8], [4, 8], [5, 9], [6, 9], [7, 9], [8, 10], [9, 10], [10, 10], [11, 10], [12, 10]], wing[2]);
+      p.pts([[5, 11], [6, 12], [9, 12], [10, 13]], wing[0]);
+      // cánh phải (phía trước, đón nắng)
+      p.rect(19, 9, 10, 5, wing[2]);
+      p.rect(26, 7, 5, 4, wing[2]);
+      p.pts([[19, 14], [20, 15], [23, 14], [24, 15], [25, 16], [27, 14], [28, 15]], wing[2]);
+      p.pts([[19, 9], [20, 9], [21, 8], [22, 8], [23, 8], [24, 7], [25, 7], [26, 6], [27, 6], [28, 6], [29, 6], [30, 7]], wing[3]);
+      p.pts([[22, 11], [23, 12], [26, 11], [27, 12]], wing[1]);
+      // thân lông tròn
+      p.orb(16, 14, 4.5, 5.5, fur);
+      // đầu + tai nhọn
+      p.orb(18, 8, 3.5, 3, fur);
+      p.pts([[15, 4], [15, 5], [16, 5], [16, 6]], fur[1]);
+      p.pts([[20, 3], [20, 4], [21, 4], [21, 5], [20, 5]], fur[2]);
+      p.px(21, 3, fur[3]);
+      // mắt đỏ, miệng có nanh (khung ra đòn: há rộng)
+      p.glow(() => p.pts([[19, 7], [20, 7]], '#f43f5e'));
+      if (POSE?.attack === 1) {
+        p.rect(19, 9, 3, 3, '#1c1412');
+        p.px(20, 10, '#7f1d1d');
+        p.pts([[19, 9], [21, 9], [19, 11]], '#f5f5f4');
+        // 3 vòng cung sóng âm lan ra trước miệng, to dần, mờ dần theo bậc màu (không alpha)
+        const arcs = [[23, 1, ['#ffffff', '#ede9fe']], [26, 2, ['#f5f3ff', '#ddd6fe']], [30, 3, ['#ddd6fe', '#c4b5fd']]];
+        for (const [x, r, [hi, lo]] of arcs) {
+          for (let dy = -r; dy <= r; dy++) {
+            const bend = Math.round((dy * dy) / (r * 1.6)); // cong ra hai đầu → dáng ")"
+            p.px(x - bend, 10 + dy, Math.abs(dy) <= r - 1 ? hi : lo);
+          }
+        }
+      } else {
+        p.rect(19, 10, 3, 1, '#1c1412');
+        p.pts([[19, 10], [21, 10]], '#f5f5f4');
+      }
+      // chân móc nhỏ (lơ lửng, không chạm đất)
+      p.pts([[15, 19], [15, 20], [17, 19], [17, 20]], fur[0]);
+    },
+  },
+  // Bọ Nổ Lam Thạch: bọ mai đá mọc cụm tinh thể Lam Thạch phát sáng, bụng phồng; tự nổ khi thấp máu / áp sát
+  crystalBug: {
+    w: 32,
+    h: 32,
+    // gồng (posed, cũng là khung giữ suốt lúc gồng tự nổ): cụm tinh thể phình to, sáng trắng rực, tia sáng tỏa ra.
+    // glow: tinh thể tỏa quầng Bloom theo từng khung (khung gồng gần trắng → quầng trắng rực)
+    frames: { kind: 'beast', legRow: 24, lift: 1, glow: true, attack: { rect: [22, 12, 32, 30], windup: [-1, 0], strike: [2, 0], posed: [0] }, death: 'flip' },
+    draw(p) {
+      const shell = ['#111827', '#273449', '#3b4b63', '#5b6f8a'];
+      const leg = ['#0f141c', '#1f2937', '#374151'];
+      const gem = ['#075985', '#0ea5e9', '#7dd3fc', '#f0f9ff'];
+      for (const x of [9, 15, 21]) {
+        p.rect(x + 1, 22, 1, 4, leg[0]);
+        p.px(x + 2, 26, leg[0]);
+      }
+      // bụng phồng, vân nứt sáng lam
+      p.rect(5, 21, 19, 5, '#1f2937');
+      p.rect(5, 25, 19, 1, '#0f141c');
+      const charged = POSE?.attack === 0;
+      p.pts([[8, 23], [12, 22], [16, 23], [20, 22]], charged ? '#f0f9ff' : '#38bdf8');
+      // mai đá
+      const dome = (x, y) => y <= 23;
+      p.ellipse(14, 21, 11, 9, shell[0], dome);
+      p.ellipse(14.5, 20.5, 10, 8, shell[1], dome);
+      p.ellipse(15.5, 19.5, 8.5, 6.5, shell[2], dome);
+      p.pts([[18, 15], [19, 16], [20, 17]], shell[3]);
+      p.rect(6, 23, 18, 1, shell[1]);
+      // cụm tinh thể Lam Thạch mọc trên mai
+      if (charged) {
+        // phình to + trắng rực: tinh thể cao / bè hơn, tông dời về trắng, tia sáng tỏa 4 hướng quanh cụm
+        const hot = ['#7dd3fc', '#c4ecfe', '#f0f9ff', '#ffffff']; // thân lam sáng, lõi + mép trắng: Bloom vẫn giữ hình tinh thể
+        crystal(p, 11, 1, 15, (y) => 1.5 + (y - 1) * 0.3, hot);
+        crystal(p, 17, 4, 15, (y) => 1.5 + (y - 4) * 0.28, hot);
+        crystal(p, 6, 7, 16, (y) => 1.5 + (y - 7) * 0.25, hot);
+        p.glow(() => {
+          p.pts([[11, 0], [18, 2], [5, 5], [2, 9], [22, 7], [23, 6], [1, 8]], '#ffffff');
+          p.pts([[8, 2], [14, 1], [20, 4], [3, 12]], '#bae6fd');
+        });
+      } else {
+        crystal(p, 11, 5, 15, (y) => 1 + (y - 5) * 0.22, gem);
+        crystal(p, 16, 8, 15, (y) => 1 + (y - 8) * 0.2, gem);
+        crystal(p, 7, 10, 16, (y) => 1 + (y - 10) * 0.18, gem);
+        p.glow(() => p.pts([[13, 4], [18, 7], [5, 9]], '#e0f2fe'));
+      }
+      // đầu, mắt lam, hàm
+      p.ellipse(26, 21.5, 3.5, 3, '#1f2937');
+      p.rect(25, 19, 3, 1, '#374151');
+      p.glow(() => {
+        p.rect(27, 20, 2, 2, charged ? '#e0f2fe' : '#38bdf8');
+        p.px(28, 20, '#f0f9ff');
+      });
+      p.pts([[29, 23], [30, 23], [31, 24], [30, 25], [29, 25]], '#475569');
+      for (const x of [7, 13, 19]) {
+        p.rect(x, 24, 1, 3, leg[1]);
+        p.rect(x - 1, 27, 1, 2, leg[1]);
+        p.px(x - 2, 29, leg[2]);
+        p.px(x - 1, 29, leg[1]);
+        p.px(x, 24, leg[2]);
+      }
+    },
+  },
+  // Sát Thủ Sương Tím: bóng người gầy khom rạp về trước (khác áo choàng loe rộng của Pháp Sư), khăn hồng tím dài bay
+  // ngược ra sau, mắt hồng sáng, đôi vuốt dài chìa ra trước
+  stalker: {
+    w: 32,
+    h: 32,
+    frames: { kind: 'beast', legRow: 25, lift: 1, attack: { rect: [16, 6, 32, 25], windup: [-2, 0], strike: [3, 0] }, death: 'fall' },
+    draw(p) {
+      const suit = ['#120a1d', '#24133a', '#3b2160', '#5f3a91'];
+      const scarf = ['#4a0d2e', '#9d174d', '#db2777', '#f9a8d4'];
+      const skin = ['#0f0a14', '#231a2e', '#3a2c4a'];
+      const blade = ['#4b5563', '#9ca3af', '#e5e7eb', '#ffffff'];
+      const seg = (pts, w, color) => {
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const [ax, ay] = pts[i];
+          const [bx, by] = pts[i + 1];
+          const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
+          for (let k = 0; k <= n; k++) p.rect(Math.round(ax + ((bx - ax) * k) / n), Math.round(ay + ((by - ay) * k) / n), w, 1, color);
+        }
+      };
+      // khăn: 2 đuôi dài bay ngược ra sau theo sóng, đuôi xa tối hơn, mép đuôi xẻ
+      for (const [y0, amp, phase, tone, len] of [[10, 1.2, 1.6, 1, 13], [12, 1.6, 0, 2, 16]]) {
+        for (let i = 0; i <= len; i++) {
+          const x = 19 - i;
+          const y = Math.round(y0 - i * 0.3 + Math.sin(i * 0.42 + phase) * amp);
+          const thick = i > len - 3 ? 1 : 2; // đuôi thon dần
+          p.rect(x, y, 1, thick, scarf[tone]);
+          if (thick === 2) p.px(x, y + 1, scarf[tone - 1]);
+          if (tone === 2 && thick === 2 && Math.sin(i * 0.42) > 0.3) p.px(x, y, scarf[3]); // gợn sáng trên nếp khăn
+        }
+      }
+      // chân sau (tối): đùi chéo về sau, gối gập thấp, kiễng mũi chân
+      seg([[13, 21], [10, 25], [11, 28]], 2, skin[1]);
+      p.rect(8, 29, 4, 1, skin[0]);
+      // chân trước: gối đưa ra trước, bàn chân phẳng
+      seg([[15, 21], [19, 24], [18, 28]], 2, skin[2]);
+      p.rect(17, 29, 5, 1, skin[1]);
+      p.px(21, 28, skin[2]);
+      // thân gầy rạp chéo: hông (13–16, 20) → vai (19–22, 13), bề ngang 4 px
+      for (let y = 13; y <= 21; y++) {
+        const x = Math.round(13 + (21 - y) * 0.75);
+        p.rect(x, y, 4, 1, suit[2]);
+        p.px(x, y, suit[1]);
+        p.px(x + 3, y, suit[3]);
+      }
+      p.rect(12, 21, 5, 1, suit[0]); // vạt áo bó dưới hông
+      p.pts([[13, 22], [15, 22]], suit[1]);
+      // tay sau (tối) + vuốt sau
+      seg([[18, 15], [21, 18]], 1, suit[1]);
+      p.pts([[22, 19], [23, 19], [24, 20], [25, 20], [26, 21], [27, 21]], blade[0]);
+      // đầu trùm nhỏ thò ra trước, mặt tối, mắt hồng
+      p.orb(23, 10, 3.5, 3, suit);
+      p.rect(23, 9, 4, 3, skin[0]);
+      p.px(26, 11, skin[0]);
+      p.glow(() => {
+        p.pts([[24, 10], [26, 10]], '#f0abfc');
+        p.px(26, 10, '#fdf4ff');
+      });
+      // khăn quấn cổ (đè lên vai, nối 2 đuôi)
+      p.rect(19, 11, 4, 2, scarf[2]);
+      p.rect(19, 12, 4, 1, scarf[1]);
+      p.px(22, 11, scarf[3]);
+      // tay trước gầy + đôi vuốt dài (đón nắng)
+      seg([[21, 14], [24, 16]], 2, suit[3]);
+      p.rect(25, 16, 1, 2, skin[2]);
+      p.pts([[26, 15], [27, 14], [28, 14], [29, 13], [30, 13], [31, 12]], blade[2]);
+      p.pts([[26, 17], [27, 17], [28, 17], [29, 17], [30, 17], [31, 17]], blade[1]);
+      p.pts([[30, 13], [31, 17]], blade[3]);
+      // sương tím vương dưới chân
+      p.pts([[6, 29], [7, 28], [23, 29], [24, 28]], '#c084fc');
+    },
+  },
+  // Pháp Sư Sương Mù: hồn sương trùm áo, không chân (vạt áo tan thành sương), gậy cong gắn cầu tím phát sáng
+  mistShaman: {
+    w: 32,
+    h: 32,
+    frames: { kind: 'beast', legRow: 25, lift: 1, sway: 22, attack: { rect: [19, 0, 32, 30], windup: [0, -2], strike: [1, 1] }, death: 'fall' },
+    draw(p) {
+      const robe = ['#1d1830', '#3a3160', '#574b8a', '#8073b8'];
+      const mist = ['#a78bfa', '#c4b5fd', '#ede9fe'];
+      const wood = ['#1c120a', '#3b2a1a', '#5b4331'];
+      // vạt áo tan thành sương (lốm đốm ở đáy)
+      p.pts([[9, 26], [11, 27], [13, 26], [15, 28], [17, 27], [19, 26], [10, 29], [14, 30], [18, 29], [12, 28]], mist[0]);
+      p.pts([[11, 30], [16, 30], [20, 28]], mist[1]);
+      // áo choàng loe
+      for (let y = 12; y <= 26; y++) {
+        const half = 3 + (y - 12) * 0.38;
+        const x0 = Math.round(15 - half);
+        const w = Math.round(half * 2);
+        p.rect(x0, y, w, 1, robe[2]);
+        p.rect(x0, y, Math.max(1, Math.round(w * 0.35)), 1, robe[1]);
+        p.px(x0 + w - 1, y, robe[3]);
+      }
+      p.pts([[9, 26], [12, 25], [16, 26], [20, 25]], robe[0]);
+      // dải trang sức tím trước ngực
+      p.rect(13, 17, 5, 1, robe[0]);
+      p.glow(() => p.px(15, 17, '#e879f9'));
+      // mũ trùm nhọn, mặt tối, hai mắt
+      p.orb(15, 9, 5, 4.5, robe);
+      p.pts([[13, 4], [14, 3], [15, 2], [16, 3]], robe[2]);
+      p.px(14, 2, robe[1]);
+      p.rect(14, 8, 5, 4, robe[0]);
+      p.glow(() => p.pts([[15, 9], [17, 9]], '#f5d0fe'));
+      // tay phải cầm gậy cong
+      p.rect(19, 16, 4, 3, robe[2]);
+      p.rect(22, 16, 2, 2, '#4c4370');
+      for (let y = 8; y <= 28; y++) p.px(24 + (y < 11 ? 1 : 0), y, y % 5 === 0 ? wood[0] : wood[1]);
+      p.pts([[25, 7], [26, 6], [26, 5]], wood[2]);
+      // cầu sương tím phát sáng ở đầu gậy
+      p.glow(() => {
+        p.orb(26.5, 4.5, 2.6, 2.6, ['#701a75', '#a21caf', '#d946ef', '#fae8ff']);
+      });
+      p.pts([[29, 2], [23, 3], [29, 7]], mist[2]);
+    },
+  },
   // Tiểu Boss Golem Đá (64x64): khối đá phủ rêu, lõi Lam Thạch phát sáng ở ngực, quay phải như quái khác
   golem: {
     w: 64,
@@ -2159,19 +2452,27 @@ export function getTexture(name) {
   const texture = applyPixelRules(new THREE.CanvasTexture(canvas));
   textureCache.set(name, texture);
   // Ảnh phát sáng (hậu kỳ bloom): chỉ giữ điểm ảnh tinh thể đã đánh dấu. Sprite có khung diễn hoạt thì bỏ (mask chỉ khớp khung đầu).
-  if (!def.frames && mask.includes(1)) {
-    const glow = new ImageData(def.w, def.h);
-    for (let i = 0; i < mask.length; i++) {
-      if (!mask[i] || img.data[i * 4 + 3] < 128) continue;
-      for (let c = 0; c < 4; c++) glow.data[i * 4 + c] = img.data[i * 4 + c];
-    }
-    const gc = document.createElement('canvas');
-    gc.width = def.w;
-    gc.height = def.h;
-    gc.getContext('2d').putImageData(glow, 0, 0);
-    glowCache.set(name, applyPixelRules(new THREE.CanvasTexture(gc)));
-  }
+  // Sprite có khung chỉ có ảnh phát sáng khi khai báo frames.glow (ảnh phát sáng từng khung đổi theo khung, xem getFrames).
+  if ((!def.frames || def.frames.glow) && mask.includes(1)) glowCache.set(name, imageTexture(glowImage(img, mask)));
   return texture;
+}
+
+// Ảnh phát sáng: chỉ giữ điểm ảnh đặc đã đánh dấu p.glow (mask), còn lại trong suốt.
+function glowImage(img, mask) {
+  const glow = new ImageData(img.width, img.height);
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i] || img.data[i * 4 + 3] < 128) continue;
+    for (let c = 0; c < 4; c++) glow.data[i * 4 + c] = img.data[i * 4 + c];
+  }
+  return glow;
+}
+
+function imageTexture(img) {
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  canvas.getContext('2d').putImageData(img, 0, 0);
+  return applyPixelRules(new THREE.CanvasTexture(canvas));
 }
 
 // Ảnh phát sáng của sprite (null nếu sprite không có tinh thể đánh dấu)
@@ -2182,10 +2483,10 @@ function getGlowTexture(name) {
 
 // ---------- Khung hình diễn hoạt (M6 đợt 6D) ----------
 // Mỗi sprite đơn vị khai báo frames: { kind: 'humanoid' | 'beast', … }. Khung người vẽ lại từ cùng hàm draw() với tư thế
-// POSE (chân, tay, dụng cụ); khung quái và các khung chết là phép dời / xoay / lật ô pixel trên ảnh đã có viền, nên vẫn
+// POSE (chân, tay, dụng cụ); khung quái (trừ khung đánh khai báo attack.posed) và các khung chết là phép dời / xoay / lật ô pixel trên ảnh đã có viền, nên vẫn
 // sắc nét và đúng luật vẽ. Mọi khung cùng kích thước ảnh gốc; khung đứng đầu tiên chính là getTexture(name).
 
-function frameCanvas(name, pose) {
+function frameCanvas(name, pose, glowMask = null) {
   const def = SPRITES[name];
   const canvas = document.createElement('canvas');
   canvas.width = def.w;
@@ -2193,7 +2494,7 @@ function frameCanvas(name, pose) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   POSE = pose;
   try {
-    def.draw(painter(ctx));
+    def.draw(painter(ctx, glowMask));
   } finally {
     POSE = null;
   }
@@ -2326,18 +2627,29 @@ function humanoidFrames(name, def, swing) {
   return sets;
 }
 
+// Khung quái: mỗi khung là { img, glow } — glow (ảnh phát sáng Bloom, chỉ khi frames.glow) chịu đúng phép dời như img;
+// khung chết không phát sáng (xoay / lật / kéo chạm đất làm lệch mask).
 function beastFrames(name, def) {
   const f = def.frames;
-  const base = frameCanvas(name, null);
   const { w, h } = def;
-  const lift = (half) => shiftRegion(base, half === 0 ? [0, f.legRow, w >> 1, h] : [w >> 1, f.legRow, w, h], 0, -f.lift);
-  const plant = f.heavy ? shiftRegion(base, [0, 0, w, f.legRow], 0, 1, true) : base;
+  const layer = (pose) => {
+    const mask = f.glow ? new Uint8Array(w * h) : null;
+    const img = frameCanvas(name, pose, mask);
+    return { img, glow: mask ? glowImage(img, mask) : null };
+  };
+  const map = (src, fn) => ({ img: fn(src.img), glow: src.glow && fn(src.glow) });
+  const base = layer(null);
+  const lift = (half) => map(base, (im) => shiftRegion(im, half === 0 ? [0, f.legRow, w >> 1, h] : [w >> 1, f.legRow, w, h], 0, -f.lift));
+  const plant = f.heavy ? map(base, (im) => shiftRegion(im, [0, 0, w, f.legRow], 0, 1, true)) : base;
   const a = f.attack;
+  // attack.posed: khung đánh (0 gồng, 1 ra đòn) vẽ lại bằng draw() với POSE = { attack: i } (vd. Nhện ngẩng đầu nhả tơ,
+  // tinh thể Bọ Nổ phình sáng) rồi vẫn dời theo windup / strike; khung khác dời thẳng từ ảnh đứng.
+  const posed = (i) => (a.posed?.includes(i) ? layer({ attack: i }) : base);
   return {
-    idle: [base, f.sway ? shiftRegion(base, [0, 0, w, f.sway], 1, 0, true) : shiftRegion(base, [0, 0, w, f.legRow], 0, 1)],
+    idle: [base, map(base, (im) => (f.sway ? shiftRegion(im, [0, 0, w, f.sway], 1, 0, true) : shiftRegion(im, [0, 0, w, f.legRow], 0, 1)))],
     walk: [lift(0), plant, lift(1), plant],
-    attack: [shiftRegion(base, a.rect, ...a.windup, true), shiftRegion(base, a.rect, ...a.strike, true), base],
-    death: deathFrames(base, f.legRow, f.death),
+    attack: [map(posed(0), (im) => shiftRegion(im, a.rect, ...a.windup, true)), map(posed(1), (im) => shiftRegion(im, a.rect, ...a.strike, true)), base],
+    death: deathFrames(base.img, f.legRow, f.death).map((img) => ({ img, glow: null })),
   };
 }
 
@@ -2357,16 +2669,13 @@ export function getFrames(name, swing = null) {
   const sets = def.frames.kind === 'humanoid' ? humanoidFrames(name, def, swing) : beastFrames(name, def);
   const base = getTexture(name);
   const out = {};
-  for (const [set, imgs] of Object.entries(sets)) {
-    out[set] = imgs.map((img, i) => {
-      if (set === 'idle' && i === 0) return base;
-      const canvas = document.createElement('canvas');
-      canvas.width = def.w;
-      canvas.height = def.h;
-      canvas.getContext('2d').putImageData(img, 0, 0);
-      return applyPixelRules(new THREE.CanvasTexture(canvas));
-    });
+  const glow = {}; // frames.glow: ảnh phát sáng từng khung (cùng chỉ số), combat.js đổi uGlowMap cùng lúc đổi map
+  for (const [set, frames] of Object.entries(sets)) {
+    const pairs = frames.map((fr) => (fr instanceof ImageData ? { img: fr, glow: null } : fr));
+    out[set] = pairs.map(({ img }, i) => (set === 'idle' && i === 0 ? base : imageTexture(img)));
+    glow[set] = pairs.map((pr, i) => (set === 'idle' && i === 0 ? getGlowTexture(name) : pr.glow && imageTexture(pr.glow)) ?? NO_GLOW);
   }
+  if (def.frames.glow) Object.defineProperty(out, 'glow', { value: glow }); // không liệt kê như một bộ khung
   frameCache.set(key, out);
   return out;
 }
@@ -2579,6 +2888,7 @@ function makeMaterial(name, { press = false } = {}) {
     uHintSparkle: { value: 0 }, // 1 = lấp lánh (trong tầm khai thác)
   };
   material.userData.dissolve = own.uDissolve;
+  material.userData.glowMap = own.uGlowMap; // combat.js đổi theo khung (sprite có frames.glow)
   material.userData.glowGain = own.uGlowGain;
   material.userData.glowGainBase = own.uGlowGain.value;
   material.userData.hint = own.uHint;

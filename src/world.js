@@ -54,6 +54,7 @@ let auraRing;
 let rangeRing; // tầm bắn Chòi Canh (khi chọn chòi hoặc đang đặt chòi)
 let slamRing; // vòng đỏ cảnh báo Golem đập đất (viền ngoài, nhấp nháy nhanh dần)
 let slamCharge; // vòng đỏ trong lớn dần tới viền ngoài = lúc đập
+const blastRings = []; // vòng đỏ cảnh báo Bọ Nổ tự nổ: pool cố định SELECTION.blastPool cặp { ring, charge } (dùng chung material)
 let beamFan; // viền quạt cảnh báo tia quét Boss Cổ Thụ (nhấp nháy nhanh dần)
 let beamCharge; // quạt lốm đốm lớn dần tới viền = lúc quét
 let pingTimer = 0;
@@ -161,6 +162,14 @@ export function createWorld(scene, state) {
   beamCharge.material.color.setHex(SELECTION.colors.beam);
   ghostDecal = createFootprintDecal();
   scene.add(selectRing, pingRing, priorityRing, auraRing, rangeRing, slamRing, slamCharge, beamFan, beamCharge, ghostDecal);
+  // Nhiều Bọ Nổ có thể gồng cùng lúc → pool tạo sẵn lúc dựng (clone dùng chung geometry / material với vòng Golem)
+  blastRings.length = 0;
+  for (let i = 0; i < SELECTION.blastPool; i++) {
+    const pair = { ring: slamRing.clone(), charge: slamCharge.clone() };
+    pair.ring.visible = pair.charge.visible = false;
+    scene.add(pair.ring, pair.charge);
+    blastRings.push(pair);
+  }
 }
 
 // ---------- Cây: vẽ gộp 1 lần bằng InstancedMesh ----------
@@ -957,6 +966,7 @@ export function updateWorld(state, dt) {
   updateAuraRing(state);
   updateRangeRing(state);
   updateSlamWarning(state);
+  updateBlastWarnings(state);
   updateBeamWarning(state);
   updatePing(dt);
 }
@@ -1327,6 +1337,28 @@ function updateSlamWarning(state) {
   slamRing.scale.setScalar(radius * 2 * k);
   slamCharge.position.set(m.slamX, SELECTION.decalY + 0.002, m.slamZ);
   slamCharge.scale.setScalar(Math.max(0.2, radius * 2 * k * progress));
+}
+
+// Bọ Nổ gồng tự nổ: như vòng đập đất của Golem (viền nhấp nháy nhanh dần + vòng trong lớn dần), mỗi con 1 cặp trong pool.
+// Quá số cặp thì ưu tiên con gần Trưởng làng. Đọc từ state (blastWindup), không làm mờ alpha.
+function updateBlastWarnings(state) {
+  const c = state.chief;
+  const list = state.entities
+    .filter((e) => e.blastWindup > 0 && e.status === 'ALIVE' && !e.asleep && !isFogged(state, e.blastX, e.blastZ))
+    .sort((a, b) => Math.hypot(a.blastX - c.x, a.blastZ - c.z) - Math.hypot(b.blastX - c.x, b.blastZ - c.z));
+  const k = 64 / 2 / (64 / 2 - 1.5); // bù viền trong texture
+  blastRings.forEach(({ ring, charge }, i) => {
+    const m = list[i];
+    ring.visible = charge.visible = !!m;
+    if (!m) return;
+    const { radius, windupSeconds } = ENTITIES[m.type].selfDestruct;
+    const progress = 1 - m.blastWindup / windupSeconds;
+    ring.visible = Math.sin(state.time * (4 + progress * 12) * Math.PI * 2) > -0.6;
+    ring.position.set(m.blastX, SELECTION.decalY, m.blastZ);
+    ring.scale.setScalar(radius * 2 * k);
+    charge.position.set(m.blastX, SELECTION.decalY + 0.002, m.blastZ);
+    charge.scale.setScalar(Math.max(0.2, radius * 2 * k * progress));
+  });
 }
 
 // Tầm bắn Chòi Canh: hiện khi đang chọn chòi hoặc đang đặt chòi mới

@@ -38,6 +38,14 @@ Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân b
 - **Trước D6:** quái đuổi `10 m` rồi phát hiện lại ở `7–8 m`, nên Trưởng làng có thể kéo cả đợt chạy vòng.
 - **Đã chốt ở D6 (audit vòng 3):** bỏ đuổi thì phớt lờ phe ta `6 s` (`RAID.reaggroDelay`), khiêu khích Vệ Binh vẫn có tác dụng. Test `tests/raid.test.mjs` canh luật này (đặt thời gian phớt lờ `0` thì test đỏ). Mô phỏng raid ở trên để Trưởng làng đứng yên nên không đo được tác động lên lối chơi thả diều; cần thử tay.
 
+## Quái mới & AI chống thả diều (sau 1.3)
+
+- **Mô phỏng raid** (`sim/raid3.mjs`, seed 1–16, cùng kịch bản với main 71d1820): Vùng 3 đội 8 lính 4★ số lính ngã trung bình `1.9 → 3.5`, 8 lính 3★ `3.9 → 4.8`, thắng `16/16`. Vùng 1, Vùng 2 và Thách Thức (`sim/challenge.mjs`) gần như không đổi.
+- **Sát Thủ Sương Tím** bản đầu (`55` máu, `8` sát thương) làm 8 lính 3★ Vùng 3 ngã `7.4` và thua `2/16` → hạ còn `45` máu, `6` sát thương.
+- Quái đánh xa bắn Đài từ ngoài tầm `8 m` của đội làm raid bế tắc → mọi quái đánh Đài ở `RAID.altarReach` (kể cả Nhện / Pháp Sư).
+- **Thả diều:** Trưởng làng chạy `6 m/s`, Dơi `4.8`, Sát Thủ `4.2`, Bọ Rêu vẫn chậm hơn → chạy vòng trong `14 m` vẫn được với bọ thường; thứ thật sự chặn là tơ Nhện (chậm `35%`) và Dơi vồ. Cần thử tay.
+- **Hiệu năng:** mô phỏng `+0.1–0.15 ms` / bước; cảnh thử tải `stress=raid` (trộn quái mới theo `STRESS.mix`) `+~10–15` draw call, frame JS `+~0.5–1 ms` (nhiễu đo SwiftShader lớn); chương trình shader không đổi; console sạch.
+
 ## Bọ lang thang Vùng 0 & dân khuân vác
 
 - **Đã chốt 2026-12-08:** nhà 3 bọ dời ra các khoảng trống cách mọi điểm khai thác và đường thẳng Đài → điểm ≥ `9 m`, `wander 5 → 3`. Đo 3 phút, 2 dân ở mỗi điểm, Trưởng làng ở xa: vị trí cũ thì `wood-2`, `wood-3`, `stone-2` nộp `0` chuyến (dân bỏ chạy `43–92` lần); vị trí mới mọi điểm nộp `16–17` chuyến, tổng cộng dân bỏ chạy `2` lần. Chỉ dời nhà mà giữ `wander 5` thì `wood-3` vẫn chỉ nộp `9` chuyến.

@@ -60,7 +60,7 @@ export function updateStress(state) {
   if (state.raid.phase !== 'RAID') return;
   for (let i = alive; i < STRESS.monsters; i++) {
     const g = GATES[i % GATES.length].inner;
-    const type = i % STRESS.lordEvery === 0 ? 'beetleLord' : 'mossBeetle';
+    const type = i % STRESS.lordEvery === 0 ? 'beetleLord' : STRESS.mix[i % STRESS.mix.length];
     if (!ENTITIES[type]) return;
     const e = addEntity(state, {
       id: newId(state, type), type, level: 3, wander: 0, respawn: false,
