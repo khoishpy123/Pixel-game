@@ -307,7 +307,7 @@ function processCommands() {
         if (p) Object.assign(cmd, { aimX: p.x, aimZ: p.z });
       }
       combatCommand(state, cmd); // HORN, REVIVE, SET_SQUAD_STANCE, SET_HOLD_ANCHOR, DASH, TOTEM
-      handleEconomyCommand(state, cmd); // HARVEST, BUILD_TOWER, OPEN_CAGE, OPEN_CHEST, ASSIGN/UNASSIGN_WORKER, BUILD_MODE, BUILD, BUILD_CANCEL, FORGE_WEAPON, FORGE_CLOAK, FORGE_RELIC, CRAFT, RECRUIT, UPGRADE_STAR, SET_SQUAD
+      handleEconomyCommand(state, cmd); // HARVEST, BUILD_TOWER, OPEN_CAGE, OPEN_CHEST, RESTORE_RUIN, ASSIGN/UNASSIGN_WORKER, BUILD_MODE, BUILD, BUILD_CANCEL, FORGE_WEAPON, FORGE_CLOAK, FORGE_RELIC, CRAFT, RECRUIT, UPGRADE_STAR, SET_SQUAD
     }
   }
   state.commands.length = 0;

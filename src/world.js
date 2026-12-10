@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD, DAY_NIGHT,
   PIXELS_PER_METER, NIGHT_LIGHTS, ZONE_ATMOSPHERE, ENV_MOTION, PATHS, ZONE_FLORA, DECOR,
-  GRAPHICS, HARVEST_HINT, STREAM,
+  GRAPHICS, HARVEST_HINT, STREAM, RUINS,
 } from './config.js';
 import { dayLight, clockTime } from './daynight.js';
 import { lightSources, staticLightSources, nearestSources, updateSharedSlots, flicker, breathe } from './lighting.js';
@@ -34,7 +34,7 @@ function mulberry32(seed) {
   };
 }
 
-const STRUCTURE_KINDS = new Set(['structure', 'pedestal', 'node', 'building', 'cage', 'chest']);
+const STRUCTURE_KINDS = new Set(['structure', 'pedestal', 'node', 'building', 'cage', 'chest', 'ruin']);
 const GHOST_OK = 0x86efac;
 const GHOST_BLOCKED = 0xf87171;
 const AURA_RING_PX = 96;
@@ -209,6 +209,8 @@ function placeTrees(rand) {
   allTrees = allTrees.filter((t) => BOSS_LAIRS.every((b) => Math.hypot(t.x - b.lair.x, t.z - b.lair.z) >= b.treeClearRadius));
   allTrees = allTrees.filter((t) => pathDistance(t.x, t.z) > WORLD.treeClearPath);
   allTrees = allTrees.filter((t) => streamBankDistance(t.x, t.z) > STREAM.treeClear); // suối (sau 1.3)
+  const ruins = fixed.filter((e) => ENTITIES[e.type].kind === 'ruin'); // phế tích (sau 1.3) — cả khi đã tái thiết
+  allTrees = allTrees.filter((t) => ruins.every((r) => Math.hypot(t.x - r.x, t.z - r.z) >= RUINS.treeClear));
   treeSpots = allTrees;
   // Cây theo vùng: đổi sprite một phần cây + nhân màu từng cây (seed riêng, luôn rút 2 số mỗi cây → cách chia ổn định)
   const frand = mulberry32(ZONE_FLORA.seed);
@@ -249,6 +251,7 @@ function placeDecor(scene) {
     const kind = ENTITIES[e.type].kind;
     if (kind === 'pedestal') avoid.push({ x: e.x, z: e.z, r: C.clearSpots });
     else if (['node', 'cage', 'chest'].includes(kind)) avoid.push({ x: e.x, z: e.z, r: C.clearNodes });
+    else if (kind === 'ruin') avoid.push({ x: e.x, z: e.z, r: RUINS.clearRadius });
   }
   for (const b of BOSS_LAIRS) avoid.push({ x: b.lair.x, z: b.lair.z, r: b.treeClearRadius });
   for (const t of treeSpots) avoid.push({ x: t.x, z: t.z, r: C.clearTrees });
@@ -307,6 +310,7 @@ function placeGrass(scene) {
     const kind = ENTITIES[e.type].kind;
     if (kind === 'pedestal') avoid.push({ x: e.x, z: e.z, r: G.clearSpots });
     else if (['node', 'cage', 'chest'].includes(kind)) avoid.push({ x: e.x, z: e.z, r: G.clearNodes });
+    else if (kind === 'ruin') avoid.push({ x: e.x, z: e.z, r: RUINS.clearRadius });
   }
   for (const c of rockCells()) avoid.push({ x: c.x, z: c.z, r: G.clearRocks });
   const lists = [[], [], []]; // bụi cỏ, bụi hoa, hoa dại (sau 1.3)
@@ -1382,11 +1386,12 @@ function updateGlows(state, yaw) {
     counts.set(name, i + 1);
   };
   _gq.setFromAxisAngle(_gup, yaw);
-  const putAll = (def, id, x, z, parent) => {
+  const putAll = (def, id, x, z, parent, fogged = false) => {
     _gpBase.set(x, 0, z);
     const lit = NIGHT_LIGHTS.glowIntensity * flicker(id, worldTime, def.light?.flicker ?? 0);
     for (const g of def.glows) {
       if (g.pulse && !pulseOn(g.pulse, id)) continue; // chớp theo nhịp (búa gõ đe): ngoài lúc chớp thì không vẽ
+      if (g.clearOnly && fogged) continue; // dấu "!" phế tích: chỉ hiện chỗ không bị sương che (isFogged)
       const ox = g.x / PIXELS_PER_METER - parent.width / 2;
       const oy = parent.height - g.y / PIXELS_PER_METER;
       if (g.sprite) put(g.sprite, ox, oy, SPRITE.weaponLayerOffset);
@@ -1399,7 +1404,8 @@ function updateGlows(state, yaw) {
     const def = ENTITIES[e.type];
     if (!def.glows) continue;
     const parent = meshes.get(e.id)?.geometry.parameters;
-    if (parent) putAll(def, e.id, e.x, e.z, parent);
+    const fogged = def.glows.some((g) => g.clearOnly) && isFogged(state, e.x, e.z);
+    if (parent) putAll(def, e.id, e.x, e.z, parent, fogged);
   }
   for (const g of decorGroups) {
     const def = DECOR.sprites[g.name];

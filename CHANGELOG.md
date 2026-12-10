@@ -4,7 +4,7 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 
 ## Chưa phát hành
 
-Quái mới và AI chống thả diều. Save lên bản 9; save cũ mở bình thường (trại chưa đụng tới được đổi sang đội hình quái mới).
+Quái mới và AI chống thả diều, suối & cầu gỗ, phế tích tái thiết. Save lên bản 10; save cũ mở bình thường (trại chưa đụng tới được đổi sang đội hình quái mới, 4 phế tích được thêm vào Vùng 1).
 
 ### Quái mới (thay một phần Bọ Rêu, số con mỗi trại và mỗi đợt không đổi)
 - **Nhện Phun Tơ** (Vùng 1): đứng xa 4–5 m bắn tơ, trúng thì chậm 35% trong 2,5 giây (cả Trưởng làng và lính). Lúc lướt `Q` không bị chậm.
@@ -29,6 +29,10 @@ Quái mới và AI chống thả diều. Save lên bản 9; save cũ mở bình 
 - **Viền cỏ & hoa dại:** bụi cỏ mọc lấn mép đường mòn, sân Đài và bờ suối; thêm cụm hoa dại tím / trắng / cam / đỏ.
 - **Nấm Khổng Lồ** (hồng, xanh ngọc có đốm phát quang, đỏ đốm trắng) và **Tượng Đá Cổ Phủ Rêu** (mắt tinh thạch) rải ở Vùng 1–3; khu còn sương thì không vẽ để giữ nhẹ.
 - Vành đá quanh làng thành **Tường Đá Xếp Phủ Rêu**: phiến đá xám xanh xếp lớp, rêu dày trên đỉnh, xen đoạn tường mẻ có mẩu tinh thạch lam và đoạn rào cọc gỗ xám buộc dây (chỉ ở xa cửa, không lẫn với Hàng Rào Gỗ Đá). Hai mép mỗi cửa ngõ có **Trụ Đá Cổng** gắn tinh thạch lam, ban đêm tỏa sáng. Va chạm, đường đi và save không đổi.
+
+### Phế tích tái thiết
+- Vùng 1 có 4 phế tích, mỗi khu 1 cái: **Tháp Canh Hoang**, **Lò Rèn Cổ**, **Kho Thợ Mỏ Bỏ Hoang**, **Nhà Dân Đổ Nát**, có dấu `!` vàng nhấp nháy khi không bị sương che (cả trên radar).
+- Thắp Trụ Ánh Sáng của khu rồi bấm phế tích → **Tái thiết** với 60% giá xây mới (tạm): dựng ngay Chòi Canh / Lò Rèn / Kho / Nhà Gỗ tại chỗ, tính vào giới hạn số lượng như xây mới. Ở xa thì Trưởng làng tự đi tới.
 
 ### Dễ nhìn hơn
 - Điểm thu hoạch (Gỗ, Đá, Vườn Nấm, mỏ đã thắp trụ) còn hàng hiện viền pixel vàng nhạt khi Trưởng làng đến gần (`5 m`); đứng trong tầm khai thác thì viền đậm hơn và lấp lánh. Ban đêm viền sáng rõ hơn. Điểm đã cạn vẫn xám, không có viền.

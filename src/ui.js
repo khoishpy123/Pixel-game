@@ -2,7 +2,7 @@
 import {
   ENTITIES, RESOURCES, ITEMS, WEAPON_TIERS, UI, HORN, NODES, TOWER, BUILD, HAUL, CAGE, CHEST, FORGE, WEAPON_CLASSES,
   BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE, SQUAD, RELICS,
-  KEYBINDS, KEY_HELP, VILLAGE,
+  KEYBINDS, KEY_HELP, VILLAGE, RUINS,
 } from './config.js';
 import {
   findEntity, maxHpOf, sectorName, sectorOf, nodeMaxStock, populationOf, capacityOf, isNodeWorkable, campCleared,
@@ -12,7 +12,7 @@ import {
   towerCost, towerBlockReason, workersAt, assignBlockReason, cageBlockReason, chestBlockReason, buildingCount,
   nextWeaponCost, forgeWeaponBlockReason, craftBlockReason, nextCloakCost, forgeCloakBlockReason,
   recruitBlockReason, nextStarCost, starBlockReason, nextCoreCost, coreUpgradeBlockReason, coreTierOf, socketCoreBlockReason,
-  forgeRelicBlockReason,
+  forgeRelicBlockReason, ruinBlockReason, ruinCost,
 } from './economy.js';
 import {
   pressureRate, raidGateNames, raidMonstersLeft, inChallenge, currentWave, alarmDuration, challengeBlockReason, quitBlockReason,
@@ -142,6 +142,7 @@ export function initUI(state, slot) {
     if (button.dataset.tower) state.commands.push({ type: 'BUILD_TOWER', id: button.dataset.tower });
     if (button.dataset.cage) state.commands.push({ type: 'OPEN_CAGE', id: button.dataset.cage });
     if (button.dataset.chest) state.commands.push({ type: 'OPEN_CHEST', id: button.dataset.chest });
+    if (button.dataset.ruin) state.commands.push({ type: 'RESTORE_RUIN', id: button.dataset.ruin });
     if (button.dataset.forge) state.commands.push({ type: 'FORGE_WEAPON', weaponClass: button.dataset.forge });
     if (button.dataset.core) state.commands.push({ type: 'UPGRADE_CORE', id: button.dataset.core });
     if (button.dataset.craft) state.commands.push({ type: 'CRAFT', recipe: button.dataset.craft });
@@ -461,7 +462,9 @@ function handleEvent(state, ev) {
     text = `Trụ Ánh Sáng đã ${ev.relit ? 'thắp lại' : 'thắp'} — sương tan ở ${sectorName(p.zone, p.quadrant)}`;
   } else if (ev.type === 'towerFailed') text = TOWER_REASONS[ev.reason](state, findEntity(state, ev.id));
   else if (ev.type === 'built') {
-    text = `Đã xây ${BUILD.buildings[ev.building].name}`;
+    text = ev.restored
+      ? `Đã tái thiết ${ENTITIES[ev.ruin].name} thành ${BUILD.buildings[ev.building].name}`
+      : `Đã xây ${BUILD.buildings[ev.building].name}`;
     closeBuildMenu();
   } else if (ev.type === 'buildFailed') text = BUILD_REASONS[ev.reason](ev.building);
   else if (ev.type === 'villagerSettled') text = 'Một dân làng đã có chỗ ở';
@@ -475,6 +478,7 @@ function handleEvent(state, ev) {
     if (ev.waiting > 0) text += ` (${ev.waiting} người chờ chỗ ở: xây thêm Nhà Gỗ)`;
   }
   else if (ev.type === 'chestFailed') text = CHEST_REASONS[ev.reason]();
+  else if (ev.type === 'ruinFailed') text = RUIN_REASONS[ev.reason](findEntity(state, ev.id));
   else if (ev.type === 'chestOpened') {
     const parts = [];
     if (Object.keys(ev.items).length > 0) parts.push(formatItems(ev.items));
@@ -521,6 +525,16 @@ const CAGE_REASONS = {
 const CHEST_REASONS = {
   camp: () => 'Phải dọn sạch trại quái của khu này trước',
   far: () => `Lại gần rương hơn (trong ${CHEST.interactRange} m)`,
+};
+
+const RUIN_REASONS = {
+  fog: () => 'Phải thắp Trụ Ánh Sáng ở khu này trước',
+  max: (r) => {
+    const b = BUILD.buildings[ENTITIES[r.type].restores];
+    return b.max === 1 ? `Làng đã có ${b.name}` : `Đã đủ ${b.max} ${b.name}`;
+  },
+  resources: (r) => `Kho chưa đủ: cần ${formatItems(ruinCost(r))}`,
+  far: () => `Lại gần phế tích hơn (trong ${RUINS.interactRange} m)`,
 };
 
 const SKILL_REASONS = {
@@ -820,6 +834,7 @@ function updateEntityCard(state) {
   const towerReason = def.kind === 'pedestal' ? towerBlockReason(state, entity) : null;
   const cageReason = def.kind === 'cage' ? cageBlockReason(state, entity) : null;
   const chestReason = def.kind === 'chest' ? chestBlockReason(state, entity) : null;
+  const ruinReason = def.kind === 'ruin' ? ruinBlockReason(state, entity) : null;
   // Lò Rèn: nút rèn phụ thuộc kho, túi vật phẩm và bậc vũ khí hiện tại
   const forgeKey = entity.type === 'forge' ? [state.storage, state.items, state.classWeaponTier, state.cloakTier, state.cloakCore, state.relics] : null;
   const assignReason = def.kind === 'node' ? assignBlockReason(state, entity) : null;
@@ -834,7 +849,7 @@ function updateEntityCard(state) {
   const actionKey = JSON.stringify([
     entity.id, dead.map((d) => d.id), crystals, state.raidActive, towerReason, cageReason, assignReason,
     def.kind === 'node' ? workersAt(state, entity.id).length : null, state.channel !== null, chestReason, state.chief.status, forgeKey,
-    campKey, soldierKey, coreKey, challengeKey,
+    campKey, soldierKey, coreKey, challengeKey, ruinReason,
   ]);
   const key = JSON.stringify([entity.id, hp, entity.status, lines]);
   if (actionKey !== cardActionKey) {
@@ -842,6 +857,7 @@ function updateEntityCard(state) {
     if (def.kind === 'pedestal') renderTowerAction(state, entity, towerReason);
     else if (def.kind === 'cage') renderCageAction(state, entity, cageReason);
     else if (def.kind === 'chest') renderChestAction(state, entity, chestReason);
+    else if (def.kind === 'ruin') renderRuinAction(state, entity, ruinReason);
     else if (entity.type === 'forge') renderForge(state);
     else if (entity.type === 'trainingCamp') renderTrainingCamp(state);
     else if (entity.type === 'watchtower') renderWatchtower(state, entity);
@@ -921,6 +937,12 @@ function cardLines(state, e, def) {
     if (s) lines.push(sectorName(s.zone, s.quadrant));
     lines.push(`Có ${BLUEPRINT_SOURCES.chestByZone[e.zone]} ${ITEMS.blueprint.name} và quặng của vùng`);
     lines.push(campCleared(state, e.campId) ? 'Trại quái: đã dọn sạch' : 'Trại quái còn canh giữ');
+  }
+  if (def.kind === 'ruin') {
+    const s = sectorOf(e.x, e.z);
+    if (s) lines.push(sectorName(s.zone, s.quadrant));
+    lines.push(`Dựng lại thành ${BUILD.buildings[def.restores].name}`);
+    lines.push(`Chi phí (từ kho): ${formatItems(ruinCost(e))} · ${Math.round(RUINS.costMul * 100)}% giá xây mới`);
   }
   if (e.type === 'forge') lines.push('Rèn từ xa được · bậc vũ khí áp cho cả binh chủng');
   if (e.type === 'trainingCamp') {
@@ -1023,6 +1045,16 @@ function renderChestAction(state, chest, reason) {
   cardReviveEl.style.display = 'block';
   const label = channelLabel(state, reason, CHEST.channelSeconds, CHEST_REASONS);
   cardReviveEl.append(actionRow(label, [actionButton('Mở rương', { chest: chest.id }, channelBlocked(state, reason))]));
+}
+
+// Phế tích: tái thiết ngay (không kênh); ở xa thì nút vẫn bấm được — Trưởng làng tự đi tới
+function renderRuinAction(state, ruin, reason) {
+  cardReviveEl.replaceChildren();
+  cardReviveEl.style.display = 'block';
+  let label = 'Dựng lại ngay';
+  if (canApproach(state, reason)) label = 'Đi tới rồi dựng lại';
+  else if (reason) label = RUIN_REASONS[reason](ruin);
+  cardReviveEl.append(actionRow(label, [actionButton('Tái thiết', { ruin: ruin.id }, reason !== null && !canApproach(state, reason))]));
 }
 
 // Một dòng của bảng Lò Rèn: tên + dòng phụ (chi phí) bên trái, nút bên phải

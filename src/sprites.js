@@ -361,6 +361,32 @@ function mossCap(p, x0, x1, y, drips = []) {
   }
 }
 
+// ---------- Phế tích (sau 1.3) ----------
+const RUIN_WOOD = ['#2e1f12', '#47321f', '#62482e', '#7d6040']; // gỗ cũ sẫm, bạc màu hơn gỗ công trình mới
+const RUIN_MOSS = ['#1a2e05', '#3f6212', '#4d7c0f', '#6ea521'];
+const RUIN_CRYSTAL = ['#24343a', '#4b6b70', '#6f8f93', '#9fb8ba']; // tinh thể đã tắt: xám lam, không phát sáng
+
+// Mép gãy lởm chởm: xóa từ hàng y0 tới mép edge(x) (hàng đầu tiên còn giữ) ở mỗi cột x0..x1-1
+function breakTop(p, x0, x1, y0, edge) {
+  for (let x = x0; x < x1; x++) {
+    const e = Math.round(edge(x));
+    if (e > y0) p.clear(x, y0, 1, e - y0);
+  }
+}
+
+// Mảnh mái sập nằm nghiêng: hàng y0..y1, mép trái lùi dần lên trên, rộng w; vân ngói mỗi 3 hàng
+function fallenRoof(p, x0, y0, y1, w, [dark, shade, base, light]) {
+  for (let y = y0; y <= y1; y++) {
+    const x = x0 + Math.round((y1 - y) * 0.8);
+    const row = (y - y0) % 3;
+    p.rect(x, y, w, 1, row === 2 ? shade : base);
+    p.rect(x, y, 3, 1, row === 2 ? dark : shade);
+    p.px(x + w - 1, y, light);
+    if (y === y0) p.rect(x + 1, y, w - 2, 1, light);
+  }
+  p.rect(x0, y1, w, 1, dark);
+}
+
 // Măng đá / cột đá nhọn: thon từ đáy (nửa bề rộng baseHalf) lên đỉnh nhọn ở y0; mặt trái tối, mép phải sáng, vân lớp đá.
 function spire(p, cx, y0, y1, baseHalf, [dark, shade, base, light]) {
   for (let y = y0; y <= y1; y++) {
@@ -1962,6 +1988,179 @@ const SPRITES = {
       p.rect(9, 54, 8, 2, '#1f2937');
       // tinh thể Lam Thạch trên mái
       crystal(p, 24, 4, 13, (y) => (y <= 8 ? y - 3.5 : 13.5 - y), ['#0369a1', '#38bdf8', '#7dd3fc', '#e0f2fe']);
+    },
+  },
+  // ----- Phế tích tái thiết (sau 1.3): bản đổ nát của Chòi Canh / Lò Rèn / Kho / Nhà Gỗ, gỗ cũ sẫm + đá phủ rêu,
+  // tinh thể tắt (không đánh dấu phát sáng). Thấp hơn công trình gốc để đọc ra "đã sập"; nền móng như công trình gốc.
+  ruinTower: {
+    w: 32,
+    h: 44,
+    draw(p) {
+      const wood = RUIN_WOOD;
+      wallShadow(p, 2, 31, 43);
+      // 2 chân sau + giằng chéo gãy
+      p.rect(11, 17, 2, 26, wood[1]);
+      p.rect(19, 28, 2, 15, wood[1]);
+      for (let i = 0; i < 8; i++) p.px(12 + i, 27 + Math.floor(i * 0.9), wood[2]);
+      // chân trước: trái còn nguyên, phải gãy cụt (dằm gỗ ở mép gãy)
+      p.block(5, 11, 3, 32, wood);
+      p.block(24, 31, 3, 12, wood);
+      p.pts([[24, 30], [26, 29], [26, 30]], wood[2]);
+      // sàn sập nghiêng: cao ở chân trái, chúc xuống chân phải đã gãy
+      for (let i = 0; i < 22; i++) {
+        const x = 3 + i;
+        const y = 12 + Math.floor(i * 0.65);
+        p.rect(x, y, 1, 4, wood[2]);
+        p.px(x, y, wood[3]);
+        p.px(x, y + 3, wood[0]);
+        if (i % 4 === 3) p.rect(x, y + 1, 1, 2, wood[1]); // khe ván
+      }
+      p.clear(16, 18, 2, 3); // ván thủng
+      // lan can: 2 cọc còn đứng, thanh ngang gãy chúc xuống
+      p.block(3, 6, 2, 6, wood);
+      p.block(10, 9, 2, 7, wood);
+      for (let i = 0; i < 9; i++) p.px(3 + i, 6 + Math.floor(i * 0.4), '#8a6a3c');
+      // mảnh mái rêu rơi xuống đất bên phải
+      fallenRoof(p, 15, 34, 41, 12, RUIN_MOSS);
+      // tinh thể lõi tắt, vỡ rơi dưới chân
+      p.rect(16, 40, 3, 3, RUIN_CRYSTAL[1]);
+      p.px(18, 40, RUIN_CRYSTAL[2]);
+      p.rect(17, 38, 1, 2, RUIN_CRYSTAL[2]);
+      // đá vụn + rêu leo chân cột
+      p.orb(9, 41.5, 3, 2, WALL_STONE);
+      p.orb(29, 41.8, 2.4, 1.6, WALL_STONE);
+      p.pts([[5, 38], [6, 36], [5, 33], [7, 30], [6, 27], [11, 40], [12, 37], [24, 40], [26, 38]], WALL_MOSS[2]);
+      p.pts([[6, 35], [5, 31], [12, 36], [25, 37]], WALL_MOSS[3]);
+    },
+  },
+  ruinHouse: {
+    w: 32,
+    h: 32,
+    draw(p) {
+      wallShadow(p, 2, 31, 31);
+      // ống khói đá gãy (sau)
+      p.block(21, 8, 4, 14, WALL_STONE);
+      breakTop(p, 21, 25, 6, (x) => 8 + ((x * 5) % 3));
+      // tường: đá bên trái còn cao, ván bên phải gãy lởm chởm
+      stoneWall(p, 3, 11, 12, 17, WALL_STONE, 5, 3);
+      breakTop(p, 3, 15, 10, (x) => 11 + Math.abs(x - 6) * 0.7 + ((x * 7) % 2));
+      planks(p, 15, 19, 14, 9, RUIN_WOOD, 3);
+      breakTop(p, 15, 29, 18, (x) => 19 + ((x * 3) % 4) + (x > 24 ? 2 : 0));
+      // khung cửa trống tối
+      p.rect(10, 20, 6, 8, '#1c1917');
+      p.rect(10, 20, 1, 8, RUIN_WOOD[1]);
+      p.rect(15, 20, 1, 8, RUIN_WOOD[2]);
+      // mái sập tựa vào tường
+      fallenRoof(p, 12, 22, 28, 15, RUIN_MOSS);
+      // chân móng đá + đá vụn
+      p.rect(2, 28, 28, 3, '#57534e');
+      p.rect(2, 28, 28, 1, '#78716c');
+      for (const x of [7, 14, 22]) p.px(x, 29, '#44403c');
+      p.orb(4, 29.5, 2.5, 1.6, WALL_STONE);
+      p.orb(28, 29.6, 2, 1.4, WALL_STONE);
+      // rêu
+      p.pts([[3, 16], [4, 15], [6, 15], [8, 16], [3, 22], [4, 25], [16, 21], [27, 23], [22, 9]], WALL_MOSS[2]);
+      p.pts([[5, 15], [3, 21], [23, 9]], WALL_MOSS[3]);
+    },
+  },
+  ruinStorehouse: {
+    w: 64,
+    h: 40,
+    draw(p) {
+      wallShadow(p, 3, 62, 39);
+      // vách ván 2 bên, giữa sập mất cổng
+      planks(p, 6, 14, 20, 20, RUIN_WOOD, 5);
+      breakTop(p, 6, 26, 12, (x) => 14 + Math.max(0, x - 18) * 0.9 + ((x * 3) % 2));
+      planks(p, 40, 21, 18, 13, RUIN_WOOD, 5);
+      breakTop(p, 40, 58, 19, (x) => 21 + ((x * 5) % 3) + (x < 44 ? 3 : 0));
+      p.rect(26, 24, 14, 10, '#1c1917'); // lòng kho tối
+      p.rect(26, 24, 14, 1, '#292524');
+      // mái ngói đá sập một nửa, tựa lên vách trái
+      fallenRoof(p, 4, 6, 17, 26, ['#292524', '#44403c', '#57534e', '#78716c']);
+      p.clear(28, 6, 12, 3); // mép mái vỡ bậc thang
+      p.clear(31, 9, 9, 2);
+      p.clear(34, 11, 6, 1);
+      p.clear(14, 9, 4, 2); // lỗ thủng lộ rui
+      p.rect(14, 10, 4, 1, RUIN_WOOD[1]);      // cánh cổng đổ nằm trước kho + đinh / đai
+      for (let i = 0; i < 16; i++) {
+        p.rect(24 + i, 33 + Math.floor(i * 0.2), 1, 3, RUIN_WOOD[2]);
+        p.px(24 + i, 33 + Math.floor(i * 0.2), RUIN_WOOD[3]);
+      }
+      p.pts([[27, 34], [35, 35]], '#9ca3af');
+      // chân móng đá
+      p.rect(5, 34, 54, 5, '#57534e');
+      p.rect(5, 34, 54, 1, '#78716c');
+      p.clear(24, 36, 16, 3);
+      p.rect(24, 36, 16, 3, '#44403c');
+      // thùng hàng vỡ + cuốc chim dựng vách (kho thợ mỏ)
+      p.block(46, 28, 8, 7, ['#5a3a10', '#6b4a14', '#8a6420', '#a87d2c'], { top: true });
+      p.clear(50, 28, 4, 2);
+      p.rect(49, 30, 1, 5, '#5a3a10');
+      p.rect(59, 18, 1, 16, RUIN_WOOD[2]);
+      p.rect(56, 17, 6, 2, '#6b7280');
+      p.px(61, 17, '#d1d5db');
+      // đá vụn + rêu
+      p.orb(19, 37, 3.5, 2.2, WALL_STONE);
+      p.orb(60, 37.5, 2.6, 1.6, WALL_STONE);
+      p.pts([[6, 20], [7, 24], [6, 29], [41, 26], [57, 24], [12, 33], [44, 33], [30, 11], [16, 9]], WALL_MOSS[2]);
+      p.pts([[7, 25], [41, 25], [17, 9]], WALL_MOSS[3]);
+    },
+  },
+  ruinForge: {
+    w: 64,
+    h: 44,
+    draw(p) {
+      const stone = ['#292524', '#57534e', '#78716c', '#a8a29e'];
+      wallShadow(p, 3, 62, 43);
+      // lò đá lớn, đỉnh vỡ lởm chởm
+      stoneWall(p, 6, 16, 52, 27, stone, 7, 5);
+      breakTop(p, 6, 58, 14, (x) => 16 + Math.abs(Math.sin(x * 0.45)) * 5 + ((x * 7) % 3));
+      // ống khói gãy đôi (dựng trên thân lò)
+      stoneWall(p, 42, 8, 10, 16, stone, 4, 3);
+      breakTop(p, 42, 52, 7, (x) => 8 + ((x * 5) % 4) + (x > 48 ? 2 : 0));
+      // miệng lò nguội: vòm tối, tro xám thay lửa
+      p.ellipse(32, 35, 11, 8, stone[1], (x, y) => y <= 41);
+      p.ellipse(32, 35, 9, 6.5, '#1c1917', (x, y) => y <= 41);
+      p.ellipse(32, 39, 6, 2.5, '#44403c', (x, y) => y <= 41);
+      p.pts([[29, 38], [33, 37], [35, 39]], '#78716c');
+      p.rect(21, 41, 22, 2, stone[0]);
+      // xà mái cháy sém gãy đổ chéo
+      for (let i = 0; i < 18; i++) {
+        p.rect(8 + i, 11 + Math.floor(i * 0.5), 1, 2, '#2a1b0e');
+        p.px(8 + i, 11 + Math.floor(i * 0.5), '#4a2f1a');
+      }
+      for (let i = 0; i < 12; i++) p.rect(46 - i, 22 + Math.floor(i * 0.9), 2, 1, '#3a2414');
+      // đe sắt đổ nghiêng bên trái
+      p.rect(7, 39, 10, 3, '#374151');
+      p.rect(8, 38, 8, 1, '#6b7280');
+      p.rect(15, 37, 3, 2, '#4b5563');
+      // tinh thể trên mái rơi vỡ, tắt màu
+      p.rect(48, 38, 4, 4, RUIN_CRYSTAL[1]);
+      p.rect(50, 36, 2, 2, RUIN_CRYSTAL[2]);
+      p.px(51, 36, RUIN_CRYSTAL[3]);
+      p.rect(53, 40, 2, 2, RUIN_CRYSTAL[1]);
+      // đá vụn + rêu phủ đỉnh vỡ
+      p.orb(58, 41.5, 3, 1.8, WALL_STONE);
+      p.orb(4, 42, 2.4, 1.5, WALL_STONE);
+      p.pts([[9, 19], [10, 18], [14, 20], [20, 18], [27, 19], [38, 18], [45, 20], [55, 19], [7, 30], [56, 33], [43, 9], [45, 8]],
+        WALL_MOSS[2]);
+      p.pts([[10, 17], [21, 17], [39, 17], [44, 8], [56, 32]], WALL_MOSS[3]);
+    },
+  },
+  // Dấu "!" vàng trên phế tích (lớp phát sáng, nhấp nháy theo RUINS.mark.pulse — không mờ alpha)
+  ruinMark: {
+    w: 9,
+    h: 16,
+    draw(p) {
+      for (let y = 1; y < 11; y++) {
+        const half = y < 7 ? 2 : 1;
+        p.rect(4 - half + 1, y, half * 2 - 1, 1, '#fbbf24');
+        p.px(4 - half + 1, y, '#f59e0b');
+      }
+      p.rect(4, 1, 1, 6, '#fde68a');
+      p.rect(3, 12, 3, 3, '#fbbf24');
+      p.px(3, 14, '#f59e0b');
+      p.px(5, 12, '#fef3c7');
     },
   },
   // Đèn lồng treo trên công trình (M6): khung sắt không phát sáng + lớp kính phát sáng riêng (lanternGlow, cùng khung 11×12,
