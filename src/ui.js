@@ -37,6 +37,7 @@ const BUILD_REASONS = {
   fog: () => 'Chỉ xây được trên đất đã quang sương',
   blocked: () => 'Ô bị chặn (đè lên công trình hoặc điểm khai thác)',
   ring: () => 'Không xây lên vành đá hay chặn cửa ngõ',
+  stream: () => 'Không xây đè lên suối hay bờ suối',
   gate: () => 'Hàng Rào chỉ dựng ở cửa ngõ — đưa chuột tới gần một cửa',
   gateTaken: () => 'Cửa này đã có Hàng Rào',
   raid: () => 'Không dựng Hàng Rào khi Fog Raid đang diễn ra',
