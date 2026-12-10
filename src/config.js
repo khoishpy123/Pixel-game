@@ -58,7 +58,8 @@ export const KEYBINDS = {
 // Bảng phím tắt: dùng chung cho Hướng dẫn (menu.js) và bảng [?] / giữ Tab (ui.js) — sửa một chỗ.
 export const KEY_HELP = [
   ['WASD / mũi tên', 'Di chuyển Trưởng làng, đội lính tự bám theo'],
-  ['Chuột trái', 'Chọn, khai thác gỗ / đá, mở bảng công trình'],
+  ['Chuột trái', 'Chọn, khai thác gỗ / đá, mở bảng công trình; mỏ ở xa: tự đi tới'],
+  ['Chuột trái (đất trống)', 'Di chuyển Trưởng làng tới đó; giữ để đi theo con trỏ'],
   ['Chuột phải', 'Đặt quái làm mục tiêu ưu tiên cho cả đội; lên đất khi trấn giữ: dời chốt'],
   ['Space', 'Tù Và: gọi cả đội lùi về, có khiên'],
   ['H', 'Đội hình Bám sát ↔ Trấn giữ tại chỗ'],
@@ -193,7 +194,22 @@ export const RING = {
     { id: 'S', name: 'Nam', dx: 0, dz: 1 },
     { id: 'W', name: 'Tây', dx: -1, dz: 0 },
   ],
-  rocksPerCell: [1, 2], // số tảng đá vẽ trên mỗi ô (ngẫu nhiên theo seed)
+  // Tường Đá Xếp Phủ Rêu (chỉ hình vẽ — va chạm vẫn theo ô đá ở terrain.js): mỗi ô đá 1 mảnh tường, biến thể rút theo
+  // weight (seed cố định), lệch ngẫu nhiên ±jitter/2 m, cỡ trong scale. Cọc gỗ chỉ đặt khi cách trục cửa (theo trục ngang)
+  // trên stakeGateClear m, để không lẫn với Hàng Rào Gỗ Đá bịt cửa. Không lật ngang (nắng vẽ sẵn từ bên phải).
+  wall: {
+    seed: 0x51ab1e,
+    variants: [
+      { sprite: 'wallStone', weight: 0.55 },
+      { sprite: 'wallMossy', weight: 0.3 },
+      { sprite: 'wallStakes', weight: 0.15 },
+    ],
+    stakeSprite: 'wallStakes',
+    stakeGateClear: 8,
+    jitter: 0.4,
+    scale: [0.95, 1.08],
+    widthScale: 0.85, // nhân bề ngang mảnh tường (chiều cao giữ nguyên): hai sườn trái / phải vòng tròn không chồng mép bậc thang
+  },
   treeClearBand: [21.5, 28.5], // không mọc cây trong dải này
   treeClearGate: 4, // m — không mọc cây quanh trục cửa (theo trục ngang), trong dải bán kính treeClearGateRadial
   treeClearGateRadial: [15, 35], // m — lối vào cửa (theo bán kính) không mọc cây
@@ -327,6 +343,21 @@ export const NODES = {
   harvestAmount: 5,
   maxStock: 20,
   regenSeconds: 15, // mỗi chừng này giây hồi 1 đơn vị, tới maxStock
+};
+
+// Làm nổi bật điểm thu hoạch (sau 1.3): điểm khai thác còn hàng mà Trưởng làng khai thác được (mỏ phải đã thắp trụ) hiện
+// viền pixel 1 px (không chịu ánh sáng, không bắt Bloom) khi Trưởng làng đứng gần; trong tầm khai thác thì viền đậm hơn
+// và lấp lánh. Chỉ hình ảnh: state.js › harvestHint() chọn mức, world.js đặt uniform của shader sprite chung.
+export const HARVEST_HINT = {
+  range: 5, // m — bắt đầu hiện viền mờ (tầm khai thác thật là NODES.harvestRange)
+  color: 0xfde68a, // viền vàng nhạt
+  nearLevel: 0.5, // độ sáng viền khi ở gần nhưng chưa trong tầm khai thác (0–1)
+  reachLevel: 0.85, // trong tầm khai thác
+  nightBoost: 0.3, // ban đêm cộng thêm (× nightFactor), kẹp tối đa 1
+  pulse: 0.15, // biên độ thở của viền (± phần độ sáng)
+  pulseSpeed: 3, // rad/s
+  sparkleColor: 0xfffbeb,
+  sparkleRate: 1.6, // số đốm lấp lánh mỗi giây (mỗi đốm: chấm → dấu cộng → tắt)
 };
 
 export const SPRITE = {
@@ -638,6 +669,9 @@ export const MINIMAP = {
     monster: '#b91c1c', // quái thường đang nhìn thấy được
     alarm: ['#f87171', '#991b1b'], // mũi tên ở cửa đang báo động / bị tràn vào (nhấp nháy)
     hold: '#bef264', // điểm trấn giữ
+    // điểm khai thác theo tài nguyên (khu còn sương thì ẩn); cạn hàng thì xám
+    nodes: { wood: '#c08552', stone: '#d6d3d1', food: '#f472b6', copper: '#f97316', bluestone: '#38bdf8', amber: '#fbbf24' },
+    nodeEmpty: '#57534e',
     view: 'rgba(231, 245, 220, 0.55)', // khung vùng nhìn của camera
     label: '#e7f5dc',
     north: '#f87171', // chữ B (Bắc)
@@ -1017,6 +1051,13 @@ export const CHIEF = {
   wakeHpRatio: 0.5,
   carriedLossRatio: 0.5, // tỉ lệ đồ mang theo bị mất
   wakeOffset: { x: 2, z: 2.5 }, // chỗ tỉnh lại, tính từ Đài
+  // Đi bằng chuột trái (song song WASD): đi qua stepToward (vòng qua cửa ngõ như mọi đơn vị)
+  clickMove: {
+    arriveRadius: 0.35, // m — tới trong bán kính này là dừng
+    stuckSeconds: 0.4, // đi được dưới minProgressRatio quãng đường chuẩn liên tục chừng này giây = kẹt → bỏ đích
+    minProgressRatio: 0.25,
+    reachMargin: 0.4, // m — bấm mỏ / nút bệ, lồng, rương ở xa: dừng trong tầm tương tác trừ khoảng này rồi tự làm
+  },
 };
 
 export const SQUAD = {
@@ -1385,7 +1426,7 @@ export const SELECTION = {
   targetPulseSpeed: 9,
   priorityRingScale: 1.15, // vòng mục tiêu ưu tiên to hơn vòng chọn
   priorityPulseAmount: 0.12,
-  colors: { ally: 0xfde68a, enemy: 0xf87171, ping: 0xe7f5dc, priority: 0xfb923c, aura: 0x5eead4, range: 0xa7f3d0, slam: 0xef4444, beam: 0xc026d3 },
+  colors: { ally: 0xfde68a, enemy: 0xf87171, ping: 0xe7f5dc, movePing: 0x22d3ee, priority: 0xfb923c, aura: 0x5eead4, range: 0xa7f3d0, slam: 0xef4444, beam: 0xc026d3 },
   blastPool: 6, // vòng đỏ cảnh báo Bọ Nổ tự nổ: tạo sẵn chừng này cặp (vòng + vòng gồng), nhiều con gồng hơn thì con xa nhất không hiện
 };
 
@@ -1606,10 +1647,13 @@ export const ZONE_FLORA = {
 export const DECOR = {
   sprites: {
     stoneLantern: { light: { color: 0xfbbf24, radius: 3.2, flicker: 0.2 }, glows: [{ glow: 'lanternGlow', x: 8.5, y: 18 }] },
+    gatePillar: { light: { color: 0x5eead4, radius: 2.6 }, glows: [{ glow: 'pillarGlow', x: 8, y: 14, day: 1 }] },
   },
   scales: { minecart: 1.2, mineBeam: 1.2, darkRoots: 1.4, runeStone: 1.2 }, // phóng to cả sprite (mặc định 1)
   // Đèn Lồng Đá Rêu: 2 chiếc 2 bên mỗi cửa (lệch ngang ±lateral m so với tâm cửa), phía trong vành đá
   gateLanterns: { sprite: 'stoneLantern', radial: 20.5, lateral: 4.3 },
+  // Trụ Đá Cổng Làng: 2 trụ ở 2 mép khe mỗi cửa (lệch ngang ±lateral m so với tâm cửa — khe cửa rộng 6 m), trên vành đá
+  gatePillars: { sprite: 'gatePillar', radial: 25, lateral: 4 },
   // Biển Chỉ Đường & Rào Gỗ Mục dọc đường mòn ra Vùng 1: mỗi cửa 1 chiếc ở mỗi bán kính, so le hai bên đường
   signposts: { sprite: 'signpost', radial: [31, 38], lateral: 2.6 },
   // Quanh hang Boss: dx, dz (m) tính từ hang, ngoài vùng đánh (đập đất 4 m, tia quét 9 m)

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD, DAY_NIGHT,
   PIXELS_PER_METER, NIGHT_LIGHTS, ZONE_ATMOSPHERE, ENV_MOTION, PATHS, ZONE_FLORA, DECOR,
-  GRAPHICS,
+  GRAPHICS, HARVEST_HINT,
 } from './config.js';
 import { dayLight, clockTime } from './daynight.js';
 import { lightSources, staticLightSources, nearestSources, updateSharedSlots, flicker, breathe } from './lighting.js';
@@ -13,10 +13,10 @@ import {
   createSpriteMesh, releaseSpriteMesh, createSpriteInstances, setSpriteInstances, setSpriteMotion,
   createGroundAtlas, createGroundRing, createFootprintDecal, createGroundFan,
 } from './sprites.js';
-import { findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS, sectorCenter, sectorReach } from './state.js';
+import { findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS, sectorCenter, sectorReach, harvestHint } from './state.js';
 import { footprintOf } from './economy.js';
 import { rockCells, GATES, gatePoint } from './terrain.js';
-import { pathDistance, decorPlacements, PATH_PHASE } from './decor.js';
+import { pathDistance, decorPlacements, gatePillarPlacements, wallPlacements, PATH_PHASE } from './decor.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -233,7 +233,7 @@ function zoneIndexAt(x, z) {
 // Nhóm gọn một chỗ (quanh hang Boss) bỏ vẽ khi ngoài khung nhìn (bao cầu tính lại khi đổi ma trận).
 function placeDecor(scene) {
   const byName = new Map();
-  for (const d of decorPlacements()) {
+  for (const d of [...decorPlacements(), ...gatePillarPlacements()]) {
     if (!byName.has(d.sprite)) byName.set(d.sprite, []);
     byName.get(d.sprite).push({ ...d, scale: DECOR.scales[d.sprite] ?? 1, light: DECOR.sprites[d.sprite]?.light });
   }
@@ -246,21 +246,16 @@ function placeDecor(scene) {
   decorLights = decorGroups.flatMap((g) => g.items.filter((it) => it.light));
 }
 
-// ---------- Vành đá quanh Vùng 0: tảng đá vẽ gộp (2 draw call), không đổ bóng ----------
+// ---------- Vành đá quanh Vùng 0: Tường Đá Xếp Phủ Rêu vẽ gộp (mỗi biến thể 1 draw call), không đổ bóng thật ----------
 
+// Vị trí / biến thể do decor.js › wallPlacements() quyết định (hàm thuần, có test). Trụ Cổng đi cùng tiểu cảnh (placeDecor).
 function placeRocks() {
-  const rand = mulberry32(WORLD.seed ^ 0x51ab1e); // seed riêng: không làm lệch cách rải cây
-  const big = [];
-  const small = [];
-  for (const cell of rockCells()) {
-    const [lo, hi] = RING.rocksPerCell;
-    const n = lo + Math.floor(rand() * (hi - lo + 1));
-    for (let i = 0; i < n; i++) {
-      const item = { x: cell.x + (rand() - 0.5) * 1.2, z: cell.z + (rand() - 0.5) * 1.2, scale: 0.85 + rand() * 0.4 };
-      (i === 0 ? big : small).push(item);
-    }
+  const byName = new Map();
+  for (const it of wallPlacements()) {
+    if (!byName.has(it.sprite)) byName.set(it.sprite, []);
+    byName.get(it.sprite).push(it);
   }
-  for (const [name, items] of [['boulder', big], ['boulderSmall', small]]) {
+  for (const [name, items] of byName) {
     const mesh = createSpriteInstances(name, items.length);
     worldScene.add(mesh);
     rockMeshes.push({ mesh, items });
@@ -539,7 +534,7 @@ function syncStructures(state) {
       mesh = createStructureMesh(e, want);
       meshes.set(e.id, mesh);
     }
-    styleStructure(mesh, e);
+    styleStructure(mesh, e, state);
   }
   for (const [id, mesh] of meshes) {
     if (present.has(id)) continue;
@@ -584,7 +579,7 @@ function releaseStructureMesh(mesh) {
 }
 
 // Trụ đang sáng phát quang; trụ tắt xám lại; điểm khai thác cạn thì xám đi.
-function styleStructure(mesh, e) {
+function styleStructure(mesh, e, state) {
   const kind = ENTITIES[e.type].kind;
   if (kind === 'pedestal') {
     const lit = e.tower === 'LIT';
@@ -595,6 +590,7 @@ function styleStructure(mesh, e) {
   } else if (kind === 'node') {
     mesh.material.color.setHex(e.stock > 0 ? 0xffffff : 0x7a7a7a);
     setGlowGain(mesh.material, e.stock > 0);
+    styleHarvestHint(mesh.material, harvestHint(state, e), e);
   } else if (e.type === 'fence') {
     styleFence(mesh, e);
   } else if (e.type === 'watchtower') {
@@ -603,6 +599,19 @@ function styleStructure(mesh, e) {
     core.material.emissive.setHex(tier.emissive ?? 0x000000);
     core.material.emissiveIntensity = tier.emissive ? glowMul * breathe(e.id, worldTime, lampLevel) : 0;
   }
+}
+
+// Làm nổi bật điểm thu hoạch (HARVEST_HINT): viền pixel thở nhẹ, đậm hơn ban đêm; trong tầm khai thác thêm lấp lánh.
+function styleHarvestHint(material, hint, e) {
+  const H = HARVEST_HINT;
+  let level = 0;
+  if (hint) {
+    const base = hint === 'reach' ? H.reachLevel : H.nearLevel;
+    const phase = (e.x * 0.37 + e.z * 0.61) % (Math.PI * 2);
+    level = Math.min(1, base * (1 + H.nightBoost * lampLevel) * (1 + H.pulse * Math.sin(worldTime * H.pulseSpeed + phase)));
+  }
+  material.userData.hint.value = level;
+  material.userData.hintSparkle.value = hint === 'reach' ? 1 : 0;
 }
 
 // Hậu kỳ bloom: tinh thể của trụ tắt / mỏ cạn không phát sáng (glowGain của sprites.js)
@@ -635,7 +644,9 @@ export function getGroundMesh() {
   return ground;
 }
 
-export function showClickPing(point) {
+// kind 'move': chuột trái lên đất trống (Trưởng làng đi tới) — màu ngọc; còn lại (chuột phải lên đất) màu nhạt.
+export function showClickPing(point, kind = 'ping') {
+  pingRing.material.color.setHex(kind === 'move' ? SELECTION.colors.movePing : SELECTION.colors.ping);
   pingRing.position.set(point.x, SELECTION.decalY, point.z);
   pingTimer = SELECTION.pingDuration;
 }

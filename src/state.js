@@ -4,6 +4,7 @@ import {
   ZONES, SECTOR_NAMES, ZONE_MONSTERS, CAMP, NODES, FOG, VILLAGE, ORE_MINES, CAGE, CHEST,
   ITEMS, WEAPON_CLASSES, WEAPON_TIERS, CLASS_WEAPON_TIER_DEFAULT, TRAINING, COMMANDER_CLOAK,
   STAR_BREAKTHROUGHS, MONSTER_ARMOR, COMBAT, GOLEM, ANCIENT_TREE, RAID, FENCE, MAP, RELICS,
+  HARVEST_HINT,
 } from './config.js';
 
 function emptyResources() {
@@ -349,6 +350,17 @@ export function isNodeWorkable(state, node) {
   return !ENTITIES[node.type].requiresLight || isSectorLit(state, node.sectorId);
 }
 
+// Làm nổi bật điểm thu hoạch: 0 = không, 'near' = trong HARVEST_HINT.range, 'reach' = trong tầm khai thác.
+// Chỉ khi Trưởng làng bấm khai thác được thật (còn hàng, mỏ đã thắp trụ, Trưởng làng không ngất).
+export function harvestHint(state, node) {
+  if (ENTITIES[node.type].kind !== 'node' || node.stock <= 0) return 0;
+  const c = state.chief;
+  if (c.status !== 'ALIVE' || !isNodeWorkable(state, node)) return 0;
+  const d = Math.hypot(c.x - node.x, c.z - node.z);
+  if (d <= NODES.harvestRange) return 'reach';
+  return d <= HARVEST_HINT.range ? 'near' : 0;
+}
+
 // ---------- Dân số ----------
 // Dân số = dân làng + lính (lính chết vẫn tính). Sức chứa = Đài + mỗi Nhà Gỗ.
 
@@ -476,6 +488,8 @@ export function createNewGame() {
     // cameraView { cx, cz, corners: [{ x, z } ×4] } — tâm rig camera + 4 góc màn hình chiếu xuống đất (radar, nắng)
     cameraFocus: null,
     cameraView: null,
+    // Tạm thời (không lưu): đích đi bằng chuột trái của Trưởng làng — xem moveTarget()
+    chiefMoveTarget: null,
     events: [], // logic → ui/fx/audio; main.js xả 1 lần mỗi frame
     commands: [], // ui/input → logic
   };
@@ -542,4 +556,11 @@ export function isFogged(state, x, z) {
 
 export function campCleared(state, campId) {
   return !state.entities.some((e) => e.campId === campId && ENTITIES[e.type].kind === 'monster' && e.status !== 'DEAD');
+}
+
+// Đích đi bằng chuột của Trưởng làng (state.chiefMoveTarget, không lưu). stopAt: dừng khi còn cách đích chừng này;
+// act { type, id }: tới nơi thì đẩy lệnh này (kèm approached) — bấm mỏ / nút bệ, lồng, rương ở xa;
+// follow: đang giữ chuột trái → tới đích thì đứng chờ, không bỏ đích. stuck: giây đi không được (combat.js đếm).
+export function moveTarget(x, z, { stopAt = CHIEF.clickMove.arriveRadius, act = null, follow = false } = {}) {
+  return { x, z, stopAt, act, follow, stuck: 0 };
 }

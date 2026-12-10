@@ -19,6 +19,24 @@ Quái mới và AI chống thả diều. Save lên bản 9; save cũ mở bình 
 - Quái cận chiến đánh vòng sang hai bên (±28°) thay vì xếp hàng một đường.
 - Quái cận chiến lao nhanh +45% trong 0,35 giây khi còn cách mục tiêu 3 m (hồi 4 giây).
 
+### Điều khiển
+- **Đi bằng chuột trái**, song song `WASD`: bấm lên đất trống thì Trưởng làng đi tới đó (vòng điểm đến màu ngọc), **giữ chuột** thì đi theo con trỏ. Tự đi vòng qua cửa ngõ khi đích ở bên kia vành đá; bấm trúng vách đá thì đi tới sát vách phía mình đứng. `WASD`, lướt `Q`, ngất hoặc bắt đầu kênh (khai thác, thắp trụ…) đều dừng lại ngay. Bấm thực thể vẫn chỉ chọn; đang ở bảng xây dựng (`B`) thì vẫn đặt công trình.
+- Bấm mỏ / điểm khai thác ở xa: Trưởng làng tự đi tới rồi khai thác (thay cho thông báo "lại gần hơn"). Nút **Thắp Trụ / Phá lồng / Mở rương** trên thẻ bấm được từ xa: đi tới rồi kênh.
+
+### Đồ họa
+- Vành đá quanh làng thành **Tường Đá Xếp Phủ Rêu**: phiến đá xám xanh xếp lớp, rêu dày trên đỉnh, xen đoạn tường mẻ có mẩu tinh thạch lam và đoạn rào cọc gỗ xám buộc dây (chỉ ở xa cửa, không lẫn với Hàng Rào Gỗ Đá). Hai mép mỗi cửa ngõ có **Trụ Đá Cổng** gắn tinh thạch lam, ban đêm tỏa sáng. Va chạm, đường đi và save không đổi.
+
+### Dễ nhìn hơn
+- Điểm thu hoạch (Gỗ, Đá, Vườn Nấm, mỏ đã thắp trụ) còn hàng hiện viền pixel vàng nhạt khi Trưởng làng đến gần (`5 m`); đứng trong tầm khai thác thì viền đậm hơn và lấp lánh. Ban đêm viền sáng rõ hơn. Điểm đã cạn vẫn xám, không có viền.
+- Radar hiện ô nhỏ cho điểm khai thác, màu theo tài nguyên (gỗ nâu cam, đá trắng, nấm hồng, quặng theo màu quặng); cạn thì xám.
+
+### Giao diện
+- Bảng xây dựng (`B`): rê chuột vào một công trình hiện chú thích bên phải — công dụng, hiệu ứng / chỉ số (vd. sức chứa nhà, tầm bắn Chòi Canh, máu Hàng Rào theo cấp raid) và điều kiện (giá kèm phần còn thiếu, số đã xây / tối đa, chỗ được đặt). Dòng xám cũng hiện chú thích để biết vì sao chưa xây được.
+
+### Sửa lỗi
+- Bảng xây dựng (`B`) không còn che chỗ đặt: chọn công trình thì bảng ẩn, chỉ còn dòng gợi ý ở đáy màn hình (tên công trình, đặt được hay vì sao không — chữ đỏ khi không đặt được). Đặt xong, chuột phải hoặc `Esc` thì đóng hẳn bảng.
+- Bảng xây dựng gọn hơn: mỗi công trình 1 dòng (tên, số đã xây, giá bằng icon Gỗ / Đá).
+
 ## 1.3.0 — 2026-12-09
 
 Hậu kỳ bloom, radar và chỉ huy đội hình Bám sát / Trấn giữ, Cổ Vật Tinh Thạch (`Q` / `E`), HUD tối giản. Save lên bản 8; save cũ mở bình thường. **Xoay camera đổi sang `Z` / `C`.**

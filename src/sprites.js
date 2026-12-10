@@ -1,6 +1,6 @@
 // Bộ tạo Procedural Pixel Canvas + mesh billboard (tuân thủ CLAUDE.md mục 3).
 import * as THREE from 'three';
-import { PIXELS_PER_METER, ENV_MOTION, ANIM, GRAPHICS, FX } from './config.js';
+import { PIXELS_PER_METER, ENV_MOTION, ANIM, GRAPHICS, FX, HARVEST_HINT } from './config.js';
 
 const OUTLINE = [22, 26, 34, 255];
 
@@ -329,6 +329,36 @@ function crystal(p, cx, y0, y1, halfAt, [dark, base, light, white]) {
     p.rect(cx, y0 + 2, 1, mid - y0, white);
     p.px(cx - 1, y0 + 3, light);
   });
+}
+
+// ---------- Tường vành đai (wallStone / wallMossy / wallStakes / gatePillar) ----------
+const WALL_STONE = ['#1f2a2e', '#3b4b50', '#566a6e', '#7d9497']; // đá xám xanh
+const WALL_MOSS = ['#1d3517', '#2e5222', '#4a7a32', '#7fb83a'];
+const WALL_WOOD = ['#2a241e', '#4a4038', '#6b5e52', '#8f8274']; // gỗ cũ bạc màu (Hàng Rào người chơi xây là gỗ nâu)
+const WALL_ROPE = ['#a38f62', '#c8b27a'];
+const WALL_CRYSTAL = ['#0e7490', '#22d3ee', '#a5f3fc', '#ecfeff'];
+const PILLAR_CRYSTAL_HALF = (y) => (y < 7 ? 1 + (y - 1) * 0.4 : 3.4 - (y - 7) * 0.5);
+
+// Vệt bóng tiếp đất vẽ sẵn ở hàng đáy (nắng từ phải → bóng lệch trái), thay bóng đổ thật cho vật nhỏ / tường
+function wallShadow(p, x0, x1, y) {
+  p.rect(x0, y, x1 - x0, 1, '#17200f');
+}
+
+// Lớp rêu dày phủ đỉnh tường từ cột x0 tới x1 (không gồm), đỉnh quanh hàng y; drips: [[x, dài]] rêu rủ xuống thân đá
+function mossCap(p, x0, x1, y, drips = []) {
+  const [, shade, base, light] = WALL_MOSS;
+  for (let x = x0; x < x1; x++) {
+    const top = y + ((x * 7) % 3) - 1;
+    const bottom = y + 3 + ((x * 5) % 3);
+    p.rect(x, top, 1, bottom - top, base);
+    p.px(x, bottom, shade);
+    if ((x * 3) % 4 !== 0) p.px(x, top, light);
+  }
+  for (const [x, len] of drips) {
+    const from = y + 3 + ((x * 5) % 3);
+    p.rect(x, from, 1, len, base);
+    p.px(x, from + len, shade);
+  }
 }
 
 // Măng đá / cột đá nhọn: thon từ đáy (nửa bề rộng baseHalf) lên đỉnh nhọn ở y0; mặt trái tối, mép phải sáng, vân lớp đá.
@@ -1211,26 +1241,121 @@ const SPRITES = {
       drawChest(p, { body: '#4c1d95', top: '#6d28d9', shade: '#2e1065', lid: '#5b21b6', rim: '#3b0764', band: '#cbd5e1', lock: '#e2e8f0', glow: '#f0abfc' });
     },
   },
-  // Tảng đá của vành đá quanh Vùng 0 (vẽ gộp bằng InstancedMesh)
-  boulder: {
-    w: 32,
-    h: 26,
+  // Tường Đá Xếp Phủ Rêu của vành đá quanh Vùng 0 (decor.js › wallPlacements, vẽ gộp bằng InstancedMesh, không đổ
+  // bóng thật — vệt bóng tiếp đất vẽ sẵn ở hàng đáy, lệch trái theo nắng). A: tường chính 3 lớp phiến đá, rêu dày trên đỉnh.
+  wallStone: {
+    w: 40,
+    h: 30,
     draw(p) {
-      const bottom = (x, y) => y <= 25;
-      p.orb(16, 16, 15, 10, ['#1c1917', '#44403c', '#57534e', '#78716c'], bottom);
-      p.orb(8, 19, 6, 5, ['#1c1917', '#3f3a36', '#4b4642', '#605a55'], bottom);
-      p.pts([[6, 13], [7, 12], [10, 9], [11, 9], [12, 9], [26, 14], [4, 18]], '#4d7c3a');
-      p.pts([[11, 8], [7, 11]], '#84cc16');
-      p.pts([[17, 16], [18, 17], [18, 18], [19, 19], [24, 21]], '#292524');
+      const S = WALL_STONE;
+      wallShadow(p, 1, 35, 29);
+      // lớp đáy → lớp đỉnh (lớp trên đè mép lớp dưới); rộng hơn ô 2 m một chút để các mảnh liền nhau
+      for (const [x, w] of [[2, 12], [14, 10], [24, 8], [32, 7]]) p.block(x, 21, w, 8, S, { top: true });
+      for (const [x, w] of [[3, 9], [12, 13], [25, 8], [33, 5]]) p.block(x, 14, w, 8, S, { top: true });
+      for (const [x, w] of [[4, 12], [16, 11], [27, 8]]) p.block(x, 8, w, 7, S, { top: true });
+      // khe nứt ngang + mẻ góc
+      p.pts([[5, 24], [6, 24], [7, 25], [8, 25], [9, 25], [16, 17], [17, 17], [18, 18], [19, 18], [26, 25], [27, 25], [28, 24], [34, 17], [35, 18]], S[0]);
+      p.pts([[5, 23], [7, 24], [16, 16], [26, 24], [34, 16]], S[1]);
+      p.pts([[22, 11], [23, 11], [24, 12]], S[0]);
+      mossCap(p, 3, 36, 5, [[6, 3], [10, 4], [17, 2], [24, 3], [31, 2]]);
+      // bụi cỏ chân tường
+      p.pts([[3, 28], [4, 27], [5, 28], [15, 28], [16, 27], [30, 28], [31, 27], [37, 28]], WALL_MOSS[2]);
+      p.pts([[4, 26], [16, 26], [31, 26]], WALL_MOSS[3]);
     },
   },
-  boulderSmall: {
-    w: 20,
-    h: 16,
+  // B: tường thấp mẻ góc, mảng rêu lớn tràn xuống thân đá, mẩu tinh thạch lam găm ở kẽ đá
+  wallMossy: {
+    w: 40,
+    h: 26,
     draw(p) {
-      const bottom = (x, y) => y <= 15;
-      p.orb(10, 9, 9, 6, ['#1c1917', '#44403c', '#57534e', '#78716c'], bottom);
-      p.pts([[4, 8], [6, 5], [7, 5]], '#4d7c3a');
+      const S = WALL_STONE;
+      const M = WALL_MOSS;
+      wallShadow(p, 1, 34, 25);
+      for (const [x, w] of [[2, 13], [15, 12], [27, 11]]) p.block(x, 17, w, 8, S, { top: true });
+      for (const [x, w] of [[3, 10], [13, 13], [26, 9]]) p.block(x, 10, w, 8, S, { top: true });
+      p.clear(31, 10, 4, 2); // mẻ góc trên phải
+      p.clear(33, 12, 2, 1);
+      p.pts([[31, 12], [32, 12]], S[3]);
+      p.pts([[18, 20], [19, 20], [20, 21], [21, 21], [30, 21], [31, 21], [6, 14], [7, 14], [8, 15]], S[0]);
+      // tinh thạch găm kẽ đá
+      crystal(p, 23, 13, 18, (y) => (y < 16 ? 1 + (y - 13) * 0.5 : 2.5 - (y - 16) * 0.6), WALL_CRYSTAL);
+      mossCap(p, 3, 31, 7, [[4, 9], [6, 12], [9, 10], [12, 6], [16, 4], [27, 3]]);
+      // mảng rêu tràn xuống nửa trái thân đá
+      for (let x = 3; x < 13; x++) {
+        const down = 13 + ((x * 5) % 4) + (x < 9 ? 4 : 0);
+        p.rect(x, 10, 1, down - 10, M[2]);
+        p.px(x, down, M[1]);
+        if (x % 3 === 0) p.px(x, down + 1, M[1]);
+      }
+      p.pts([[4, 11], [5, 12], [7, 11], [9, 13], [10, 12]], M[3]);
+      p.pts([[3, 24], [4, 23], [5, 24], [35, 24], [36, 23]], M[2]);
+    },
+  },
+  // C: đoạn rào cọc gỗ cũ (xám bạc, buộc dây thừng mảnh — khác hẳn Hàng Rào Gỗ Đá nâu có thanh ngang) tựa vào đá chân tường
+  wallStakes: {
+    w: 40,
+    h: 30,
+    draw(p) {
+      const S = WALL_STONE;
+      const W = WALL_WOOD;
+      wallShadow(p, 1, 35, 29);
+      // cọc vót nhọn, hơi nghiêng: lệch 1 px mỗi |lean| hàng
+      for (const [x0, top, lean] of [[7, 4, -9], [14, 2, 0], [21, 5, 11], [28, 3, 8]]) {
+        for (let y = top; y < 27; y++) {
+          const x = x0 + (lean ? Math.floor((27 - y) / Math.abs(lean)) * Math.sign(lean) : 0);
+          const tip = y - top;
+          if (tip === 0) p.px(x + 1, y, W[3]);
+          else if (tip === 1) p.rect(x, y, 3, 1, W[2]);
+          else {
+            p.rect(x, y, 4, 1, W[2]);
+            p.px(x, y, W[1]);
+            p.px(x + 3, y, W[3]);
+            if ((y + x0) % 7 === 0) p.px(x + 1, y, W[1]); // vân gỗ
+          }
+        }
+      }
+      // dây thừng buộc ngang, võng giữa các cọc
+      for (let x = 7; x < 33; x++) p.px(x, 11 + ((x - 7) % 7 === 3 ? 1 : 0), WALL_ROPE[0]);
+      for (const x of [8, 15, 22, 30]) p.rect(x, 10, 2, 3, WALL_ROPE[1]); // chỗ quấn dây
+      // khối đá chân tường đè lên chân cọc
+      for (const [x, w, y] of [[2, 12, 20], [14, 10, 22], [24, 9, 19], [33, 6, 21]]) p.block(x, y, w, 29 - y, S, { top: true });
+      p.pts([[5, 24], [6, 24], [7, 25], [26, 23], [27, 23]], S[0]);
+      p.pts([[2, 20], [3, 19], [4, 19], [5, 20], [24, 19], [25, 18], [26, 18], [31, 19], [15, 22], [16, 21], [34, 21], [35, 21]], WALL_MOSS[2]);
+      p.pts([[3, 18], [25, 17], [16, 20]], WALL_MOSS[3]);
+      p.pts([[3, 28], [4, 27], [19, 28], [20, 27], [36, 28]], WALL_MOSS[2]);
+    },
+  },
+  // Trụ Đá Cổng Làng: 2 trụ ở 2 mép mỗi cửa ngõ, cao hơn tường, đỉnh gắn tinh thạch lam (lớp phát sáng 'pillarGlow'
+  // chồng lên viên tinh thạch: sáng nhẹ ban ngày, đêm sáng vượt trắng → hậu kỳ Bloom tỏa quầng)
+  gatePillar: {
+    w: 16,
+    h: 48,
+    draw(p) {
+      const S = WALL_STONE;
+      const M = WALL_MOSS;
+      wallShadow(p, 0, 13, 47);
+      p.block(1, 41, 14, 6, S, { top: true }); // bệ
+      for (const [y, h] of [[31, 10], [22, 9], [14, 8]]) p.block(3, y, 10, h, S, { top: true }); // 3 khối thân
+      p.pts([[5, 26], [6, 27], [5, 28], [9, 34], [10, 35], [9, 36]], S[0]); // chữ khắc cổ
+      p.pts([[6, 26], [10, 34]], '#2b6f73');
+      p.block(1, 11, 14, 3, S, { top: true }); // mũ trụ
+      crystal(p, 8, 1, 10, PILLAR_CRYSTAL_HALF, WALL_CRYSTAL);
+      // rêu trên mũ trụ, bệ và kẽ thân
+      p.pts([[1, 11], [2, 11], [3, 10], [4, 11], [12, 11], [13, 10], [14, 11]], M[2]);
+      p.pts([[3, 9], [13, 9]], M[3]);
+      p.pts([[1, 41], [2, 41], [3, 40], [12, 41], [13, 41], [3, 22], [3, 23], [4, 22], [3, 31], [12, 31]], M[2]);
+      p.pts([[2, 40], [3, 21], [13, 40]], M[3]);
+      p.pts([[0, 46], [1, 45], [14, 46]], M[2]);
+    },
+  },
+  // Lớp phát sáng của tinh thạch trên Trụ Cổng (world.js › updateGlows): trùng hình viên tinh thạch + quầng lốm đốm thưa
+  pillarGlow: {
+    w: 12,
+    h: 14,
+    noOutline: true,
+    draw(p) {
+      crystal(p, 6, 1, 10, PILLAR_CRYSTAL_HALF, ['#22d3ee', '#67e8f9', '#cffafe', '#ffffff']);
+      p.pts([[1, 4], [0, 6], [1, 8], [10, 3], [11, 6], [10, 8], [6, 0], [3, 12], [9, 12]], '#5eead4');
     },
   },
   // Mũi Tên Đỏ: báo cửa quái sắp tràn vào (Fog Raid)
@@ -2592,6 +2717,9 @@ const motionShared = {
   uPressRecover: { value: ENV_MOTION.grass.recoverSeconds },
   uPressSquash: { value: ENV_MOTION.grass.squash },
   uGlowBoost: { value: 0 },
+  uHintColor: { value: new THREE.Color(HARVEST_HINT.color) },
+  uSparkleColor: { value: new THREE.Color(HARVEST_HINT.sparkleColor) },
+  uSparkleRate: { value: HARVEST_HINT.sparkleRate },
 };
 
 // time: thời gian chạy (state.time); swayAmp: −1…1, hướng & độ mạnh gió theo chiều ngang màn hình.
@@ -2653,6 +2781,11 @@ uniform float uDissolve;
 uniform sampler2D uGlowMap;
 uniform float uGlowBoost;
 uniform float uGlowGain;
+uniform float uHint;
+uniform float uHintSparkle;
+uniform vec3 uHintColor;
+uniform vec3 uSparkleColor;
+uniform float uSparkleRate;
 varying float vSway;
 varying float vPhase;
 const float SPRITE_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -2662,6 +2795,7 @@ varying float vPress;
 #endif
 `;
 const MOTION_MAP_FRAGMENT = /* glsl */ `
+float hintPix = 0.0; // điểm thu hoạch: 1 = ô viền làm nổi bật, 2 = ô đốm lấp lánh (tô ở GLOW_OPAQUE_FRAGMENT)
 #ifdef USE_MAP
   // ô pixel đang tô (tx, ty), ty đếm từ hàng trên cùng của ảnh như lúc vẽ
   float tx = floor(vMapUv.x * uTexSize.x);
@@ -2685,6 +2819,29 @@ const MOTION_MAP_FRAGMENT = /* glsl */ `
   vec4 sampledDiffuseColor = motionOut ? vec4(0.0) : texture2D(map, vec2((sx + 0.5) / uTexSize.x, 1.0 - (sy + 0.5) / uTexSize.y));
   // tan biến theo lốm đốm Bayer 4×4 (đơn vị chết, M6 đợt 6D) — không làm mờ alpha
   if (uDissolve > 0.0 && SPRITE_BAYER[int(mod(ty, 4.0)) * 4 + int(mod(tx, 4.0))] < uDissolve * 16.0) sampledDiffuseColor.a = 0.0;
+  // Làm nổi bật điểm thu hoạch (uHint > 0, world.js đặt): ô trong suốt kề hình theo 4 hướng thành viền 1 px; ô của hình
+  // thỉnh thoảng lóe đốm lấp lánh (chấm → dấu cộng → tắt) ở vị trí giả ngẫu nhiên theo từng lượt.
+  if (uHint > 0.0 && !motionOut) {
+    if (sampledDiffuseColor.a < 0.5) {
+      for (int k = 0; k < 4; k++) {
+        vec2 q = vec2(sx, sy) + (k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0));
+        if (q.x >= 0.0 && q.y >= 0.0 && q.x < uTexSize.x && q.y < uTexSize.y &&
+            texture2D(map, vec2((q.x + 0.5) / uTexSize.x, 1.0 - (q.y + 0.5) / uTexSize.y)).a >= 0.5) hintPix = 1.0;
+      }
+      if (hintPix > 0.5) sampledDiffuseColor = vec4(1.0);
+    } else if (uHintSparkle > 0.0) {
+      for (int k = 0; k < 2; k++) {
+        float st = uMotionTime * uSparkleRate + vPhase * 3.1 + float(k) * 0.5;
+        float slot = floor(st);
+        float f = st - slot;
+        vec2 h = fract(sin(vec2(slot * 12.9898 + vPhase, slot * 78.233 + float(k) * 4.1)) * 43758.5453);
+        vec2 c = floor(vec2(0.2 + 0.6 * h.x, 0.35 + 0.5 * h.y) * uTexSize);
+        vec2 d = abs(vec2(tx, ty) - c);
+        float arm = f < 0.3 ? 0.0 : (f < 0.65 ? 1.0 : -1.0);
+        if (arm >= 0.0 && min(d.x, d.y) == 0.0 && max(d.x, d.y) <= arm) hintPix = 2.0;
+      }
+    }
+  }
   diffuseColor *= sampledDiffuseColor;
 #endif
 `;
@@ -2693,6 +2850,8 @@ const MOTION_MAP_FRAGMENT = /* glsl */ `
 // uGlowBoost = 0 (hậu kỳ tắt): không đổi gì.
 const GLOW_OPAQUE_FRAGMENT = /* glsl */ `
 #include <opaque_fragment>
+// viền / đốm lấp lánh của điểm thu hoạch: màu phẳng không chịu ánh sáng (đêm vẫn rõ), kẹp dưới trắng như sprite → không lóa
+if (hintPix > 0.5) gl_FragColor.rgb = hintPix > 1.5 ? uSparkleColor : uHintColor * uHint;
 if (uGlowBoost > 0.0) {
   gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(0.98));
 #ifdef USE_MAP
@@ -2725,11 +2884,15 @@ function makeMaterial(name, { press = false } = {}) {
     uDissolve: { value: 0 }, // 0 → 1: tan biến lốm đốm (combat.js đặt qua material.userData.dissolve)
     uGlowMap: { value: getGlowTexture(name) ?? NO_GLOW },
     uGlowGain: { value: GRAPHICS.postProcessing.glow.spriteGain[name] ?? 1 }, // world.js nhân thêm theo trạng thái
+    uHint: { value: 0 }, // làm nổi bật điểm thu hoạch: độ sáng viền 0–1 (world.js đặt qua material.userData.hint)
+    uHintSparkle: { value: 0 }, // 1 = lấp lánh (trong tầm khai thác)
   };
   material.userData.dissolve = own.uDissolve;
   material.userData.glowMap = own.uGlowMap; // combat.js đổi theo khung (sprite có frames.glow)
   material.userData.glowGain = own.uGlowGain;
   material.userData.glowGainBase = own.uGlowGain.value;
+  material.userData.hint = own.uHint;
+  material.userData.hintSparkle = own.uHintSparkle;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, motionShared, own);
     if (press) shader.defines = { ...shader.defines, PIXEL_PRESS: '' };
@@ -2807,12 +2970,14 @@ const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
-// items: [{ x, z, scale }] — gọi lại mỗi khi cameraYaw đổi để mọi cây quay về phía camera.
+// items: [{ x, z, scale, scaleX? }] — gọi lại mỗi khi cameraYaw đổi để mọi cây quay về phía camera.
+// scaleX (tùy chọn): nhân thêm bề ngang (vd. tường vành đai thu hẹp để hai sườn vòng tròn không chồng mép).
 export function setSpriteInstances(mesh, items, yaw) {
   _q.setFromAxisAngle(_up, yaw);
   items.forEach((it, i) => {
     _p.set(it.x, 0, it.z);
     _s.setScalar(it.scale);
+    if (it.scaleX) _s.x *= it.scaleX;
     mesh.setMatrixAt(i, _m.compose(_p, _q, _s));
   });
   mesh.instanceMatrix.needsUpdate = true;

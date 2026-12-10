@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { S, newGame, seedRandom, entitiesOf } from './helpers.mjs';
-import { VILLAGE, COMMANDER_CLOAK, WEAPON_TIERS, ENTITIES, TRAINING, ZONES, MAP } from '../src/config.js';
+import { VILLAGE, COMMANDER_CLOAK, WEAPON_TIERS, ENTITIES, TRAINING, ZONES, MAP, NODES, HARVEST_HINT } from '../src/config.js';
 
 test('ván mới: id không trùng, đủ thực thể khởi đầu', () => {
   const s = newGame();
@@ -120,4 +120,30 @@ test('sương: tầm sóng thắp trụ phủ hết khu (cả góc vuông bản 
   }
   assert.ok(S.sectorReach(1, 0, 3.5) >= S.sectorReach(1, 0), 'nới mép trong không làm tầm ngắn lại');
   restore();
+});
+
+test('làm nổi bật điểm thu hoạch: chỉ điểm còn hàng, khai thác được, Trưởng làng ở gần', () => {
+  const s = newGame();
+  const wood = s.entities.find((e) => e.type === 'woodNode');
+  const put = (d) => Object.assign(s.chief, { x: wood.x + d, z: wood.z });
+  put(NODES.harvestRange - 0.1);
+  assert.equal(S.harvestHint(s, wood), 'reach');
+  put(HARVEST_HINT.range - 0.1);
+  assert.equal(S.harvestHint(s, wood), 'near');
+  put(HARVEST_HINT.range + 0.1);
+  assert.equal(S.harvestHint(s, wood), 0);
+  put(1);
+  wood.stock = 0;
+  assert.equal(S.harvestHint(s, wood), 0, 'cạn hàng');
+  wood.stock = 5;
+  s.chief.status = 'FAINTED';
+  assert.equal(S.harvestHint(s, wood), 0, 'Trưởng làng ngất');
+  s.chief.status = 'ALIVE';
+  assert.equal(S.harvestHint(s, entitiesOf(s, 'altar')[0]), 0, 'không phải điểm khai thác');
+  // Mỏ trong khu chưa thắp trụ: không hiện; thắp xong thì hiện
+  const mine = s.entities.find((e) => e.type === 'copperMine');
+  Object.assign(s.chief, { x: mine.x + 1, z: mine.z });
+  assert.equal(S.harvestHint(s, mine), 0);
+  s.entities.find((e) => e.type === 'pedestal' && e.sectorId === mine.sectorId).tower = 'LIT';
+  assert.equal(S.harvestHint(s, mine), 'reach');
 });

@@ -24,6 +24,7 @@ const TRANSIENT = {
   priorityTargetId: () => null,
   cameraFocus: () => null,
   cameraView: () => null,
+  chiefMoveTarget: () => null, // đích đi bằng chuột: tải lại thì đứng yên
   totem: () => null, // Cọc Tiêu chỉ đứng vài giây → tải lại thì mất (hồi chiêu vẫn lưu trên Trưởng làng)
 };
 
