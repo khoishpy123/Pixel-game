@@ -2,11 +2,12 @@
 import {
   ENTITIES, RESOURCES, ITEMS, WEAPON_TIERS, UI, HORN, NODES, TOWER, BUILD, HAUL, CAGE, CHEST, FORGE, WEAPON_CLASSES,
   BLUEPRINT_SOURCES, TRAINING, COMMANDER_CLOAK, STAR_BREAKTHROUGHS, RAID, FENCE, WATCHTOWER, RING, CHALLENGE, SQUAD, RELICS,
-  KEYBINDS, KEY_HELP, VILLAGE, RUINS,
+  KEYBINDS, KEY_HELP, VILLAGE, RUINS, UNIT_NAMES, ROSTER, DISCOVERY, ZONES,
 } from './config.js';
 import {
   findEntity, maxHpOf, sectorName, sectorOf, nodeMaxStock, populationOf, capacityOf, isNodeWorkable, campCleared,
   weaponTierInfo, isSoldier, squadCap, squadCount, armorOf, critChanceOf, challengeUnlocked, fenceMaxHp,
+  hasUnitName, rosterStatus,
 } from './state.js';
 import {
   towerCost, towerBlockReason, workersAt, assignBlockReason, cageBlockReason, chestBlockReason, buildingCount,
@@ -90,6 +91,24 @@ let helpHeld = false; // đang giữ Tab
 let hudRestoreEl;
 let hudRestoreTimer = 0;
 
+let labelsEl; // nhãn tên trên đầu dân / lính (main.js đưa vị trí màn hình mỗi frame)
+const labelPool = [];
+let alwaysNames = readAlwaysNames();
+
+let rosterEl;
+let rosterTabCountEl;
+let rosterListEl;
+let rosterOpen = false; // mặc định thu gọn, không nhớ qua lần tải
+let rosterTimer = 0;
+let rosterKey = '';
+let rosterCount = -1;
+
+let bannerEl;
+let bannerTitleEl;
+let bannerTextEl;
+const bannerQueue = []; // id khu vực chờ hiện (DISCOVERY.areas)
+let bannerTimer = 0; // > 0: đang hiện khu đầu hàng (giây còn lại, gồm cả lúc mờ dần)
+
 // slot: ô lưu đang chơi (hiện trên dòng trạng thái lưu)
 export function initUI(state, slot) {
   saveSlotLabel = slot ? `Ô ${slot} · ` : '';
@@ -98,6 +117,11 @@ export function initUI(state, slot) {
   initActionBar(state);
   initHelp();
   initMinimap(state);
+  initRoster(state);
+  labelsEl = document.getElementById('name-labels');
+  bannerEl = document.getElementById('area-banner');
+  bannerTitleEl = bannerEl.querySelector('.area-title');
+  bannerTextEl = bannerEl.querySelector('.area-text');
   const statusEl = document.getElementById('status');
   statusClockEl = statusEl.querySelector('.status-clock');
   statusStoreEl = statusEl.querySelector('.status-store');
@@ -345,6 +369,8 @@ export function updateUI(state, rawDt, renderInfo) {
     handleEvent(state, ev);
   }
   updateToast(rawDt);
+  updateBanner(rawDt);
+  updateRoster(state, rawDt);
   updateHudRestore(rawDt);
   updateStatus(state);
   updateActionBar(state);
@@ -374,9 +400,11 @@ function weaponClassName(weaponClass) {
   return ENTITIES[weaponClass].name;
 }
 
+// Tên trong thông báo: dân / lính có tên riêng thì "Rêu (Kiếm Sĩ)"
 function nameOf(state, id) {
   const e = findEntity(state, id);
-  return e ? ENTITIES[e.type].name : '';
+  if (!e) return '';
+  return e.name ? `${e.name} (${ENTITIES[e.type].name})` : ENTITIES[e.type].name;
 }
 
 const AUDIO_MODE_TEXT = {
@@ -504,8 +532,10 @@ function handleEvent(state, ev) {
     text = ev.reason === 'raid' ? 'Không thể hồi sinh khi Fog Raid đang diễn ra' : `Hết ${ITEMS.reviveCrystal.name}`;
   } else if (ev.type === 'died') {
     const e = findEntity(state, ev.id);
-    if (e && ENTITIES[e.type].kind === 'soldier') text = `${ENTITIES[e.type].name} đã ngã — hồi sinh tại Đài`;
-  } else if (ev.type === 'gameLoaded') text = ev.slot ? `Đã tải tiến trình Ô ${ev.slot}` : 'Đã tải tiến trình đã lưu';
+    if (e && ENTITIES[e.type].kind === 'soldier') text = `${nameOf(state, e.id)} đã ngã — hồi sinh tại Đài`;
+  } else if (ev.type === 'areaDiscovered') bannerQueue.push(ev.id);
+  else if (ev.type === 'namesMode') text = ev.always ? 'Luôn hiện tên dân / lính [N]' : 'Tên dân / lính chỉ hiện khi rê chuột [N]';
+  else if (ev.type === 'gameLoaded') text = ev.slot ? `Đã tải tiến trình Ô ${ev.slot}` : 'Đã tải tiến trình đã lưu';
   if (text) showToast(text);
 }
 
@@ -790,6 +820,160 @@ export function closeHelp() {
   syncHelp();
 }
 
+// ---------- Nhãn tên trên đầu (UNIT_NAMES.label) ----------
+
+function readAlwaysNames() {
+  try {
+    return globalThis.localStorage?.getItem(UNIT_NAMES.label.storageKey) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function getAlwaysShowNames() {
+  return alwaysNames;
+}
+
+// Phím N / nút trong Cài đặt: ghi nhớ cho lần mở sau (chỉ khi bấm, không trong vòng lặp)
+export function toggleAlwaysShowNames() {
+  alwaysNames = !alwaysNames;
+  try {
+    globalThis.localStorage?.setItem(UNIT_NAMES.label.storageKey, alwaysNames ? '1' : '0');
+  } catch {
+    // chế độ riêng tư / bị chặn: chỉ nhớ trong phiên
+  }
+  return alwaysNames;
+}
+
+// labels: [{ id, name, x, y, hovered }] — x, y: px trên màn hình (điểm trên đầu). Tái dùng thẻ div có sẵn.
+export function updateNameLabels(labels) {
+  if (!labelsEl) return;
+  while (labelPool.length < labels.length) {
+    const el = document.createElement('div');
+    el.className = 'name-label';
+    labelsEl.append(el);
+    labelPool.push(el);
+  }
+  for (let i = 0; i < labelPool.length; i++) {
+    const el = labelPool[i];
+    const l = labels[i];
+    if (!l) {
+      if (el.style.display !== 'none') el.style.display = 'none';
+      continue;
+    }
+    if (el.textContent !== l.name) el.textContent = l.name;
+    el.style.display = 'block';
+    el.style.transform = `translate(${Math.round(l.x)}px, ${Math.round(l.y)}px) translate(-50%, -100%)`;
+    el.classList.toggle('hovered', l.hovered);
+  }
+}
+
+// ---------- Dải chữ khám phá vùng (DISCOVERY) ----------
+
+function updateBanner(rawDt) {
+  if (bannerTimer > 0) {
+    bannerTimer -= rawDt;
+    if (bannerTimer <= DISCOVERY.fadeSeconds) bannerEl.classList.add('fading');
+    if (bannerTimer > 0) return;
+    bannerEl.style.display = 'none';
+    bannerEl.classList.remove('fading');
+  }
+  const id = bannerQueue.shift();
+  const area = DISCOVERY.areas.find((a) => a.id === id);
+  if (!area) return;
+  bannerTitleEl.textContent = area.zone !== undefined ? `Vùng ${area.zone} · ${ZONES[area.zone].name}` : area.name;
+  bannerTextEl.textContent = area.text;
+  bannerEl.style.display = 'block';
+  bannerTimer = DISCOVERY.bannerSeconds + DISCOVERY.fadeSeconds;
+}
+
+// ---------- Ngăn kéo Danh sách Nhân lực (mép phải) ----------
+
+function initRoster(state) {
+  rosterEl = document.getElementById('roster');
+  rosterTabCountEl = rosterEl.querySelector('.roster-count');
+  rosterListEl = rosterEl.querySelector('.roster-list');
+  rosterEl.querySelector('.roster-tab').addEventListener('click', (e) => {
+    e.currentTarget.blur(); // Space sau đó là Tù Và, không bấm lại nút
+    setRosterOpen(!rosterOpen);
+  });
+  rosterListEl.addEventListener('click', (e) => {
+    const row = e.target.closest('button[data-unit]');
+    if (!row) return;
+    row.blur();
+    state.commands.push({ type: 'FOCUS_UNIT', id: row.dataset.unit });
+  });
+}
+
+function setRosterOpen(open) {
+  rosterOpen = open;
+  rosterEl.dataset.open = String(open);
+  rosterEl.querySelector('.roster-arrow').textContent = open ? '>' : '<';
+  rosterTimer = 0;
+  rosterKey = '';
+}
+
+// [trạng thái, dòng phụ dưới tên] — lính có dòng phụ binh chủng + Sao
+function rosterInfo(state, e) {
+  const st = rosterStatus(state, e);
+  let text = ROSTER.status[st.key];
+  if (st.key === 'haul' && st.resource) text += ` · ${RESOURCES[st.resource]}`;
+  return [text, isSoldier(e) ? `${ENTITIES[e.type].name} ${e.stars}★` : ''];
+}
+
+function updateRoster(state, rawDt) {
+  rosterTimer -= rawDt;
+  if (rosterTimer > 0) return;
+  rosterTimer = ROSTER.refreshSeconds;
+  const units = state.entities.filter((e) => hasUnitName(e) && e.name);
+  if (units.length !== rosterCount) {
+    rosterCount = units.length;
+    rosterTabCountEl.textContent = String(units.length);
+  }
+  if (!rosterOpen) return;
+  const groups = [
+    ['Dân làng', units.filter((e) => !isSoldier(e))],
+    ['Binh lính', units.filter((e) => isSoldier(e))],
+  ];
+  const rows = groups.map(([title, list]) => [title, list.map((e) => [e.id, e.name, rosterInfo(state, e)])]);
+  const key = JSON.stringify([rows, state.selectedEntityId]);
+  if (key === rosterKey) return;
+  rosterKey = key;
+  rosterListEl.replaceChildren();
+  for (const [title, list] of rows) {
+    const head = document.createElement('div');
+    head.className = 'roster-head';
+    head.textContent = `${title} · ${list.length}`;
+    rosterListEl.append(head);
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'roster-empty';
+      empty.textContent = 'Chưa có ai';
+      rosterListEl.append(empty);
+    }
+    for (const [id, name, [info, sub]] of list) {
+      const row = document.createElement('button');
+      row.className = 'roster-row';
+      row.dataset.unit = id;
+      row.dataset.selected = String(id === state.selectedEntityId);
+      const n = document.createElement('span');
+      n.className = 'roster-name';
+      n.textContent = name; // textContent: tên có thể đến từ Save Code dán tay
+      const i = document.createElement('span');
+      i.className = 'roster-info';
+      i.textContent = info;
+      row.append(n, i);
+      if (sub) {
+        const c = document.createElement('span');
+        c.className = 'roster-sub';
+        c.textContent = sub;
+        row.append(c);
+      }
+      rosterListEl.append(row);
+    }
+  }
+}
+
 // ---------- Ẩn / hiện toàn bộ HUD (phím U) ----------
 
 export function toggleHud() {
@@ -875,7 +1059,7 @@ function updateEntityCard(state) {
 
   cardEl.style.display = 'block';
   cardEl.dataset.faction = def.faction;
-  cardNameEl.textContent = def.name;
+  cardNameEl.textContent = entity.name ? `${entity.name} · ${def.name}` : def.name;
   cardRoleEl.textContent = entity.status === 'FAINTED' ? `${def.role} · Đang ngất` : def.role;
   cardExtraEl.textContent = lines.join('\n');
   cardExtraEl.style.display = lines.length > 0 ? 'block' : 'none';
@@ -1458,7 +1642,7 @@ function renderReviveList(state, dead, crystals) {
     const row = document.createElement('div');
     row.className = 'revive-row';
     const label = document.createElement('span');
-    label.textContent = `${ENTITIES[unit.type].name} ${unit.stars}★`;
+    label.textContent = `${unit.name ? `${unit.name} · ` : ''}${ENTITIES[unit.type].name} ${unit.stars}★`;
     const button = document.createElement('button');
     button.dataset.revive = unit.id;
     button.textContent = state.raidActive ? 'Đang Fog Raid' : 'Hồi sinh (1)';

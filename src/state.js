@@ -4,7 +4,7 @@ import {
   ZONES, SECTOR_NAMES, ZONE_MONSTERS, CAMP, NODES, FOG, VILLAGE, ORE_MINES, CAGE, CHEST,
   ITEMS, WEAPON_CLASSES, WEAPON_TIERS, CLASS_WEAPON_TIER_DEFAULT, TRAINING, COMMANDER_CLOAK,
   STAR_BREAKTHROUGHS, MONSTER_ARMOR, COMBAT, GOLEM, ANCIENT_TREE, RAID, FENCE, MAP, RELICS,
-  HARVEST_HINT, RUINS,
+  HARVEST_HINT, RUINS, UNIT_NAMES, DISCOVERY,
 } from './config.js';
 
 function emptyResources() {
@@ -17,6 +17,13 @@ const QUARTER = Math.PI / 2;
 
 export function sectorId(zone, quadrant) {
   return `z${zone}-s${quadrant}`;
+}
+
+// Vùng (chỉ số ZONES) chứa điểm (x, z); 4 góc vuông của bản đồ thuộc vùng ngoài cùng
+export function zoneAt(x, z) {
+  const r = Math.hypot(x, z);
+  const zone = ZONES.findIndex((zn) => r < zn.outer);
+  return zone < 0 ? ZONES.length - 1 : zone;
 }
 
 // Khu chứa điểm (x, z): null nếu ở Vùng 0. Góc tính từ +x, ngược chiều kim đồng hồ khi nhìn từ trên (Bắc = -z).
@@ -135,6 +142,7 @@ export function createEntity(spawn) {
   if (def.kind === 'soldier' || def.kind === 'monster') {
     Object.assign(e, { cooldown: 0, targetId: null, facing: 1, moving: false });
   }
+  if (UNIT_NAMES.kinds.includes(def.kind) && typeof spawn.name === 'string') e.name = spawn.name; // tên riêng (addEntity gán)
   if (def.kind === 'soldier') {
     Object.assign(e, {
       stars: 1, shield: 0, shieldTimer: 0, inAura: false, idle: 0,
@@ -233,8 +241,95 @@ export function createEntity(spawn) {
 // Thêm/bớt thực thể lúc đang chơi (lính mới, nhà, dân làng…). Mesh được combat/world tự tạo/gỡ ở frame sau.
 export function addEntity(state, spawn) {
   const e = createEntity(spawn);
+  if (hasUnitName(e) && !e.name) e.name = pickUnitName(state.entities, e.id);
   state.entities.push(e);
   return e;
+}
+
+// ---------- Tên riêng dân / lính (UNIT_NAMES) ----------
+
+export function hasUnitName(e) {
+  return UNIT_NAMES.kinds.includes(ENTITIES[e?.type]?.kind);
+}
+
+// Tên chưa ai dùng: bắt đầu từ vị trí băm theo id rồi dò tiếp; hết danh sách thì thêm số ("Rêu 2", "Rêu 3"…)
+export function pickUnitName(entities, id) {
+  const used = new Set();
+  for (const e of entities) if (typeof e?.name === 'string') used.add(e.name);
+  const pool = UNIT_NAMES.pool;
+  let h = 0;
+  for (const ch of String(id)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  for (let round = 1; ; round++) {
+    for (let i = 0; i < pool.length; i++) {
+      const base = pool[(h + i) % pool.length];
+      const name = round === 1 ? base : `${base} ${round}`;
+      if (!used.has(name)) return name;
+    }
+  }
+}
+
+// Gán tên cho dân / lính chưa có (ván mới, save cũ trước bản 12, save bị sửa tay). Sửa trực tiếp mảng thực thể.
+export function assignMissingNames(entities) {
+  for (const e of entities) {
+    if (hasUnitName(e) && (typeof e.name !== 'string' || e.name === '')) e.name = pickUnitName(entities, e.id);
+  }
+  return entities;
+}
+
+// Trạng thái hiện tại của dân / lính cho ngăn kéo Nhân lực (ui.js đổi key → chữ theo ROSTER.status).
+// resource: nguyên liệu đang khai thác / mang về (nếu có). Điểm khai thác ra Lương thực = Vườn Nấm.
+export function rosterStatus(state, e) {
+  const kind = ENTITIES[e.type].kind;
+  if (kind === 'soldier') {
+    if (e.status === 'DEAD') return { key: 'down' };
+    if (!e.squad) return { key: 'patrol' };
+    return { key: state.squadStance === 'HOLD' ? 'hold' : 'squad' };
+  }
+  if (e.fleeing) return { key: 'resting' };
+  if (e.job === 'WAITING') return { key: 'waiting' };
+  if (e.job === 'HAUL') {
+    const node = findEntity(state, e.nodeId);
+    const resource = node?.resource ?? e.carryRes ?? null;
+    return { key: resource === 'food' ? 'garden' : 'haul', resource };
+  }
+  if (e.job === 'DELIVER') return { key: 'haul', resource: e.carryRes ?? null };
+  return { key: 'idle' };
+}
+
+// ---------- Khám phá vùng (DISCOVERY) ----------
+
+// Khu vực Trưởng Làng đang đứng mà chưa khám phá (hang Boss xét trước vùng), null nếu không có
+export function undiscoveredAreaAt(state, x, z) {
+  const known = state.discovered;
+  for (const a of DISCOVERY.areas) {
+    if (known.includes(a.id)) continue;
+    if (a.lair) {
+      const boss = BOSS_LAIRS.find((b) => b.id === a.lair);
+      if (boss && Math.hypot(x - boss.lair.x, z - boss.lair.z) <= a.radius) return a;
+    }
+  }
+  const zone = zoneAt(x, z);
+  for (const a of DISCOVERY.areas) if (a.zone !== undefined && a.zone <= zone && !known.includes(a.id)) return a;
+  return null;
+}
+
+// Save cũ (trước bản 12): coi là đã khám phá những vùng đã có trụ (sáng / tắt), vùng Trưởng Làng đang đứng (và mọi
+// vùng bên trong — phải đi qua mới tới), hang Boss đã hạ ít nhất 1 lần → không hiện lại dải chữ ở chỗ đã quen.
+export function discoveredFromSave(d) {
+  const entities = Array.isArray(d.entities) ? d.entities : [];
+  let deepest = Number.isFinite(d.chief?.x) && Number.isFinite(d.chief?.z) ? zoneAt(d.chief.x, d.chief.z) : 0;
+  for (const e of entities) {
+    if (e?.type === 'pedestal' && e.tower && e.tower !== 'NONE' && Number.isFinite(e.zone)) deepest = Math.max(deepest, e.zone);
+  }
+  const out = [];
+  for (const a of DISCOVERY.areas) {
+    if (a.zone !== undefined && a.zone <= deepest) out.push(a.id);
+    if (a.lair) {
+      const boss = entities.find((e) => e?.id === a.lair);
+      if (boss && ((boss.kills ?? 0) > 0 || boss.status === 'DEAD')) out.push(a.id);
+    }
+  }
+  return out;
 }
 
 // Id mới cho thực thể sinh ra lúc chơi: `${type}-${n}`, bỏ qua id đã có (vd. dân khởi đầu villager-1, villager-2).
@@ -472,7 +567,7 @@ export function createNewGame() {
     hornRecallTimer: 0, // > 0: lính đang chạy gấp về sát Trưởng làng
     squadStance: 'FOLLOW', // FOLLOW: đội hình bám theo Trưởng làng | HOLD: trấn giữ quanh holdAnchor (phím H)
     holdAnchor: null, // { x, z, heading } khi HOLD — heading: hướng hàng trước quay mặt (rad, vector (sin, cos))
-    entities: [...WORLD.spawns, ...startingVillagers(), ...spawns, ...bossSpawns()].map(createEntity),
+    entities: assignMissingNames([...WORLD.spawns, ...startingVillagers(), ...spawns, ...bossSpawns()].map(createEntity)),
     nextId: 1, // bộ đếm tạo id cho thực thể sinh ra lúc chơi (nhà, dân được cứu…)
     buildMode: null, // tạm thời: { type, x, z, reason } khi đang đặt công trình — bỏ qua khi lưu
     camps, // { id, x, z, sectorId, asleep } — trại quái trong vùng sương
@@ -490,6 +585,7 @@ export function createNewGame() {
     raidActive: false, // Fog Raid đang diễn ra (pha RAID) → khóa hồi sinh, thắp trụ, hồi máu ngoài giao tranh
     raid: createRaidState(),
     challenge: createChallengeState(),
+    discovered: [], // id khu vực đã khám phá (DISCOVERY.areas) — mỗi khu chỉ hiện dải chữ dẫn chuyện 1 lần
     camera: {
       yaw: CAMERA.startYaw,
       distance: CAMERA.distance,

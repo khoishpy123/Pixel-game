@@ -12,6 +12,7 @@
 import { SAVE, SAVE_VERSION, ENTITIES, ZONE_MONSTERS, WORLD, BUILD } from './config.js';
 import {
   createRaidState, createChallengeState, createRelicState, bossSpawns, createEntity, createNewGame, isSoldier, campRing, ruinSpawns,
+  assignMissingNames, discoveredFromSave,
 } from './state.js';
 import { dayNumber } from './daynight.js';
 
@@ -57,6 +58,12 @@ const migrate = {
   9: (d) => ({ ...d, entities: Array.isArray(d.entities) ? withRuins(d.entities) : d.entities }),
   // v10 → v11 (sau 1.3): thêm phế tích Đền Tinh Thạch Vỡ ở Vùng 2 (cùng luật bỏ qua như trên)
   10: (d) => ({ ...d, entities: Array.isArray(d.entities) ? withRuins(d.entities) : d.entities }),
+  // v11 → v12 (sau 1.3): tên riêng dân / lính + danh sách khu vực đã khám phá (suy từ tiến trình, không hiện lại dải chữ)
+  11: (d) => ({
+    ...d,
+    entities: Array.isArray(d.entities) ? assignMissingNames(d.entities.map((e) => (isObject(e) ? { ...e } : e))) : d.entities,
+    discovered: discoveredFromSave(d),
+  }),
 };
 
 // Nền móng (m) theo BUILD.buildings[type].cells — chỉ dùng để so chồng lấn khi migrate (Hàng Rào ở cửa, không tới Vùng 1)
@@ -329,6 +336,11 @@ export function hydrate(data) {
     d.holdAnchor = null;
   }
   for (const e of d.entities) fillMissing(e, createEntity(e)); // thực thể mặc định dựng từ chính bản lưu
+  // Tên riêng: chỉ nhận chuỗi ngắn (Save Code dán tay); thiếu / hỏng thì đặt tên mới thay vì coi là lỗi
+  for (const e of d.entities) if (typeof e.name === 'string') e.name = e.name.trim().slice(0, SAVE.maxNameLength);
+  assignMissingNames(d.entities);
+  // Khu đã khám phá: chỉ nhận mảng chuỗi; hỏng thì suy lại từ tiến trình
+  d.discovered = Array.isArray(d.discovered) ? d.discovered.filter((id) => typeof id === 'string') : discoveredFromSave(d);
   for (const [k, make] of Object.entries(TRANSIENT)) d[k] = make();
   delete d.savedAt;
   return d;
