@@ -16,7 +16,7 @@ import {
 import { findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS, sectorCenter, sectorReach } from './state.js';
 import { footprintOf } from './economy.js';
 import { rockCells, GATES, gatePoint } from './terrain.js';
-import { pathDistance, decorPlacements, PATH_PHASE } from './decor.js';
+import { pathDistance, decorPlacements, gatePillarPlacements, wallPlacements, PATH_PHASE } from './decor.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -224,7 +224,7 @@ function zoneIndexAt(x, z) {
 // Nhóm gọn một chỗ (quanh hang Boss) bỏ vẽ khi ngoài khung nhìn (bao cầu tính lại khi đổi ma trận).
 function placeDecor(scene) {
   const byName = new Map();
-  for (const d of decorPlacements()) {
+  for (const d of [...decorPlacements(), ...gatePillarPlacements()]) {
     if (!byName.has(d.sprite)) byName.set(d.sprite, []);
     byName.get(d.sprite).push({ ...d, scale: DECOR.scales[d.sprite] ?? 1, light: DECOR.sprites[d.sprite]?.light });
   }
@@ -237,21 +237,16 @@ function placeDecor(scene) {
   decorLights = decorGroups.flatMap((g) => g.items.filter((it) => it.light));
 }
 
-// ---------- Vành đá quanh Vùng 0: tảng đá vẽ gộp (2 draw call), không đổ bóng ----------
+// ---------- Vành đá quanh Vùng 0: Tường Đá Xếp Phủ Rêu vẽ gộp (mỗi biến thể 1 draw call), không đổ bóng thật ----------
 
+// Vị trí / biến thể do decor.js › wallPlacements() quyết định (hàm thuần, có test). Trụ Cổng đi cùng tiểu cảnh (placeDecor).
 function placeRocks() {
-  const rand = mulberry32(WORLD.seed ^ 0x51ab1e); // seed riêng: không làm lệch cách rải cây
-  const big = [];
-  const small = [];
-  for (const cell of rockCells()) {
-    const [lo, hi] = RING.rocksPerCell;
-    const n = lo + Math.floor(rand() * (hi - lo + 1));
-    for (let i = 0; i < n; i++) {
-      const item = { x: cell.x + (rand() - 0.5) * 1.2, z: cell.z + (rand() - 0.5) * 1.2, scale: 0.85 + rand() * 0.4 };
-      (i === 0 ? big : small).push(item);
-    }
+  const byName = new Map();
+  for (const it of wallPlacements()) {
+    if (!byName.has(it.sprite)) byName.set(it.sprite, []);
+    byName.get(it.sprite).push(it);
   }
-  for (const [name, items] of [['boulder', big], ['boulderSmall', small]]) {
+  for (const [name, items] of byName) {
     const mesh = createSpriteInstances(name, items.length);
     worldScene.add(mesh);
     rockMeshes.push({ mesh, items });
