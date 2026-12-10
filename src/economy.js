@@ -3,7 +3,7 @@
 // Không chạm DOM — báo ra ngoài bằng state.events.
 import {
   ENTITIES, NODES, TOWER, BUILD, VILLAGE, MAP, HAUL, CAGE, CHEST, LOOT, FORGE, ITEMS, WEAPON_CLASSES, WEAPON_TIERS,
-  TRAINING, COMMANDER_CLOAK, FENCE, WATCHTOWER, RING, RELICS, CHIEF,
+  TRAINING, COMMANDER_CLOAK, FENCE, WATCHTOWER, RING, RELICS, CHIEF, RUINS,
 } from './config.js';
 import {
   findEntity, campCleared, addEntity, removeEntity, sectorOf, isSectorLit, nodeMaxStock, nodeRegenSeconds,
@@ -241,8 +241,10 @@ export function placementBlockReason(state, type, x, z) {
   if (rectHitsStream(x0, x1, z0, z1)) return 'stream'; // suối & bờ suối (sau 1.3)
   for (const e of state.entities) {
     const kind = ENTITIES[e.type].kind;
-    if (kind === 'building') {
-      const o = footprintOf(e.type, e.x, e.z);
+    // Phế tích chiếm đúng nền móng của công trình sẽ dựng lại
+    const fp = kind === 'building' ? e.type : kind === 'ruin' ? ENTITIES[e.type].restores : null;
+    if (fp) {
+      const o = footprintOf(fp, e.x, e.z);
       if (x0 < e.x + o.w / 2 && x1 > e.x - o.w / 2 && z0 < e.z + o.h / 2 && z1 > e.z - o.h / 2) return 'blocked';
     } else {
       const r = e.type === 'altar' ? BUILD.blockRadius.altar : BUILD.blockRadius[kind];
@@ -268,6 +270,15 @@ export function updateBuildPreview(state, groundX, groundZ) {
   bm.reason = placementBlockReason(state, bm.type, p.x, p.z);
 }
 
+// Dựng công trình mới (xây mới hoặc tái thiết phế tích) — không kiểm tra, không trừ kho
+function createBuilding(state, type, x, z) {
+  const e = addEntity(state, { id: newId(state, type), type, x, z });
+  if (ENTITIES[type].kind === 'node') e.stock = 0; // Vườn Nấm mới xây: nấm mọc dần
+  if (type === 'fence') Object.assign(e, { gate: gateNear(x, z).index, maxHp: fenceMaxHp(state), hp: fenceMaxHp(state) });
+  if (type === 'watchtower') Object.assign(e, { coreTier: 1, cooldown: 0 });
+  return e;
+}
+
 function placeBuilding(state, type, x, z) {
   const reason = placementBlockReason(state, type, x, z);
   if (reason) {
@@ -275,12 +286,38 @@ function placeBuilding(state, type, x, z) {
     return;
   }
   for (const [res, n] of Object.entries(BUILD.buildings[type].cost)) state.storage[res] -= n;
-  const e = addEntity(state, { id: newId(state, type), type, x, z });
-  if (ENTITIES[type].kind === 'node') e.stock = 0; // Vườn Nấm mới xây: nấm mọc dần
-  if (type === 'fence') Object.assign(e, { gate: gateNear(x, z).index, maxHp: fenceMaxHp(state), hp: fenceMaxHp(state) });
-  if (type === 'watchtower') Object.assign(e, { coreTier: 1, cooldown: 0 });
+  const e = createBuilding(state, type, x, z);
   state.buildMode = null;
   state.events.push({ type: 'built', id: e.id, building: type, x, z });
+}
+
+// ---------- Phế tích tái thiết (sau 1.3) ----------
+
+// Chi phí tái thiết: RUINS.costMul × giá xây mới của công trình sẽ dựng, làm tròn từng loại
+export function ruinCost(ruin) {
+  const cost = BUILD.buildings[ENTITIES[ruin.type].restores].cost;
+  return Object.fromEntries(Object.entries(cost).map(([k, n]) => [k, Math.round(n * RUINS.costMul)]));
+}
+
+// Lý do chưa tái thiết được (null = được): khu chưa thắp trụ / đã đủ số công trình loại này / thiếu kho / ở xa
+export function ruinBlockReason(state, ruin) {
+  const type = ENTITIES[ruin.type].restores;
+  const b = BUILD.buildings[type];
+  if (!isSectorLit(state, ruin.sectorId)) return 'fog';
+  if (b.max !== undefined && buildingCount(state, type) >= b.max) return 'max';
+  if (!hasResources(state.storage, ruinCost(ruin))) return 'resources';
+  if (state.chief.status !== 'ALIVE' || dist(state.chief, ruin) > RUINS.interactRange) return 'far';
+  return null;
+}
+
+function restoreRuin(state, ruin) {
+  const type = ENTITIES[ruin.type].restores;
+  payCost(state, ruinCost(ruin));
+  const selected = state.selectedEntityId === ruin.id;
+  removeEntity(state, ruin.id);
+  const e = createBuilding(state, type, ruin.x, ruin.z);
+  if (selected) state.selectedEntityId = e.id; // thẻ thông tin chuyển sang công trình vừa dựng
+  state.events.push({ type: 'built', id: e.id, building: type, x: e.x, z: e.z, restored: true, ruin: ruin.type });
 }
 
 // ---------- Dân làng: nhàn rỗi, khuân vác, bỏ chạy ----------
@@ -735,7 +772,7 @@ function setSquad(state, unit, inSquad) {
 
 // ---------- Lệnh ----------
 
-// Bấm mỏ / nút bệ, lồng, rương khi Trưởng làng ở ngoài tầm: tự đi tới (chuột) rồi đẩy lại lệnh khi tới nơi.
+// Bấm mỏ / nút bệ, lồng, rương, phế tích khi Trưởng làng ở ngoài tầm: tự đi tới (chuột) rồi đẩy lại lệnh khi tới nơi.
 // Lệnh đẩy lại mang approached → nếu vẫn xa (kẹt) thì báo lỗi như cũ, không đi vòng mãi. Trả true nếu đã cho đi.
 function approachInstead(state, cmd, target, range) {
   if (cmd.approached || state.chief.status !== 'ALIVE') return false;
@@ -811,6 +848,16 @@ export function handleEconomyCommand(state, cmd) {
       return;
     }
     startChannel(state, 'chest', chest, CHEST.channelSeconds);
+  } else if (cmd.type === 'RESTORE_RUIN') {
+    const ruin = findEntity(state, cmd.id);
+    if (!ruin || ENTITIES[ruin.type].kind !== 'ruin') return;
+    const reason = ruinBlockReason(state, ruin);
+    if (reason === 'far' && approachInstead(state, cmd, ruin, RUINS.interactRange)) return;
+    if (reason) {
+      state.events.push({ type: 'ruinFailed', id: ruin.id, reason });
+      return;
+    }
+    restoreRuin(state, ruin);
   } else if (cmd.type === 'UPGRADE_CORE') {
     const tower = findEntity(state, cmd.id);
     if (tower?.type === 'watchtower') upgradeCore(state, tower);

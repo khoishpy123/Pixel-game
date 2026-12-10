@@ -2,7 +2,7 @@
 // Các chỉ số dưới đây đã được người dùng chốt (2026-12-08); luật gameplay ở docs/gameplay.md.
 
 export const GAME_VERSION = '1.3.0'; // phiên bản phát hành (CHANGELOG.md), hiện ở màn hình chính; khác SAVE_VERSION
-export const SAVE_VERSION = 9; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor); 8: Cổ Vật Tinh Thạch (state.relics); 9: 5 loại quái mới (trại chưa đánh đổi đội hình)
+export const SAVE_VERSION = 10; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor); 8: Cổ Vật Tinh Thạch (state.relics); 9: 5 loại quái mới (trại chưa đánh đổi đội hình); 10: 4 phế tích tái thiết ở Vùng 1
 
 // Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
 export const DEBUG_TEST_SQUAD = false;
@@ -672,6 +672,7 @@ export const MINIMAP = {
     // điểm khai thác theo tài nguyên (khu còn sương thì ẩn); cạn hàng thì xám
     nodes: { wood: '#c08552', stone: '#d6d3d1', food: '#f472b6', copper: '#f97316', bluestone: '#38bdf8', amber: '#fbbf24' },
     nodeEmpty: '#57534e',
+    ruin: '#fde047', // phế tích chờ tái thiết (khu còn sương thì ẩn), nhấp nháy như dấu "!"
     view: 'rgba(231, 245, 220, 0.55)', // khung vùng nhìn của camera
     label: '#e7f5dc',
     north: '#f87171', // chữ B (Bắc)
@@ -783,6 +784,24 @@ export const BUILD = {
   },
   // Bán kính (m) quanh các vật cố định mà công trình không được đè lên
   blockRadius: { altar: 3, pedestal: 3.5, node: 1.2, cage: 1.2, chest: 1.2 },
+};
+
+// Phế tích tái thiết (sau 1.3): mỗi khu Vùng 1 có sẵn 1 phế tích (ENTITIES kind 'ruin', trường restores = loại công trình).
+// Thắp Trụ Ánh Sáng khu đó → bấm phế tích → Tái thiết: trả costMul × giá xây mới (làm tròn), dựng ngay công trình tại
+// chỗ (tính vào giới hạn max như xây mới). Chỗ đặt đã bám lưới theo công trình sẽ dựng (tests/ruins.test.mjs kiểm tra).
+export const RUINS = {
+  costMul: 0.6, // TẠM — phần giá xây mới
+  interactRange: 4, // m — đứng trong tầm này mới tái thiết được (ở xa thì Trưởng làng tự đi tới)
+  clearRadius: 3.2, // m — cỏ, nấm khổng lồ, tượng đá không mọc quanh phế tích
+  treeClear: 4, // m — cây không mọc quanh phế tích (lọc sau khi rải, không làm lệch khu rừng)
+  sites: [
+    { type: 'ruinTower', x: 41, z: -19 }, // Đông Bắc
+    { type: 'ruinForge', x: -16, z: -42 }, // Tây Bắc
+    { type: 'ruinStorehouse', x: -42, z: 16 }, // Tây Nam
+    { type: 'ruinHouse', x: 19, z: 41 }, // Đông Nam
+  ],
+  // Dấu "!" vàng nhấp nháy trên phế tích (lớp phát sáng, chỉ hiện chỗ không bị sương che)
+  mark: { glow: 'ruinMark', y: -3, day: 1.3, clearOnly: true, pulse: { period: 1.4, hits: [0], on: 0.9 } },
 };
 
 // ---------- Phòng thủ (Đợt 4B) ----------
@@ -1311,6 +1330,23 @@ export const ENTITIES = {
     kind: 'building', name: 'Trại Khai Thác & Kho', role: 'Điểm tập kết tài nguyên', faction: 'ally',
     sprite: 'storehouse', ringSize: 3.6,
     light: { color: 0xfbbf24, radius: 4.5, flicker: 0.2 }, glows: [{ sprite: 'lantern', glow: 'lanternGlow', x: 43, y: 39 }],
+  },
+  // Phế tích (sau 1.3): restores = loại công trình dựng lại (BUILD.buildings), x của dấu "!" = giữa sprite
+  ruinTower: {
+    kind: 'ruin', name: 'Tháp Canh Hoang', role: 'Phế tích chờ tái thiết', faction: 'ally',
+    sprite: 'ruinTower', restores: 'watchtower', ringSize: 2, noShadow: true, glows: [{ ...RUINS.mark, x: 16 }],
+  },
+  ruinForge: {
+    kind: 'ruin', name: 'Lò Rèn Cổ', role: 'Phế tích chờ tái thiết', faction: 'ally',
+    sprite: 'ruinForge', restores: 'forge', ringSize: 3.6, noShadow: true, glows: [{ ...RUINS.mark, x: 32 }],
+  },
+  ruinStorehouse: {
+    kind: 'ruin', name: 'Kho Thợ Mỏ Bỏ Hoang', role: 'Phế tích chờ tái thiết', faction: 'ally',
+    sprite: 'ruinStorehouse', restores: 'storehouse', ringSize: 3.6, noShadow: true, glows: [{ ...RUINS.mark, x: 32 }],
+  },
+  ruinHouse: {
+    kind: 'ruin', name: 'Nhà Dân Đổ Nát', role: 'Phế tích chờ tái thiết', faction: 'ally',
+    sprite: 'ruinHouse', restores: 'house', ringSize: 2.2, noShadow: true, glows: [{ ...RUINS.mark, x: 16 }],
   },
   villager: {
     kind: 'villager', name: 'Dân Làng', role: 'Dân hậu phương', faction: 'ally',

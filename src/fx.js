@@ -576,6 +576,7 @@ export function handleFxEvents(state) {
       playSound('pickup');
     } else if (ev.type === 'built') {
       burst(ev.x, ev.z, ['#a8a29e', '#d6a565', '#78716c'], 14, 0.3);
+      if (ev.restored) sparkle(ev.x, ev.z, FX.sparkleBurst); // tái thiết phế tích
       requestShake(FX.hornShake);
       playSound('deposit');
     } else if (ev.type === 'channelStart') {

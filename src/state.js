@@ -4,7 +4,7 @@ import {
   ZONES, SECTOR_NAMES, ZONE_MONSTERS, CAMP, NODES, FOG, VILLAGE, ORE_MINES, CAGE, CHEST,
   ITEMS, WEAPON_CLASSES, WEAPON_TIERS, CLASS_WEAPON_TIER_DEFAULT, TRAINING, COMMANDER_CLOAK,
   STAR_BREAKTHROUGHS, MONSTER_ARMOR, COMBAT, GOLEM, ANCIENT_TREE, RAID, FENCE, MAP, RELICS,
-  HARVEST_HINT,
+  HARVEST_HINT, RUINS,
 } from './config.js';
 
 function emptyResources() {
@@ -95,7 +95,16 @@ function sectorSpawns() {
       campRing(zone, campId, c).forEach((m) => spawns.push(m));
     }
   }
+  spawns.push(...ruinSpawns());
   return { spawns, camps };
+}
+
+// Phế tích tái thiết ở Vùng 1 (RUINS.sites), id theo khu: `ruin-z1-s0`… Dùng cả khi migrate save cũ (storage.js).
+export function ruinSpawns() {
+  return RUINS.sites.map((site) => {
+    const s = sectorOf(site.x, site.z);
+    return { id: `ruin-${s.id}`, type: site.type, x: site.x, z: site.z, sectorId: s.id };
+  });
 }
 
 // Quái đứng vòng quanh Bệ Đá Cổ của trại (ZONE_MONSTERS[zone].camp, theo thứ tự chỗ đứng). Dùng cả khi migrate save
@@ -189,6 +198,7 @@ export function createEntity(spawn) {
   if (def.kind === 'chest') {
     Object.assign(e, { sectorId: spawn.sectorId, campId: spawn.campId, zone: spawn.zone });
   }
+  if (def.kind === 'ruin') e.sectorId = spawn.sectorId ?? sectorOf(spawn.x, spawn.z)?.id ?? null;
   if (def.kind === 'villager') {
     Object.assign(e, {
       facing: 1,

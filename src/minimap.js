@@ -306,6 +306,16 @@ function draw(state) {
     dot(p.px, p.py, 2, e.stock > 0 ? C.nodes[def.resource] ?? C.nodeEmpty : C.nodeEmpty);
   }
 
+  // Phế tích chờ tái thiết (sau 1.3): chấm vàng nhấp nháy như dấu "!" trên đầu, khu còn sương thì ẩn
+  if (blinkOn) {
+    for (const e of state.entities) {
+      if (ENTITIES[e.type].kind !== 'ruin' || isFogged(state, e.x, e.z)) continue;
+      const p = at(e);
+      dot(p.px, p.py, 5, C.rim);
+      dot(p.px, p.py, 3, C.ruin);
+    }
+  }
+
   // Điểm trấn giữ
   if (state.squadStance === 'HOLD' && state.holdAnchor) {
     const p = at(state.holdAnchor);

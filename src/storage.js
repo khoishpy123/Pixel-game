@@ -9,8 +9,10 @@
 //   readOnly — game đang mở ở tab khác: tab này chỉ xem, không ghi gì (kể cả nhập save / ván mới / khôi phục)
 //   closing  — vừa ghi save mới / xóa slot, đang chờ tải lại trang: không ghi đè nữa
 // Bản dự phòng (`<slot>-backup`) chỉ được chép từ phiên đang chạy ổn định, không bao giờ từ phiên lỗi.
-import { SAVE, SAVE_VERSION, ENTITIES, ZONE_MONSTERS, WORLD } from './config.js';
-import { createRaidState, createChallengeState, createRelicState, bossSpawns, createEntity, createNewGame, isSoldier, campRing } from './state.js';
+import { SAVE, SAVE_VERSION, ENTITIES, ZONE_MONSTERS, WORLD, BUILD } from './config.js';
+import {
+  createRaidState, createChallengeState, createRelicState, bossSpawns, createEntity, createNewGame, isSoldier, campRing, ruinSpawns,
+} from './state.js';
 import { dayNumber } from './daynight.js';
 
 // Trường tạm thời: không lưu, đặt lại khi tải
@@ -51,7 +53,30 @@ const migrate = {
   7: (d) => ({ ...d, relics: createRelicState() }),
   // v8 → v9 (sau 1.3): 5 loại quái mới — trại chưa đánh (mọi con còn sống, đầy máu) đổi sang đội hình mới
   8: (d) => ({ ...d, entities: Array.isArray(d.entities) ? refreshUntouchedCamps(d.entities) : d.entities }),
+  // v9 → v10 (sau 1.3): 4 phế tích tái thiết ở Vùng 1 — bỏ qua phế tích mà người chơi đã xây công trình đè lên nền móng
+  9: (d) => ({ ...d, entities: Array.isArray(d.entities) ? withRuins(d.entities) : d.entities }),
 };
+
+// Nền móng (m) theo BUILD.buildings[type].cells — chỉ dùng để so chồng lấn khi migrate (Hàng Rào ở cửa, không tới Vùng 1)
+function footprintRect(type, x, z) {
+  const [cw, ch] = BUILD.buildings[type].cells;
+  const hw = (cw * BUILD.gridSize) / 2;
+  const hh = (ch * BUILD.gridSize) / 2;
+  return [x - hw, x + hw, z - hh, z + hh];
+}
+
+function withRuins(entities) {
+  const built = entities.filter((e) => ENTITIES[e?.type]?.kind === 'building' && BUILD.buildings[e.type]);
+  const ruins = ruinSpawns().filter((r) => {
+    if (entities.some((e) => e?.id === r.id)) return false;
+    const [a0, a1, b0, b1] = footprintRect(ENTITIES[r.type].restores, r.x, r.z);
+    return !built.some((e) => {
+      const [x0, x1, z0, z1] = footprintRect(e.type, e.x, e.z);
+      return x0 < a1 && x1 > a0 && z0 < b1 && z1 > b0;
+    });
+  });
+  return [...entities, ...ruins.map(createEntity)];
+}
 
 // Trại mà người chơi chưa đụng tới: đổi loại quái theo ZONE_MONSTERS[vùng].camp, giữ id / chỗ đứng / trạng thái ngủ.
 // Trại đã đánh dở hoặc đã dọn giữ nguyên (không hồi quái đã chết, không đổi quái đang bị thương).
