@@ -1,6 +1,6 @@
 // Bộ tạo Procedural Pixel Canvas + mesh billboard (tuân thủ CLAUDE.md mục 3).
 import * as THREE from 'three';
-import { PIXELS_PER_METER, ENV_MOTION, ANIM, GRAPHICS, FX } from './config.js';
+import { PIXELS_PER_METER, ENV_MOTION, ANIM, GRAPHICS, FX, HARVEST_HINT } from './config.js';
 
 const OUTLINE = [22, 26, 34, 255];
 
@@ -2283,6 +2283,9 @@ const motionShared = {
   uPressRecover: { value: ENV_MOTION.grass.recoverSeconds },
   uPressSquash: { value: ENV_MOTION.grass.squash },
   uGlowBoost: { value: 0 },
+  uHintColor: { value: new THREE.Color(HARVEST_HINT.color) },
+  uSparkleColor: { value: new THREE.Color(HARVEST_HINT.sparkleColor) },
+  uSparkleRate: { value: HARVEST_HINT.sparkleRate },
 };
 
 // time: thời gian chạy (state.time); swayAmp: −1…1, hướng & độ mạnh gió theo chiều ngang màn hình.
@@ -2344,6 +2347,11 @@ uniform float uDissolve;
 uniform sampler2D uGlowMap;
 uniform float uGlowBoost;
 uniform float uGlowGain;
+uniform float uHint;
+uniform float uHintSparkle;
+uniform vec3 uHintColor;
+uniform vec3 uSparkleColor;
+uniform float uSparkleRate;
 varying float vSway;
 varying float vPhase;
 const float SPRITE_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -2353,6 +2361,7 @@ varying float vPress;
 #endif
 `;
 const MOTION_MAP_FRAGMENT = /* glsl */ `
+float hintPix = 0.0; // điểm thu hoạch: 1 = ô viền làm nổi bật, 2 = ô đốm lấp lánh (tô ở GLOW_OPAQUE_FRAGMENT)
 #ifdef USE_MAP
   // ô pixel đang tô (tx, ty), ty đếm từ hàng trên cùng của ảnh như lúc vẽ
   float tx = floor(vMapUv.x * uTexSize.x);
@@ -2376,6 +2385,29 @@ const MOTION_MAP_FRAGMENT = /* glsl */ `
   vec4 sampledDiffuseColor = motionOut ? vec4(0.0) : texture2D(map, vec2((sx + 0.5) / uTexSize.x, 1.0 - (sy + 0.5) / uTexSize.y));
   // tan biến theo lốm đốm Bayer 4×4 (đơn vị chết, M6 đợt 6D) — không làm mờ alpha
   if (uDissolve > 0.0 && SPRITE_BAYER[int(mod(ty, 4.0)) * 4 + int(mod(tx, 4.0))] < uDissolve * 16.0) sampledDiffuseColor.a = 0.0;
+  // Làm nổi bật điểm thu hoạch (uHint > 0, world.js đặt): ô trong suốt kề hình theo 4 hướng thành viền 1 px; ô của hình
+  // thỉnh thoảng lóe đốm lấp lánh (chấm → dấu cộng → tắt) ở vị trí giả ngẫu nhiên theo từng lượt.
+  if (uHint > 0.0 && !motionOut) {
+    if (sampledDiffuseColor.a < 0.5) {
+      for (int k = 0; k < 4; k++) {
+        vec2 q = vec2(sx, sy) + (k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0));
+        if (q.x >= 0.0 && q.y >= 0.0 && q.x < uTexSize.x && q.y < uTexSize.y &&
+            texture2D(map, vec2((q.x + 0.5) / uTexSize.x, 1.0 - (q.y + 0.5) / uTexSize.y)).a >= 0.5) hintPix = 1.0;
+      }
+      if (hintPix > 0.5) sampledDiffuseColor = vec4(1.0);
+    } else if (uHintSparkle > 0.0) {
+      for (int k = 0; k < 2; k++) {
+        float st = uMotionTime * uSparkleRate + vPhase * 3.1 + float(k) * 0.5;
+        float slot = floor(st);
+        float f = st - slot;
+        vec2 h = fract(sin(vec2(slot * 12.9898 + vPhase, slot * 78.233 + float(k) * 4.1)) * 43758.5453);
+        vec2 c = floor(vec2(0.2 + 0.6 * h.x, 0.35 + 0.5 * h.y) * uTexSize);
+        vec2 d = abs(vec2(tx, ty) - c);
+        float arm = f < 0.3 ? 0.0 : (f < 0.65 ? 1.0 : -1.0);
+        if (arm >= 0.0 && min(d.x, d.y) == 0.0 && max(d.x, d.y) <= arm) hintPix = 2.0;
+      }
+    }
+  }
   diffuseColor *= sampledDiffuseColor;
 #endif
 `;
@@ -2384,6 +2416,8 @@ const MOTION_MAP_FRAGMENT = /* glsl */ `
 // uGlowBoost = 0 (hậu kỳ tắt): không đổi gì.
 const GLOW_OPAQUE_FRAGMENT = /* glsl */ `
 #include <opaque_fragment>
+// viền / đốm lấp lánh của điểm thu hoạch: màu phẳng không chịu ánh sáng (đêm vẫn rõ), kẹp dưới trắng như sprite → không lóa
+if (hintPix > 0.5) gl_FragColor.rgb = hintPix > 1.5 ? uSparkleColor : uHintColor * uHint;
 if (uGlowBoost > 0.0) {
   gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(0.98));
 #ifdef USE_MAP
@@ -2416,10 +2450,14 @@ function makeMaterial(name, { press = false } = {}) {
     uDissolve: { value: 0 }, // 0 → 1: tan biến lốm đốm (combat.js đặt qua material.userData.dissolve)
     uGlowMap: { value: getGlowTexture(name) ?? NO_GLOW },
     uGlowGain: { value: GRAPHICS.postProcessing.glow.spriteGain[name] ?? 1 }, // world.js nhân thêm theo trạng thái
+    uHint: { value: 0 }, // làm nổi bật điểm thu hoạch: độ sáng viền 0–1 (world.js đặt qua material.userData.hint)
+    uHintSparkle: { value: 0 }, // 1 = lấp lánh (trong tầm khai thác)
   };
   material.userData.dissolve = own.uDissolve;
   material.userData.glowGain = own.uGlowGain;
   material.userData.glowGainBase = own.uGlowGain.value;
+  material.userData.hint = own.uHint;
+  material.userData.hintSparkle = own.uHintSparkle;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, motionShared, own);
     if (press) shader.defines = { ...shader.defines, PIXEL_PRESS: '' };

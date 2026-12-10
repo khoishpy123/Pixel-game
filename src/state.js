@@ -4,6 +4,7 @@ import {
   ZONES, SECTOR_NAMES, ZONE_MONSTERS, CAMP, NODES, FOG, VILLAGE, ORE_MINES, CAGE, CHEST,
   ITEMS, WEAPON_CLASSES, WEAPON_TIERS, CLASS_WEAPON_TIER_DEFAULT, TRAINING, COMMANDER_CLOAK,
   STAR_BREAKTHROUGHS, MONSTER_ARMOR, COMBAT, GOLEM, ANCIENT_TREE, RAID, FENCE, MAP, RELICS,
+  HARVEST_HINT,
 } from './config.js';
 
 function emptyResources() {
@@ -323,6 +324,17 @@ export function nodeRegenSeconds(e) {
 // Mỏ quặng chỉ khai thác được khi khu của nó đã thắp Trụ Ánh Sáng.
 export function isNodeWorkable(state, node) {
   return !ENTITIES[node.type].requiresLight || isSectorLit(state, node.sectorId);
+}
+
+// Làm nổi bật điểm thu hoạch: 0 = không, 'near' = trong HARVEST_HINT.range, 'reach' = trong tầm khai thác.
+// Chỉ khi Trưởng làng bấm khai thác được thật (còn hàng, mỏ đã thắp trụ, Trưởng làng không ngất).
+export function harvestHint(state, node) {
+  if (ENTITIES[node.type].kind !== 'node' || node.stock <= 0) return 0;
+  const c = state.chief;
+  if (c.status !== 'ALIVE' || !isNodeWorkable(state, node)) return 0;
+  const d = Math.hypot(c.x - node.x, c.z - node.z);
+  if (d <= NODES.harvestRange) return 'reach';
+  return d <= HARVEST_HINT.range ? 'near' : 0;
 }
 
 // ---------- Dân số ----------
