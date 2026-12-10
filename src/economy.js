@@ -11,6 +11,7 @@ import {
   moveTarget,
 } from './state.js';
 import { stepToward, isRingCellAt, GATES, gatePoint } from './terrain.js';
+import { rectHitsStream } from './decor.js';
 import { handleRaidCommand } from './raid.js';
 
 function dist(a, b) {
@@ -237,6 +238,7 @@ export function placementBlockReason(state, type, x, z) {
   for (let cx = x0 + BUILD.gridSize / 2; cx < x1; cx += BUILD.gridSize) {
     for (let cz = z0 + BUILD.gridSize / 2; cz < z1; cz += BUILD.gridSize) if (isRingCellAt(cx, cz)) return 'ring';
   }
+  if (rectHitsStream(x0, x1, z0, z1)) return 'stream'; // suối & bờ suối (sau 1.3)
   for (const e of state.entities) {
     const kind = ENTITIES[e.type].kind;
     if (kind === 'building') {

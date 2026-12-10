@@ -1485,7 +1485,7 @@ export const DAY_NIGHT = {
 // "screen" lên mặt cỏ, tính trong không gian màu màn hình (sRGB): poolIntensity là độ sáng thêm ở tâm vũng.
 // shared: PointLight dùng chung cho sprite — tạo 1 lần, gán cho nguồn gần nhất, chỉ đổi vị trí / intensity (CLAUDE.md 3.5).
 export const NIGHT_LIGHTS = {
-  poolMax: 24,
+  poolMax: 40, // 8 đèn lồng cửa + 8 Trụ Cổng + 11 cột đèn đường + công trình trong làng
   poolRange: 30, // m — chỉ xét nguồn có vũng sáng chạm vòng này quanh Trưởng làng
   poolBands: 3,
   poolEdge: 0.35,
@@ -1497,7 +1497,7 @@ export const NIGHT_LIGHTS = {
   breathe: { seconds: 3.2, amount: 0.25, steps: 3 }, // tinh thể "thở": ±25%, 3 bậc mỗi nửa chu kỳ
   glowIntensity: 1.5, // độ sáng lớp phát sáng (đèn lồng, lửa lò) lúc đêm hẳn — nhân màu texture, MeshBasicMaterial
   glowDay: 0.6, // độ sáng kính đèn lồng ban ngày (đèn tắt); lửa lò khai báo day: 1 trong glows
-  glowCapacity: 32, // số thể hiện tối đa mỗi sprite đèn lồng / lửa (InstancedMesh tạo 1 lần lúc dựng thế giới)
+  glowCapacity: 48, // số thể hiện tối đa mỗi sprite đèn lồng / lửa (InstancedMesh tạo 1 lần lúc dựng thế giới)
   weaponGlowShare: 0.4, // vũ khí chỉ nhận 40% phần tăng sáng ban đêm (glow 2.5 → 1.6) để không lóa
 };
 
@@ -1564,6 +1564,12 @@ export const ENV_MOTION = {
     // m/giây (Tù Và theo FX.shockwaveRadius / FX.shockwaveSeconds để khớp vòng sóng); slamRadiusMul × slam.radius.
     waveSpeed: 12, slamRadiusMul: 1.5,
     tints: [0xffffff, 0xb4d4a0, 0xd8c49a, 0xc4b0e0],
+    // Hoa dại nhiều màu (sau 1.3): wildShare số bụi hoa rải ngẫu nhiên đổi sang sprite hoa dại (seed riêng, không đổi chỗ)
+    wildShare: 0.45,
+    // Viền cỏ dọc mép đường mòn & bờ suối (sau 1.3): mỗi step m 1 bụi, cách mép offset [min, max] m ra phía ngoài (lấn vào
+    // dải lốm đốm mép đường); tỉ lệ bụi hoa thường / hoa dại flowerShare / wildShare. Đường ra ngoài cửa thưa dần như
+    // đường (PATHS.fadeFrom → end). Seed riêng.
+    fringe: { step: 0.55, offset: [-0.05, 0.35], jitter: 0.2, flowerShare: 0.1, wildShare: 0.16, bankStep: 0.7 },
   },
   // Cờ bay (motion.wave px): sóng chạy dọc cờ với tốc độ waveSpeed, mỗi cột lệch pha waveRipple; tinh thể lơ lửng
   // (motion.bob px) nhích lên / xuống mỗi nửa chu kỳ bobSeconds.
@@ -1626,6 +1632,40 @@ export const PATHS = {
   ground: { base: '#806c46', tones: ['#715f3d', '#8c7650', '#97815c', '#786543'], specks: [['#b39c70', '#56472e', 26], ['#5f503a', '#433727', 10], ['#5f8541', '#44652f', 8]] },
 };
 
+// Suối & cầu gỗ (sau 1.3): mạch nước ở góc Đông Bắc làng, chảy vòng qua góc Đông Nam rồi luồn dưới tường ra ngoài phía
+// Tây Nam, cắt đường Đông và đường Nam → 2 cầu gỗ. Chỉ là hình vẽ trên mặt đất (shader mặt đất ở world.js, cùng công thức
+// với decor.js › streamDistance()): đơn vị lội qua được, không đổi va chạm / dò đường; không xây công trình đè lên nước / bờ.
+// points: điểm điều khiển (m), nối mượt Catmull-Rom thành samples điểm (cùng một mảng cho JS và shader).
+export const STREAM = {
+  points: [[14, -8], [14.6, -4.5], [14.2, -1], [13.2, 2.5], [12.6, 6], [12.4, 10], [10, 13.6], [6.5, 15.3], [2.5, 16.1], [-1, 16.8], [-4.5, 18], [-7.8, 20.2], [-9.9, 23.6], [-11.3, 28], [-12.8, 32.5]],
+  samples: 34,
+  halfWidth: 0.6, // m — nửa bề rộng mặt nước
+  widthWave: 0.15, // bề rộng nước dao động ±15% dọc dòng (bước sóng widthWaveLength m)
+  widthWaveLength: 7,
+  spring: 1.5, // m — vũng mạch nước ở đầu nguồn (nửa bề rộng), thu dần về halfWidth trong springLength m
+  springLength: 3,
+  endTaper: 4, // m — ra ngoài tường, đoạn cuối hẹp dần về 0 (suối chảy khuất vào rừng)
+  bank: 0.4, // m — bờ đất ướt / sỏi quanh nước
+  edge: 0.3, // m — dải lốm đốm Bayer giữa nước – bờ và bờ – cỏ
+  shallow: 0.12, // m — dải nước nông sáng hơn sát bờ
+  shallowLift: 1.18, // nước nông = màu nước × hệ số này
+  flowSpeed: 0.55, // m/giây — vân nước trôi theo dòng (bước 1 điểm ảnh mặt đất)
+  buildClear: 0.2, // m — công trình không được chạm dải nước + bờ + khoảng này
+  treeClear: 1.2, // m — không mọc cây cách mép bờ gần hơn chừng này
+  water: { base: '#2c7472', tones: ['#276a69', '#317e7b', '#378985', '#296e6c'], specks: [['#8fd9cc', '#2c7472', 14], ['#d5f5ee', '#378985', 5]] },
+  bankGround: { base: '#5a4a32', tones: ['#4f412c', '#655338', '#6e5c40', '#544530'], specks: [['#9a9282', '#3e3426', 26], ['#7d8a6a', '#3e3426', 8]] },
+  // Cầu gỗ ở chỗ suối cắt đường mòn của các cửa gates: mặt ván phẳng vẽ trong shader mặt đất (không xoay theo camera),
+  // dài 2 × halfLength theo hướng đường, rộng 2 × halfWidth. Ván ngang plankPx điểm ảnh, khe 1 điểm ảnh, dầm 2 bên beamPx.
+  bridges: {
+    gates: ['E', 'S'],
+    halfLength: 1.75,
+    halfWidth: 1,
+    plankPx: 3,
+    beamPx: 2,
+    wood: ['#3a2716', '#5a3f25', '#7a5733', '#9b7445'], // [tối, bóng, nền, sáng]
+  },
+};
+
 // Cây theo vùng (sau 1.1): cây rải như cũ (cùng vị trí, cùng seed); mỗi vùng đổi tỉ lệ swap số cây sang sprite riêng
 // (Hang Đá: cột đá nhọn + cụm Lam Thạch; Lõi Rừng Sương Tím: cây khô thân xoắn + gai Hổ Phách), mọi cây nhân màu
 // (instanceColor, không thêm draw call) theo tint của vùng × lệch ngẫu nhiên ±jitter từng cây. Không vào save.
@@ -1648,6 +1688,8 @@ export const DECOR = {
   sprites: {
     stoneLantern: { light: { color: 0xfbbf24, radius: 3.2, flicker: 0.2 }, glows: [{ glow: 'lanternGlow', x: 8.5, y: 18 }] },
     gatePillar: { light: { color: 0x5eead4, radius: 2.6 }, glows: [{ glow: 'pillarGlow', x: 8, y: 14, day: 1 }] },
+    // Cột Đèn Lồng Gỗ (sau 1.3): treo đèn lồng sắt dùng chung khung / lớp phát sáng với đèn trên công trình
+    lanternPost: { light: { color: 0xfbbf24, radius: 3.4, flicker: 0.2 }, glows: [{ sprite: 'lantern', glow: 'lanternGlow', x: 14.5, y: 19 }] },
   },
   scales: { minecart: 1.2, mineBeam: 1.2, darkRoots: 1.4, runeStone: 1.2 }, // phóng to cả sprite (mặc định 1)
   // Đèn Lồng Đá Rêu: 2 chiếc 2 bên mỗi cửa (lệch ngang ±lateral m so với tâm cửa), phía trong vành đá
@@ -1656,6 +1698,42 @@ export const DECOR = {
   gatePillars: { sprite: 'gatePillar', radial: 25, lateral: 4 },
   // Biển Chỉ Đường & Rào Gỗ Mục dọc đường mòn ra Vùng 1: mỗi cửa 1 chiếc ở mỗi bán kính, so le hai bên đường
   signposts: { sprite: 'signpost', radial: [31, 38], lateral: 2.6 },
+  // Cột Đèn Lồng Gỗ dọc đường mòn trong làng (sau 1.3): mỗi đường 1 cột ở mỗi bán kính radial, so le hai bên, cách tâm
+  // đường lateral m; mỗi cầu gỗ thêm 2 cột chéo nhau ở 2 đầu cầu (lùi bridgeEnd m khỏi đầu cầu); cột đường cách tâm cầu
+  // dưới bridgeGap m thì bỏ (cầu đã có cột).
+  lanternPosts: { sprite: 'lanternPost', radial: [8.5, 17.5], lateral: 1.9, bridgeGap: 3.5, bridgeEnd: 0.15 },
+  // Nấm Khổng Lồ & Tượng Đá Cổ Phủ Rêu (sau 1.3): rải theo seed ở Vùng 1–3 (từ bán kính minRadius ra), mỗi loại count cái
+  // mỗi vùng, cách nhau ≥ spacing m, cách đường mòn / bờ suối ≥ clearPath m, tránh thực thể cố định (clearSpots quanh Bệ
+  // Đá Cổ, clearNodes quanh mỏ / lồng / rương), hang Boss và cây (clearTrees). Không va chạm, không chọn được, không đổ bóng.
+  scatter: {
+    seed: 0x6d75,
+    minRadius: 30,
+    mapLimit: 96,
+    spacing: 3,
+    clearPath: 1.5,
+    clearSpots: 7,
+    clearNodes: 3,
+    clearTrees: 1.3,
+    zones: {
+      1: [
+        { sprite: 'giantMushroomPink', count: 6, scale: [0.85, 1.1] },
+        { sprite: 'giantMushroomTeal', count: 5, scale: [0.85, 1.1] },
+        { sprite: 'giantMushroomRed', count: 6, scale: [0.8, 1.05] },
+        { sprite: 'mossStatue', count: 3, scale: [0.95, 1.05] },
+      ],
+      2: [
+        { sprite: 'giantMushroomTeal', count: 5, scale: [0.8, 1] },
+        { sprite: 'giantMushroomRed', count: 3, scale: [0.8, 1] },
+        { sprite: 'mossStatue', count: 6, scale: [0.95, 1.1] },
+      ],
+      3: [
+        { sprite: 'giantMushroomPink', count: 8, scale: [0.9, 1.2] },
+        { sprite: 'giantMushroomTeal', count: 7, scale: [0.9, 1.2] },
+        { sprite: 'giantMushroomRed', count: 2, scale: [0.85, 1.05] },
+        { sprite: 'mossStatue', count: 4, scale: [0.95, 1.1] },
+      ],
+    },
+  },
   // Quanh hang Boss: dx, dz (m) tính từ hang, ngoài vùng đánh (đập đất 4 m, tia quét 9 m)
   lairs: [
     {

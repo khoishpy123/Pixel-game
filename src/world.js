@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {
   MAP, LIGHTING, WORLD, ENTITIES, SELECTION, AURA, FX, FOG, ZONES, TOWER, RING, SPRITE, WATCHTOWER, WEAPON_TIERS, BUILD, DAY_NIGHT,
   PIXELS_PER_METER, NIGHT_LIGHTS, ZONE_ATMOSPHERE, ENV_MOTION, PATHS, ZONE_FLORA, DECOR,
-  GRAPHICS, HARVEST_HINT,
+  GRAPHICS, HARVEST_HINT, STREAM,
 } from './config.js';
 import { dayLight, clockTime } from './daynight.js';
 import { lightSources, staticLightSources, nearestSources, updateSharedSlots, flicker, breathe } from './lighting.js';
@@ -13,10 +13,15 @@ import {
   createSpriteMesh, releaseSpriteMesh, createSpriteInstances, setSpriteInstances, setSpriteMotion,
   createGroundAtlas, createGroundRing, createFootprintDecal, createGroundFan,
 } from './sprites.js';
-import { findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS, sectorCenter, sectorReach, harvestHint } from './state.js';
+import {
+  findEntity, initialSpawns, maxHpOf, isFogged, BOSS_LAIRS, sectorCenter, sectorReach, harvestHint, sectorOf, isSectorLit,
+} from './state.js';
 import { footprintOf } from './economy.js';
 import { rockCells, GATES, gatePoint } from './terrain.js';
-import { pathDistance, decorPlacements, gatePillarPlacements, wallPlacements, PATH_PHASE } from './decor.js';
+import {
+  pathDistance, pathMeander, pathHalfWidth, decorPlacements, gatePillarPlacements, wallPlacements, scatterPlacements, PATH_PHASE,
+  streamCells, streamPath, streamHalfWidth, streamBankWidth, streamBankDistance, STREAM_KIND,
+} from './decor.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -62,6 +67,7 @@ let pingTimer = 0;
 // items (đang hiện: trừ chỗ đã xây công trình), colored (có instanceColor) }
 const treeGroups = [];
 const decorGroups = [];
+let treeSpots = []; // vị trí mọi cây (để rải Nấm Khổng Lồ / Tượng Đá tránh cây)
 let decorLights = []; // [{ id, x, z, light }] tiểu cảnh có đèn đang hiện (lighting.js › staticLightSources)
 let floraYaw = null;
 let floraBuildingsKey = '';
@@ -92,9 +98,10 @@ export function createWorld(scene, state) {
   // Mặt đất
   // Ô 0 (Thung Lũng) dùng bộ số của thế giới như trước M6 → cây mọc đúng chỗ cũ; ô vùng khác có seed riêng
   // Ô cuối của atlas: đất nện của đường mòn (sau 1.1, seed riêng)
-  const grounds = [...ZONE_ATMOSPHERE.zones.map((zz) => zz.ground), PATHS.ground];
+  // Sau 1.3: thêm 2 ô nước suối và bờ suối (STREAM) sau ô đường mòn
+  const grounds = [...ZONE_ATMOSPHERE.zones.map((zz) => zz.ground), PATHS.ground, STREAM.water, STREAM.bankGround];
   const groundTex = createGroundAtlas(grounds.map((_, i) => (i === 0 ? rand : mulberry32(WORLD.seed + 101 * i))), grounds);
-  ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), createGroundMaterial(groundTex));
+  ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), createGroundMaterial(groundTex, grounds.length));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -201,6 +208,8 @@ function placeTrees(rand) {
   // Dọn trống quanh hang Boss và trên đường mòn SAU khi rải (lọc trong vòng lặp sẽ làm lệch chuỗi ngẫu nhiên → đổi khu rừng)
   allTrees = allTrees.filter((t) => BOSS_LAIRS.every((b) => Math.hypot(t.x - b.lair.x, t.z - b.lair.z) >= b.treeClearRadius));
   allTrees = allTrees.filter((t) => pathDistance(t.x, t.z) > WORLD.treeClearPath);
+  allTrees = allTrees.filter((t) => streamBankDistance(t.x, t.z) > STREAM.treeClear); // suối (sau 1.3)
+  treeSpots = allTrees;
   // Cây theo vùng: đổi sprite một phần cây + nhân màu từng cây (seed riêng, luôn rút 2 số mỗi cây → cách chia ổn định)
   const frand = mulberry32(ZONE_FLORA.seed);
   const byName = new Map([['tree', []]]);
@@ -231,17 +240,35 @@ function zoneIndexAt(x, z) {
 
 // Vật trang trí cố định (decor.js), không phải thực thể: mỗi sprite 1 InstancedMesh, không đổ bóng, không chọn được.
 // Nhóm gọn một chỗ (quanh hang Boss) bỏ vẽ khi ngoài khung nhìn (bao cầu tính lại khi đổi ma trận).
+// Nấm Khổng Lồ / Tượng Đá rải ở Vùng 1–3 (sau 1.3): gộp theo (sprite, chunk = vùng × góc phần tư) → mỗi nhóm 1 InstancedMesh
+// nhỏ, bỏ vẽ cả nhóm khi ngoài khung nhìn (trong làng không tốn draw call nào).
 function placeDecor(scene) {
-  const byName = new Map();
-  for (const d of [...decorPlacements(), ...gatePillarPlacements()]) {
-    if (!byName.has(d.sprite)) byName.set(d.sprite, []);
-    byName.get(d.sprite).push({ ...d, scale: DECOR.scales[d.sprite] ?? 1, light: DECOR.sprites[d.sprite]?.light });
+  const C = DECOR.scatter;
+  const avoid = [];
+  for (const e of initialSpawns()) {
+    const kind = ENTITIES[e.type].kind;
+    if (kind === 'pedestal') avoid.push({ x: e.x, z: e.z, r: C.clearSpots });
+    else if (['node', 'cage', 'chest'].includes(kind)) avoid.push({ x: e.x, z: e.z, r: C.clearNodes });
   }
-  for (const [name, all] of byName) {
+  for (const b of BOSS_LAIRS) avoid.push({ x: b.lair.x, z: b.lair.z, r: b.treeClearRadius });
+  for (const t of treeSpots) avoid.push({ x: t.x, z: t.z, r: C.clearTrees });
+  const groups = new Map();
+  for (const d of [...decorPlacements(), ...gatePillarPlacements(), ...scatterPlacements(avoid)]) {
+    const key = d.chunk === undefined ? d.sprite : `${d.sprite}#${d.chunk}`;
+    if (!groups.has(key)) groups.set(key, { name: d.sprite, all: [] });
+    const it = { ...d, scale: (d.scale ?? 1) * (DECOR.scales[d.sprite] ?? 1), light: DECOR.sprites[d.sprite]?.light };
+    if (d.color !== undefined) it.color = new THREE.Color(d.color);
+    groups.get(key).all.push(it);
+  }
+  for (const { name, all } of groups.values()) {
     const mesh = createSpriteInstances(name, all.length);
+    const colored = all.some((it) => it.color);
+    if (colored) all.forEach((it, i) => mesh.setColorAt(i, it.color ?? new THREE.Color(0xffffff)));
     mesh.frustumCulled = true;
     scene.add(mesh);
-    decorGroups.push({ name, mesh, all, items: all, colored: false });
+    // nhóm rải ở Vùng 1–3 nằm gọn trong 1 khu sương: khu chưa thắp thì sương che kín → không vẽ (trừ khi Trưởng làng ở gần)
+    const sector = all[0].chunk !== undefined ? sectorOf(all[0].x, all[0].z)?.id ?? null : null;
+    decorGroups.push({ name, mesh, all, items: all, colored, sector });
   }
   decorLights = decorGroups.flatMap((g) => g.items.filter((it) => it.light));
 }
@@ -282,8 +309,11 @@ function placeGrass(scene) {
     else if (['node', 'cage', 'chest'].includes(kind)) avoid.push({ x: e.x, z: e.z, r: G.clearNodes });
   }
   for (const c of rockCells()) avoid.push({ x: c.x, z: c.z, r: G.clearRocks });
-  const lists = [[], []];
+  const lists = [[], [], []]; // bụi cỏ, bụi hoa, hoa dại (sau 1.3)
   const color = new THREE.Color();
+  const wrand = mulberry32(WORLD.seed ^ 0x3f1d); // chọn hoa dại: seed riêng, không làm lệch chỗ rải
+  const blocked = (x, z) => Math.abs(x) > MAP.halfSize - 1 || Math.abs(z) > MAP.halfSize - 1
+    || avoid.some((o) => Math.hypot(x - o.x, z - o.z) < o.r);
   for (let n = 0; n < G.count; n++) {
     const r = Math.sqrt(rand()) * G.radius;
     const a = rand() * Math.PI * 2;
@@ -291,13 +321,15 @@ function placeGrass(scene) {
     const scale = 0.8 + rand() * 0.45;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    if (Math.abs(x) > MAP.halfSize - 1 || Math.abs(z) > MAP.halfSize - 1) continue;
-    if (avoid.some((o) => Math.hypot(x - o.x, z - o.z) < o.r)) continue;
+    if (blocked(x, z)) continue;
     if (pathDistance(x, z) < G.clearPath) continue; // đường mòn
+    if (streamBankDistance(x, z) < G.clearPath) continue; // suối (sau 1.3)
     const zone = zoneIndexAt(x, z);
-    lists[flower ? 1 : 0].push({ x, z, scale, base: scale, tint: G.tints[zone] });
+    const kind = flower ? (wrand() < G.wildShare ? 2 : 1) : 0;
+    lists[kind].push({ x, z, scale, base: scale, tint: G.tints[zone] });
   }
-  ['grassTuft', 'flowerTuft'].forEach((name, g) => {
+  placeFringe(lists, blocked);
+  ['grassTuft', 'flowerTuft', 'wildflowerTuft'].forEach((name, g) => {
     const items = lists[g];
     const mesh = createSpriteInstances(name, Math.max(1, items.length), { press: true });
     items.forEach((it, i) => {
@@ -310,6 +342,64 @@ function placeGrass(scene) {
     scene.add(mesh);
     grassMeshes.push({ mesh, items });
   });
+}
+
+// Viền cỏ dọc mép đường mòn và bờ suối (sau 1.3): bụi cỏ / hoa lấn vào dải lốm đốm mép đường, ra ngoài cửa thưa dần
+// như đường. Seed riêng; bụi rơi vào đường khác / sân Đài / nước thì bỏ.
+function placeFringe(lists, blocked) {
+  const G = ENV_MOTION.grass;
+  const F = G.fringe;
+  const P = PATHS;
+  const rand = mulberry32(WORLD.seed ^ 0x51f7);
+  const add = (x, z, fade) => {
+    const roll = rand();
+    const scale = 0.75 + rand() * 0.4;
+    const keep = rand() >= fade;
+    if (!keep || blocked(x, z) || streamBankDistance(x, z) < 0) return;
+    const kind = roll < F.wildShare ? 2 : roll < F.wildShare + F.flowerShare ? 1 : 0;
+    lists[kind].push({ x, z, scale, base: scale, tint: G.tints[zoneIndexAt(x, z)] });
+  };
+  const offset = () => F.offset[0] + rand() * (F.offset[1] - F.offset[0]);
+  for (const g of GATES) {
+    for (let radial = P.start; radial <= P.end; radial += F.step) {
+      for (const side of [-1, 1]) {
+        const r = radial + (rand() - 0.5) * F.jitter;
+        const lat = pathMeander(r, g.index) + side * (pathHalfWidth(r) + offset());
+        const p = gatePoint(g, r, lat);
+        const fade = Math.min(1, Math.max(0, (r - P.fadeFrom) / (P.end - P.fadeFrom)));
+        if (pathDistance(p.x, p.z) < -0.05) continue; // rơi vào đường khác / sân Đài
+        add(p.x, p.z, fade);
+      }
+    }
+  }
+  // mép sân đất quanh Đài
+  const ring = P.plazaRadius;
+  for (let a = 0; a < Math.PI * 2; a += F.step / ring) {
+    const r = ring + offset();
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    if (pathDistance(x, z) < -0.05) continue;
+    add(x, z, 0);
+  }
+  // bờ suối: cỏ / hoa mọc sát mép bờ hai bên
+  const { pts, cum, length } = streamPath();
+  for (let sAt = 0; sAt <= length; sAt += F.bankStep) {
+    const i = Math.max(0, cum.findIndex((c) => c >= sAt) - 1);
+    const j = Math.min(pts.length - 1, i + 1);
+    const ex = pts[j][0] - pts[i][0];
+    const ez = pts[j][1] - pts[i][1];
+    const len = Math.hypot(ex, ez) || 1;
+    const t = Math.min(1, Math.max(0, (sAt - cum[i]) / (cum[j] - cum[i] || 1)));
+    const cx = pts[i][0] + ex * t;
+    const cz = pts[i][1] + ez * t;
+    for (const side of [-1, 1]) {
+      const d = streamHalfWidth(sAt) + streamBankWidth(sAt) + 0.05 + rand() * 0.25;
+      const x = cx + (-ez / len) * d * side;
+      const z = cz + (ex / len) * d * side;
+      if (pathDistance(x, z) < 0) continue;
+      add(x, z, 0);
+    }
+  }
 }
 
 function grassCell(x, z) {
@@ -471,6 +561,15 @@ function updateFlora(state, yaw) {
     }
     decorLights = decorGroups.flatMap((g) => g.items.filter((it) => it.light));
     floraYaw = null;
+  }
+  // Nấm Khổng Lồ / Tượng Đá trong khu còn sương: chỉ vẽ khi Trưởng làng đứng gần (sương mở quanh ông FOG.visionRadius)
+  const near = FOG.visionRadius + 4;
+  const lit = new Map();
+  for (const g of decorGroups) {
+    if (g.sector === undefined || g.sector === null) continue;
+    if (!lit.has(g.sector)) lit.set(g.sector, isSectorLit(state, g.sector));
+    g.mesh.visible = lit.get(g.sector)
+      || g.items.some((it) => Math.abs(it.x - state.chief.x) < near && Math.abs(it.z - state.chief.z) < near);
   }
   if (yaw === floraYaw) return; // chỉ cập nhật ma trận khi camera xoay hoặc cây đổi
   floraYaw = yaw;
@@ -895,6 +994,12 @@ function createFog(scene) {
   scene.add(fog);
 }
 
+// Vân nước trôi theo dòng: bước 1 điểm ảnh mặt đất (không trượt mượt nửa điểm ảnh)
+function updateStream(state) {
+  const cells = NIGHT_LIGHTS.poolCellsPerMeter;
+  groundUniforms.uStreamFlow.value = Math.floor(state.time * STREAM.flowSpeed * cells) / cells;
+}
+
 function updateFog(state, dt) {
   const u = fog.material.uniforms;
   u.uChief.value.set(state.chief.x, state.chief.z);
@@ -960,6 +1065,7 @@ export function updateWorld(state, dt) {
   updateRaidArrows(state);
   updateGhost(state);
   updateFog(state, dt);
+  updateStream(state);
   updateAtmosphere(state);
   updateSelectRing(state);
   updatePriorityRing(state);
@@ -1026,7 +1132,31 @@ function updateAtmosphere(state) {
 // Mặt cỏ: đèn điểm không chiếu lên mặt cỏ (bỏ khối đèn điểm khỏi shader này) — vũng sáng pixel thay cho chúng, nên Đài /
 // đèn dùng chung chỉ hắt sáng sprite và mặt đất không có vùng sáng gradient mượt lệch phong cách.
 const POINT_LIGHTS_BLOCK = '#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )';
-function createGroundMaterial(map) {
+// Suối & cầu gỗ (sau 1.3): decor.js › streamCells() tính sẵn loại từng ô điểm ảnh mặt đất (nước / nước nông / bờ / mặt cầu
+// / nước dưới bóng dầm cầu) + quãng dọc dòng và lệch ngang → DataTexture; shader chỉ đọc đúng ô (texelFetch), không tính
+// khoảng cách mỗi điểm ảnh. Vân nước trôi theo dòng: lấy mẫu ô nước của atlas theo (s − quãng trôi, lat), quãng trôi tăng
+// theo bước 1 điểm ảnh mặt đất (groundUniforms.uStreamFlow, updateStream).
+const groundUniforms = {};
+function createStreamUniforms(atlasCells) {
+  const cells = NIGHT_LIGHTS.poolCellsPerMeter;
+  const map = streamCells(cells);
+  const tex = new THREE.DataTexture(map.data, map.w, map.h, THREE.RGBAFormat, THREE.FloatType);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  Object.assign(groundUniforms, {
+    uStreamMap: { value: tex },
+    uStreamBox: { value: new THREE.Vector4(map.x0, map.z0, map.w, map.h) },
+    // ô atlas: đường mòn, nước, bờ; [3] = hệ số nước nông
+    uGroundCellsIdx: { value: new THREE.Vector4(atlasCells - 3, atlasCells - 2, atlasCells - 1, STREAM.shallowLift) },
+    uStreamFlow: { value: 0 },
+    uDeckWood: { value: STREAM.bridges.wood.map((hex) => new THREE.Color(hex)) },
+  });
+}
+
+function createGroundMaterial(map, atlasCells) {
+  createStreamUniforms(atlasCells);
   const material = new THREE.MeshStandardMaterial({ map, roughness: 1, metalness: 0 });
   if (!THREE.ShaderChunk.lights_fragment_begin.includes(POINT_LIGHTS_BLOCK)) console.warn('Mặt cỏ: không tìm thấy khối đèn điểm trong shader three.js');
   material.onBeforeCompile = (shader) => {
@@ -1035,7 +1165,8 @@ function createGroundMaterial(map) {
       uZoneBlend: { value: ZONE_ATMOSPHERE.groundBlendMeters },
       uGroundCells: { value: NIGHT_LIGHTS.poolCellsPerMeter },
       uTileMeters: { value: MAP.groundTileMeters },
-      uAtlasCells: { value: ZONE_ATMOSPHERE.zones.length + 1 }, // + ô đất nện của đường mòn
+      uAtlasCells: { value: atlasCells }, // + ô đất nện của đường mòn, nước suối, bờ suối
+      ...groundUniforms,
       // Đường mòn (sau 1.1) — cùng công thức với decor.js › pathDistance()
       uPathA: { value: new THREE.Vector4(PATHS.plazaRadius, PATHS.halfWidth, PATHS.edge, RING.gateCenter) },
       uPathB: { value: new THREE.Vector4(PATHS.start, PATHS.straightFrom, PATHS.fadeFrom, PATHS.end) },
@@ -1059,6 +1190,11 @@ uniform vec4 uPathA;
 uniform vec4 uPathB;
 uniform vec4 uPathC;
 uniform vec4 uGateDirs[4];
+uniform sampler2D uStreamMap;
+uniform vec4 uStreamBox;
+uniform vec4 uGroundCellsIdx;
+uniform float uStreamFlow;
+uniform vec3 uDeckWood[4];
 const float GROUND_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 // Khoảng cách tới mép đường mòn (< 0 là trên đường); fade: 0 → 1 từ fadeFrom tới end (đường thưa dần)
 float pathDistance(vec2 p, out float fade) {
@@ -1098,12 +1234,31 @@ void main() {`)
     float pb = (GROUND_BAYER[int(mod(pcell.x, 4.0)) + int(mod(pcell.y, 4.0)) * 4] + 0.5) / 16.0;
     float fade;
     float pd = pathDistance(pp, fade);
-    if (pd < (pb - 0.5) * uPathA.z && pb >= fade) zone = uAtlasCells - 1.0;
+    if (pd < (pb - 0.5) * uPathA.z && pb >= fade) zone = uGroundCellsIdx.x;
   }
-  vec2 tuv = fract(vec2(vGroundWorld.x, -vGroundWorld.y) / uTileMeters);
-  diffuseColor *= texture2D(map, vec2((zone + tuv.x) / uAtlasCells, tuv.y));`);
+  // Suối & cầu gỗ (sau 1.3): đọc ô đã tính sẵn (decor.js › streamCells, mã loại STREAM_KIND)
+  vec2 tc = vGroundWorld;
+  float shade = 1.0;
+  int deck = -1;
+  ivec2 sc = ivec2(pcell - uStreamBox.xy);
+  if (sc.x >= 0 && sc.y >= 0 && sc.x < int(uStreamBox.z) && sc.y < int(uStreamBox.w)) {
+    vec4 st = texelFetch(uStreamMap, sc, 0);
+    int kind = int(st.r + 0.5);
+    if (kind == ${STREAM_KIND.deck}) deck = int(st.a + 0.5);
+    else if (kind == ${STREAM_KIND.bank}) zone = uGroundCellsIdx.z;
+    else if (kind != ${STREAM_KIND.none}) {
+      zone = uGroundCellsIdx.y;
+      tc = vec2(st.g - uStreamFlow, st.b);
+      if (kind == ${STREAM_KIND.shallow}) shade = uGroundCellsIdx.w;
+      if (kind == ${STREAM_KIND.shade}) shade = 0.62;
+    }
+  }
+  vec2 tuv = fract(vec2(tc.x, -tc.y) / uTileMeters);
+  diffuseColor *= texture2D(map, vec2((zone + tuv.x) / uAtlasCells, tuv.y));
+  diffuseColor.rgb *= shade;
+  if (deck >= 0) diffuseColor.rgb = uDeckWood[deck];`);
   };
-  material.customProgramCacheKey = () => 'ground-zones-no-point-lights';
+  material.customProgramCacheKey = () => 'ground-zones-stream-no-point-lights';
   return material;
 }
 

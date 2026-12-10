@@ -1515,6 +1515,33 @@ const SPRITES = {
       p.pts([[13, 3], [11, 27]], '#84cc16');
     },
   },
+  // Cột Đèn Lồng Gỗ dọc đường mòn (sau 1.3): cột gỗ trên chân đá, ngọn uốn cong sang phải như cán gậy, đèn lồng sắt treo ở
+  // mút cong (khung `lantern` + lớp phát sáng `lanternGlow` vẽ đè ở DECOR.sprites.lanternPost.glows — móc đèn ở hàng 8)
+  lanternPost: {
+    w: 20,
+    h: 40,
+    draw(p) {
+      const wood = ['#2a1a0e', '#4a2f1a', '#6b4526', '#8b5e34'];
+      const stone = ['#292524', '#57534e', '#78716c', '#a8a29e'];
+      wallShadow(p, 1, 11, 39);
+      p.block(2, 35, 9, 4, stone, { top: true }); // chân đá
+      p.block(4, 9, 4, 26, wood); // thân cột
+      p.pts([[5, 14], [5, 15], [6, 21], [5, 27], [5, 28], [6, 31]], wood[1]); // vân gỗ
+      // ngọn cong: vòng lên rồi uốn sang phải, mút chúc xuống chỗ treo đèn (nét 3 px: dưới tối, giữa nền, trên sáng)
+      const arc = [[5, 8], [5, 7], [6, 6], [6, 5], [7, 4], [8, 3], [9, 3], [10, 3], [11, 3], [12, 3], [13, 4], [14, 5], [14, 6], [14, 7]];
+      for (const [x, y] of arc) {
+        p.px(x - 1, y, wood[1]);
+        p.px(x, y, wood[2]);
+        p.px(x, y - 1, wood[3]);
+      }
+      p.rect(4, 8, 4, 2, wood[2]);
+      p.px(7, 8, wood[3]);
+      p.px(14, 8, '#44403c'); // móc sắt
+      // dây leo + rêu chân cột
+      p.pts([[4, 30], [5, 29], [4, 26], [5, 24], [4, 22], [7, 33], [3, 35], [9, 35], [10, 36], [8, 4], [9, 2]], '#4d7c3a');
+      p.pts([[5, 25], [4, 21], [10, 35], [10, 2]], '#84cc16');
+    },
+  },
   // Xe goòng hỏng (quanh hang Golem): thùng gỗ đai sắt chở Lam Thạch, 1 bánh vỡ, đoạn ray dưới
   minecart: {
     w: 28,
@@ -1607,6 +1634,86 @@ const SPRITES = {
       // rêu tím
       p.pts([[3, 25], [4, 26], [5, 26], [13, 24], [14, 25], [3, 21], [2, 27]], '#5b3a8a');
       p.pts([[4, 25], [14, 24]], '#a78bfa');
+    },
+  },
+  // ----- Nấm Khổng Lồ & Tượng Đá Cổ Phủ Rêu (sau 1.3, DECOR.scatter): rải ở Vùng 1–3, cụm nấm cao ~3 m -----
+  giantMushroomPink: {
+    w: 44,
+    h: 50,
+    sway: { fromRow: 22, px: 1 },
+    draw(p) {
+      giantMushroom(p, ['#831843', '#be185d', '#ec4899', '#f9a8d4'], (cx, cy, k) => {
+        // đốm nhạt trên mũ
+        for (const [dx, dy] of [[-9, 1], [-3, -3], [4, -2], [10, 1], [-13, 3], [0, 2]]) p.px(Math.round(cx + dx * k), Math.round(cy + dy * k), '#fbcfe8');
+      });
+    },
+  },
+  giantMushroomTeal: {
+    w: 44,
+    h: 50,
+    sway: { fromRow: 22, px: 1 },
+    draw(p) {
+      giantMushroom(p, ['#134e4a', '#0f766e', '#14b8a6', '#5eead4'], (cx, cy, k) => {
+        // đốm bào tử phát quang (đánh dấu phát sáng → bắt Bloom nhẹ)
+        p.glow(() => {
+          for (const [dx, dy] of [[-9, 1], [-3, -3], [4, -2], [10, 2], [-13, 3], [1, 2]]) p.px(Math.round(cx + dx * k), Math.round(cy + dy * k), '#ccfbf1');
+        });
+      }, true);
+    },
+  },
+  giantMushroomRed: {
+    w: 44,
+    h: 50,
+    sway: { fromRow: 22, px: 1 },
+    draw(p) {
+      const spot = ['#a8a29e', '#d6d3d1', '#f5f5f4', '#ffffff'];
+      giantMushroom(p, ['#7f1d1d', '#b91c1c', '#dc2626', '#f87171'], (cx, cy, k) => {
+        for (const [dx, dy, r] of [[-9, 0, 2.2], [-1, -4, 2.6], [7, -2, 2.2], [13, 2, 1.6], [-15, 3, 1.5], [2, 2, 1.8]]) {
+          if (k < 1 && r < 2.2) continue;
+          p.orb(cx + dx * k, cy + dy * k, Math.max(1, r * k * 1.3), Math.max(1, r * k), spot);
+        }
+      });
+    },
+  },
+  // Tượng hộ vệ cổ trùm mũ, hai tay chống kiếm, mắt tinh thạch lam ngọc; sứt mẻ, nứt, rêu phủ vai và bệ
+  mossStatue: {
+    w: 26,
+    h: 44,
+    draw(p) {
+      const S = WALL_STONE;
+      wallShadow(p, 2, 22, 43);
+      p.block(3, 36, 20, 7, S, { top: true }); // bệ
+      p.block(5, 33, 16, 3, S, { top: true });
+      // thân áo choàng: loe dần xuống bệ
+      for (let y = 15; y < 33; y++) {
+        const half = 5 + (y - 15) * 0.17;
+        const x0 = Math.round(13 - half);
+        const w = Math.round(13 + half) - x0;
+        p.rect(x0, y, w, 1, S[2]);
+        p.rect(x0, y, Math.max(1, Math.round(w * 0.35)), 1, S[1]);
+        p.px(x0 + w - 1, y, S[3]);
+      }
+      p.pts([[9, 22], [9, 23], [10, 27], [9, 28], [16, 24], [16, 25], [17, 30]], S[1]); // nếp áo
+      // mũ trùm + khoảng mặt tối
+      p.orb(13, 10, 6, 6.5, S);
+      p.rect(10, 9, 6, 5, S[0]);
+      p.rect(11, 14, 4, 1, S[0]);
+      p.glow(() => p.pts([[11, 11], [14, 11]], '#5eead4')); // mắt tinh thạch
+      p.clear(7, 5, 2, 2); // mẻ đỉnh mũ
+      p.px(9, 5, S[1]);
+      // kiếm chống trước ngực: chuôi ở tay, mũi chạm bệ
+      p.rect(12, 16, 3, 2, '#44403c'); // đôi tay đá
+      p.rect(10, 18, 7, 1, S[0]); // chắn kiếm
+      p.rect(13, 19, 1, 14, S[3]);
+      p.rect(12, 19, 1, 14, S[1]);
+      // vết nứt
+      p.pts([[17, 18], [18, 19], [18, 20], [19, 21], [7, 29], [8, 30], [8, 31], [20, 38], [19, 39], [19, 40]], S[0]);
+      // rêu: vai, đỉnh mũ, bệ
+      mossCap(p, 7, 20, 14, [[8, 3], [18, 4]]);
+      p.pts([[10, 4], [11, 3], [12, 3], [13, 3], [15, 4], [16, 4]], WALL_MOSS[2]);
+      p.pts([[12, 2], [14, 3]], WALL_MOSS[3]);
+      p.pts([[3, 36], [4, 36], [5, 35], [6, 37], [21, 36], [22, 37], [4, 41], [5, 41], [21, 41]], WALL_MOSS[2]);
+      p.pts([[4, 35], [21, 35]], WALL_MOSS[3]);
     },
   },
   altar: {
@@ -1877,6 +1984,20 @@ const SPRITES = {
     draw(p) {
       grassBlades(p, [[2, 4, -1], [4, 6, 0], [6, 5, 1], [8, 7, 0], [10, 4, 1]]);
       for (const [x, y, c, l] of [[4, 2, '#fde047', '#fef9c3'], [8, 1, '#f9a8d4', '#fdf2f8'], [6, 4, '#e0f2fe', '#ffffff']]) {
+        p.pts([[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]], c);
+        p.px(x, y, l);
+      }
+    },
+  },
+  // Hoa dại nhiều màu (sau 1.3): tím, trắng nhụy vàng, cam, đỏ — rải cùng bụi cỏ (nhân màu theo vùng), viền đường / bờ suối
+  wildflowerTuft: {
+    w: 12,
+    h: 10,
+    noOutline: true,
+    sway: { fromRow: 9, px: 1 },
+    draw(p) {
+      grassBlades(p, [[1, 4, -1], [3, 6, 0], [5, 3, 0], [7, 7, 1], [9, 5, 0], [11, 3, 1]]);
+      for (const [x, y, c, l] of [[2, 4, '#a78bfa', '#ede9fe'], [5, 2, '#f8fafc', '#fde047'], [8, 3, '#fb923c', '#fed7aa'], [10, 5, '#f43f5e', '#fecdd3']]) {
         p.pts([[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]], c);
         p.px(x, y, l);
       }
@@ -2202,6 +2323,40 @@ function mushroom(p, cx, top, rx, ry, stemH, [dark, shade, base, light], spots =
       p.pts([[cx, capY - Math.round(ry) - 0], [cx + 2, capY - 2], [cx - 2, capY - 2]], '#fef9c3');
     });
   }
+}
+
+// Một cây nấm: mũ vòm dẹt (ramp = [tối, bóng, nền, sáng]) có hàng phiến dưới mũ, thân kem từ capBottom xuống stemBottom.
+const MUSH_STEM = ['#8a7f72', '#b8ad9c', '#e4dccb', '#f7f2e6'];
+function bigMushroom(p, cx, capBottom, rx, ry, stemHalf, stemBottom, ramp, gill, glowGills) {
+  const stem = MUSH_STEM;
+  p.block(cx - stemHalf, capBottom, stemHalf * 2, stemBottom - capBottom, stem);
+  p.rect(cx - stemHalf, capBottom, stemHalf * 2, 1, stem[0]); // bóng mũ đổ xuống thân
+  p.orb(cx, capBottom - ry * 0.55, rx, ry, ramp, (x, y) => y < capBottom);
+  p.rect(Math.round(cx - rx) + 1, capBottom - 2, Math.round(rx * 2) - 1, 2, ramp[1]); // mép dưới mũ
+  p.rect(Math.round(cx - rx) + 1, capBottom - 2, 2, 1, ramp[0]);
+  const paintGills = () => {
+    for (let x = Math.round(cx - rx) + 3; x < cx + rx - 1; x += 2) p.px(x, capBottom - 1, gill);
+  };
+  if (glowGills) p.glow(paintGills);
+  else paintGills();
+}
+
+// Cụm Nấm Khổng Lồ 44×50: 1 cây lớn mũ dẹt rộng, 1 cây vừa phía sau bên trái, 1 cây con bên phải, rêu quanh gốc.
+// decorate(cx, cy, rx): vẽ thêm hoa văn lên mũ (cy ≈ giữa mũ). glowGills: phiến dưới mũ phát quang (nấm xanh ngọc).
+function giantMushroom(p, ramp, decorate, glowGills = false) {
+  const gill = glowGills ? '#99f6e4' : MUSH_STEM[1];
+  p.ellipse(22, 48, 19, 2.2, '#2c4420'); // rêu quanh gốc
+  p.ellipse(23, 47.5, 15, 1.5, '#3a5a26');
+  bigMushroom(p, 9, 30, 8, 5, 2, 48, ramp, gill, glowGills); // cây vừa, phía sau bên trái
+  decorate(9, 26, 0.45);
+  bigMushroom(p, 23, 21, 19, 9, 4, 48, ramp, gill, glowGills); // cây lớn
+  p.rect(19, 44, 8, 3, MUSH_STEM[2]); // chân loe
+  p.rect(19, 44, 2, 3, MUSH_STEM[1]);
+  p.rect(19, 47, 8, 1, MUSH_STEM[0]);
+  p.rect(20, 27, 6, 2, MUSH_STEM[1]); // vòng khoen
+  p.rect(21, 27, 4, 1, MUSH_STEM[3]);
+  decorate(23, 14, 1);
+  bigMushroom(p, 36, 42, 5, 3, 1, 48, ramp, gill, glowGills); // cây con bên phải
 }
 
 // ---------- Hiệu ứng vẽ sẵn (fx.js / world.js): bong bóng biểu cảm, vệt chém, mảnh vụn, vết chiến trường ----------
@@ -2956,6 +3111,7 @@ export function createSpriteInstances(name, count, { glow = false, press = false
     material = sharedMaterials.get(name);
   }
   const mesh = new THREE.InstancedMesh(geometry, material, count);
+  mesh.name = name; // để đếm draw call theo loại khi đo hiệu năng
   if (glow || press) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
   if (press) mesh.userData.pressTime = geometry.getAttribute('aPressTime');
   mesh.castShadow = false;

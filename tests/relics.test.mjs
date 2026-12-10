@@ -31,7 +31,7 @@ test('Rèn Cổ Vật: cần Lò Rèn, trừ kho + Mảnh Bản Vẽ, rèn 1 l�
   s.items.blueprint = 10;
   s.commands.push({ type: 'FORGE_RELIC', relic: 'dash' });
   assert.ok(step(s).some((e) => e.type === 'forgeFailed' && e.reason === 'noForge'));
-  s.commands.push({ type: 'BUILD', building: 'forge', x: 8, z: 12 });
+  s.commands.push({ type: 'BUILD', building: 'forge', x: 6, z: 8 });
   step(s);
   for (const relic of RELICS.order) {
     const before = { bluestone: s.storage.bluestone, amber: s.storage.amber, blueprint: s.items.blueprint };
@@ -50,7 +50,7 @@ test('Rèn Cổ Vật: cần Lò Rèn, trừ kho + Mảnh Bản Vẽ, rèn 1 l�
   t.storage.wood = 500;
   t.storage.stone = 500;
   t.storage.bluestone = 30;
-  t.commands.push({ type: 'BUILD', building: 'forge', x: 8, z: 12 });
+  t.commands.push({ type: 'BUILD', building: 'forge', x: 6, z: 8 });
   step(t);
   t.commands.push({ type: 'FORGE_RELIC', relic: 'dash' });
   assert.ok(step(t).some((e) => e.type === 'forgeFailed' && e.reason === 'blueprint'));

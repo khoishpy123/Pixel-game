@@ -24,6 +24,10 @@ Quái mới và AI chống thả diều. Save lên bản 9; save cũ mở bình 
 - Bấm mỏ / điểm khai thác ở xa: Trưởng làng tự đi tới rồi khai thác (thay cho thông báo "lại gần hơn"). Nút **Thắp Trụ / Phá lồng / Mở rương** trên thẻ bấm được từ xa: đi tới rồi kênh.
 
 ### Đồ họa
+- **Suối & cầu gỗ:** dòng suối xanh ngọc nhỏ chảy từ mạch nước góc Đông Bắc làng, vòng qua góc Đông Nam rồi luồn dưới tường ra ngoài; vân nước trôi theo dòng, sát bờ nước nông sáng hơn, bờ đất ướt lốm đốm sỏi. Hai **cầu ván gỗ** bắc qua chỗ suối cắt đường Đông và đường Nam. Chỉ là cảnh: đi qua suối bình thường, nhưng không xây công trình đè lên nước / bờ.
+- **Cột Đèn Lồng Gỗ** ngọn cong dọc 4 đường mòn và ở 2 đầu mỗi cầu, chiều tối tự sáng vàng ấm (vũng sáng + Bloom).
+- **Viền cỏ & hoa dại:** bụi cỏ mọc lấn mép đường mòn, sân Đài và bờ suối; thêm cụm hoa dại tím / trắng / cam / đỏ.
+- **Nấm Khổng Lồ** (hồng, xanh ngọc có đốm phát quang, đỏ đốm trắng) và **Tượng Đá Cổ Phủ Rêu** (mắt tinh thạch) rải ở Vùng 1–3; khu còn sương thì không vẽ để giữ nhẹ.
 - Vành đá quanh làng thành **Tường Đá Xếp Phủ Rêu**: phiến đá xám xanh xếp lớp, rêu dày trên đỉnh, xen đoạn tường mẻ có mẩu tinh thạch lam và đoạn rào cọc gỗ xám buộc dây (chỉ ở xa cửa, không lẫn với Hàng Rào Gỗ Đá). Hai mép mỗi cửa ngõ có **Trụ Đá Cổng** gắn tinh thạch lam, ban đêm tỏa sáng. Va chạm, đường đi và save không đổi.
 
 ### Dễ nhìn hơn

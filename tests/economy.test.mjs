@@ -20,22 +20,23 @@ const place = (s, type, x, z) => {
 test('đặt công trình: chỗ trống hợp lệ, cấm Đài / vành đá / sương / thiếu tiền', () => {
   const s = newGame();
   rich(s);
-  assert.equal(place(s, 'house', 8, 12), null);
+  assert.equal(place(s, 'house', 6, 8), null);
   assert.equal(place(s, 'house', 0, 0), 'blocked');
+  assert.equal(place(s, 'house', 14.6, -4.5), 'stream'); // suối (sau 1.3)
   assert.equal(place(s, 'house', 0, -37), 'fog');
   // Vành đá nằm sát ranh Vùng 1: thắp hết trụ Vùng 1 để lý do chặn là đá chứ không phải sương
   for (const p of entitiesOf(s, 'pedestal')) if (p.zone === 1) p.tower = 'LIT';
   const a = Math.PI / 4;
   assert.equal(place(s, 'house', Math.cos(a) * RING.radius, Math.sin(a) * RING.radius), 'ring');
   s.storage.wood = 0;
-  assert.equal(place(s, 'house', 8, 12), 'resources');
+  assert.equal(place(s, 'house', 6, 8), 'resources');
 });
 
 test('xây: trừ đúng chi phí; thiếu tiền thì báo lỗi, không trừ', () => {
   const s = newGame();
   rich(s);
   const before = { ...s.storage };
-  s.commands.push({ type: 'BUILD', building: 'house', x: 8, z: 12 });
+  s.commands.push({ type: 'BUILD', building: 'house', x: 6, z: 8 });
   const ev = step(s);
   assert.ok(ev.some((e) => e.type === 'built'));
   for (const [k, n] of Object.entries(BUILD.buildings.house.cost)) assert.equal(s.storage[k], before[k] - n);
@@ -52,7 +53,7 @@ test('xây: trừ đúng chi phí; thiếu tiền thì báo lỗi, không trừ'
 test('giới hạn số lượng: chỉ 1 Lò Rèn', () => {
   const s = newGame();
   rich(s);
-  s.commands.push({ type: 'BUILD', building: 'forge', x: 8, z: 12 });
+  s.commands.push({ type: 'BUILD', building: 'forge', x: 6, z: 8 });
   step(s);
   assert.equal(place(s, 'forge', -10, 10), 'max');
 });
@@ -63,7 +64,7 @@ test('rèn vũ khí: cần Lò Rèn, trừ chi phí bậc 2, đổi bậc cả b
   s.commands.push({ type: 'FORGE_WEAPON', weaponClass: 'guard' });
   assert.ok(step(s).some((e) => e.type === 'forgeFailed' && e.reason === 'noForge'));
 
-  s.commands.push({ type: 'BUILD', building: 'forge', x: 8, z: 12 });
+  s.commands.push({ type: 'BUILD', building: 'forge', x: 6, z: 8 });
   step(s);
   const before = { ...s.storage };
   s.commands.push({ type: 'FORGE_WEAPON', weaponClass: 'guard' });
@@ -76,7 +77,7 @@ test('rèn bậc 3 cần Mảnh Bản Vẽ', () => {
   const s = newGame();
   rich(s);
   Object.assign(s.storage, { bluestone: 99 });
-  s.commands.push({ type: 'BUILD', building: 'forge', x: 8, z: 12 });
+  s.commands.push({ type: 'BUILD', building: 'forge', x: 6, z: 8 });
   step(s);
   s.classWeaponTier.guard = 2;
   s.items.blueprint = 0;
@@ -88,7 +89,7 @@ test('rèn bậc 3 cần Mảnh Bản Vẽ', () => {
 test('biên chế: dân nhàn rỗi thành lính, dân số giữ nguyên, trừ Lương thực', () => {
   const s = newGame();
   rich(s);
-  s.commands.push({ type: 'BUILD', building: 'trainingCamp', x: 8, z: 12 });
+  s.commands.push({ type: 'BUILD', building: 'trainingCamp', x: 6, z: 8 });
   step(s);
   const pop = S.populationOf(s);
   const food = s.storage.food;
