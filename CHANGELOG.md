@@ -4,6 +4,10 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 
 ## Chưa phát hành
 
+### Điều khiển
+- **Đi bằng chuột trái**, song song `WASD`: bấm lên đất trống thì Trưởng làng đi tới đó (vòng điểm đến màu ngọc), **giữ chuột** thì đi theo con trỏ. Tự đi vòng qua cửa ngõ khi đích ở bên kia vành đá; bấm trúng vách đá thì đi tới sát vách phía mình đứng. `WASD`, lướt `Q`, ngất hoặc bắt đầu kênh (khai thác, thắp trụ…) đều dừng lại ngay. Bấm thực thể vẫn chỉ chọn; đang ở bảng xây dựng (`B`) thì vẫn đặt công trình.
+- Bấm mỏ / điểm khai thác ở xa: Trưởng làng tự đi tới rồi khai thác (thay cho thông báo "lại gần hơn"). Nút **Thắp Trụ / Phá lồng / Mở rương** trên thẻ bấm được từ xa: đi tới rồi kênh.
+
 ### Đồ họa
 - Vành đá quanh làng thành **Tường Đá Xếp Phủ Rêu**: phiến đá xám xanh xếp lớp, rêu dày trên đỉnh, xen đoạn tường mẻ có mẩu tinh thạch lam và đoạn rào cọc gỗ xám buộc dây (chỉ ở xa cửa, không lẫn với Hàng Rào Gỗ Đá). Hai mép mỗi cửa ngõ có **Trụ Đá Cổng** gắn tinh thạch lam, ban đêm tỏa sáng. Va chạm, đường đi và save không đổi.
 

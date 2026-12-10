@@ -11,7 +11,8 @@ let middleDown = false;
 // Nút chuột → lệnh: trái = chọn, phải = chỉ định mục tiêu ưu tiên.
 const CLICK_COMMANDS = { 0: 'SELECT', 2: 'TARGET' };
 const downAt = {}; // button → { x, y } lúc nhấn
-const pointer = { ndcX: 0, ndcY: 0, inside: false }; // vị trí chuột trên canvas (cho bóng mờ xây dựng)
+// vị trí chuột trên canvas (bóng mờ xây dựng, đi theo con trỏ); leftHeld: đang giữ chuột trái (nhấn trên canvas)
+const pointer = { ndcX: 0, ndcY: 0, inside: false, leftHeld: false };
 
 export function getPointer() {
   return pointer;
@@ -30,8 +31,19 @@ export function initInput(canvas, commands) {
   });
   canvas.addEventListener('mousedown', (e) => {
     if (CLICK_COMMANDS[e.button]) downAt[e.button] = { x: e.clientX, y: e.clientY };
+    if (e.button !== 0) return;
+    // Chuột trái: nhấn trên đất trống là đi ngay (giữ thì đi theo con trỏ); trúng thực thể thì main.js bỏ qua,
+    // đợi thả chuột (SELECT) như cũ
+    const rect = canvas.getBoundingClientRect();
+    pointer.leftHeld = true;
+    commands.push({
+      type: 'MOVE_PRESS',
+      ndcX: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      ndcY: -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    });
   });
   window.addEventListener('mouseup', (e) => {
+    if (e.button === 0) pointer.leftHeld = false;
     const start = downAt[e.button];
     if (!CLICK_COMMANDS[e.button] || !start) return;
     delete downAt[e.button];
@@ -63,6 +75,7 @@ export function initInput(canvas, commands) {
   window.addEventListener('blur', () => {
     held.clear();
     middleDown = false;
+    pointer.leftHeld = false;
     for (const b of Object.keys(downAt)) delete downAt[b];
   });
 

@@ -635,7 +635,9 @@ export function getGroundMesh() {
   return ground;
 }
 
-export function showClickPing(point) {
+// kind 'move': chuột trái lên đất trống (Trưởng làng đi tới) — màu ngọc; còn lại (chuột phải lên đất) màu nhạt.
+export function showClickPing(point, kind = 'ping') {
+  pingRing.material.color.setHex(kind === 'move' ? SELECTION.colors.movePing : SELECTION.colors.ping);
   pingRing.position.set(point.x, SELECTION.decalY, point.z);
   pingTimer = SELECTION.pingDuration;
 }

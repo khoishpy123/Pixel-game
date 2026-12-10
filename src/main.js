@@ -1,7 +1,8 @@
 // Entry point: renderer, camera rig, game loop, nối các module.
 import * as THREE from 'three';
-import { CAMERA, LOOP, ENTITIES, SQUAD, SAVE, MAP } from './config.js';
-import { createNewGame, findEntity } from './state.js';
+import { CAMERA, LOOP, ENTITIES, SQUAD, SAVE, MAP, RING } from './config.js';
+import { freeSpotOnSide } from './terrain.js';
+import { createNewGame, findEntity, moveTarget } from './state.js';
 import {
   initInput, isHeld, wasPressed, getMoveAxis, consumeWheel, consumeDragX, endInputFrame, getPointer,
 } from './input.js';
@@ -172,6 +173,46 @@ function groundPointAt(ndcX, ndcY) {
   return raycaster.intersectObject(getGroundMesh(), false)[0]?.point ?? null;
 }
 
+// Chuột trái nhấn xuống (trước SELECT lúc thả): trúng đất trống → Trưởng làng đi tới đó, giữ chuột thì đích bám
+// con trỏ (updatePointerFollow). Trúng thực thể / đang đặt công trình → không đi, để SELECT xử lý như cũ.
+function handleMovePress(cmd) {
+  if (state.buildMode) return;
+  const result = pick(cmd.ndcX, cmd.ndcY);
+  if (!result?.groundPoint) return;
+  const p = result.groundPoint;
+  showClickPing(p, 'move');
+  if (state.chief.status !== 'ALIVE') return;
+  state.cameraFocus = null; // đang xem xa bằng radar → camera về bám Trưởng làng như khi đi WASD
+  const q = mouseGoal(p);
+  state.chiefMoveTarget = moveTarget(q.x, q.z, { follow: true });
+}
+
+// Đang giữ chuột trái sau khi nhấn trên đất: đích đi bám theo con trỏ. Thả chuột → bỏ cờ follow (tới đích thì dừng).
+// WASD / Q / ngất / bắt đầu kênh xóa đích → thôi bám, kể cả khi vẫn giữ chuột.
+function updatePointerFollow() {
+  const t = state.chiefMoveTarget;
+  if (!t?.follow) return;
+  const ptr = getPointer();
+  if (!ptr.leftHeld) {
+    t.follow = false;
+    return;
+  }
+  const p = ptr.inside ? groundPointAt(ptr.ndcX, ptr.ndcY) : null;
+  if (!p) return;
+  const q = mouseGoal(p);
+  t.x = q.x;
+  t.z = q.z;
+}
+
+// Điểm trên đất → đích đi: trong bản đồ, bấm trúng vách đá thì lùi về phía Trưởng làng đang đứng
+function mouseGoal(p) {
+  const lim = MAP.halfSize;
+  const c = state.chief;
+  return freeSpotOnSide(
+    THREE.MathUtils.clamp(p.x, -lim, lim), THREE.MathUtils.clamp(p.z, -lim, lim), Math.hypot(c.x, c.z) < RING.radius,
+  );
+}
+
 function handleSelect(cmd) {
   // Đang đặt công trình: chuột trái = xây tại ô dưới con trỏ
   if (state.buildMode) {
@@ -180,8 +221,7 @@ function handleSelect(cmd) {
     return;
   }
   const result = pick(cmd.ndcX, cmd.ndcY);
-  state.selectedEntityId = result?.entityId ?? null;
-  if (result?.groundPoint) showClickPing(result.groundPoint);
+  state.selectedEntityId = result?.entityId ?? null; // đất trống: bỏ chọn (vòng ping + đi đã làm lúc nhấn, MOVE_PRESS)
   // Chuột trái vào điểm khai thác: chọn + bắt đầu khai thác (docs/gameplay.md › Điều khiển)
   const entity = findEntity(state, result?.entityId);
   if (entity && ENTITIES[entity.type].kind === 'node') state.commands.push({ type: 'HARVEST', id: entity.id });
@@ -256,7 +296,8 @@ function handleRadarFocus(cmd) {
 
 function processCommands() {
   for (const cmd of state.commands) {
-    if (cmd.type === 'SELECT') handleSelect(cmd);
+    if (cmd.type === 'MOVE_PRESS') handleMovePress(cmd);
+    else if (cmd.type === 'SELECT') handleSelect(cmd);
     else if (cmd.type === 'RADAR_FOCUS') handleRadarFocus(cmd);
     else if (cmd.type === 'TARGET') handleTarget(cmd);
     else if (SAVE_COMMANDS.has(cmd.type)) handleSaveCommand(cmd);
@@ -420,6 +461,7 @@ function runFrame(rawDt) {
   if (wasPressed('skipTime')) skipToNextPhase();
   if (wasPressed('build')) toggleBuildMenu(state);
   processCommands(); // raycast theo đúng khung hình người chơi vừa nhìn thấy
+  updatePointerFollow();
   if (state.buildMode) {
     const ptr = getPointer();
     const p = ptr.inside ? groundPointAt(ptr.ndcX, ptr.ndcY) : null;

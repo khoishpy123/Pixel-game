@@ -364,6 +364,7 @@ function faintChief(state) {
   c.moving = false;
   c.dashTimer = 0;
   dashRequest = null;
+  state.chiefMoveTarget = null;
   c.targetId = null;
   state.priorityTargetId = null;
   releaseHold(state, 'faint'); // đội rút về Đài như luật cũ, Trấn giữ tự tắt
@@ -419,15 +420,18 @@ function updateChief(state, dt, axis) {
     return; // đang lướt: không đi bộ, không đánh
   }
 
-  // Di chuyển theo camera: axis.y > 0 = lên màn hình
+  // Di chuyển theo camera: axis.y > 0 = lên màn hình. WASD luôn thắng và hủy đích đi bằng chuột.
   const yaw = state.camera.yaw;
   c.moving = axis.x !== 0 || axis.y !== 0;
   if (c.moving) {
+    state.chiefMoveTarget = null;
     const vx = Math.cos(yaw) * axis.x - Math.sin(yaw) * axis.y;
     const vz = -Math.sin(yaw) * axis.x - Math.cos(yaw) * axis.y;
     slideMove(c, c.x + vx * CHIEF.moveSpeed * dt, c.z + vz * CHIEF.moveSpeed * dt); // vành đá chặn, trượt dọc vách
     c.heading = Math.atan2(vx, vz);
     if (axis.x !== 0) c.facing = Math.sign(axis.x);
+  } else if (state.chiefMoveTarget) {
+    followMoveTarget(state, c, dt);
   }
 
   // Đánh thường: ưu tiên mục tiêu chuột phải, không thì quái gần nhất trong tầm
@@ -475,6 +479,38 @@ function dashDirection(state, c, axis, req) {
   return { x: Math.sin(c.heading), z: Math.cos(c.heading) };
 }
 
+// Đi bằng chuột trái: bước qua stepToward (vòng qua cửa ngõ). Tới nơi → bỏ đích (đang giữ chuột thì đứng chờ),
+// có act thì đẩy lệnh đó (economy.js kiểm tra lại tầm). Đi không được quá stuckSeconds → bỏ đích (act vẫn đẩy, để
+// economy.js báo "lại gần hơn").
+function followMoveTarget(state, c, dt) {
+  const t = state.chiefMoveTarget;
+  const def = CHIEF.clickMove;
+  const x0 = c.x;
+  const z0 = c.z;
+  const step = stepToward(c, t.x, t.z, CHIEF.moveSpeed * dt, t.stopAt);
+  const moved = Math.hypot(c.x - x0, c.z - z0);
+  if (!step) return arriveMoveTarget(state, t);
+  if (moved > 1e-4) {
+    c.moving = true;
+    c.heading = Math.atan2(step.dx, step.dz);
+    const yaw = state.camera.yaw;
+    const screenX = step.dx * Math.cos(yaw) - step.dz * Math.sin(yaw); // trục phải của camera = (cos yaw, −sin yaw)
+    if (Math.abs(screenX) > 0.1 * Math.hypot(step.dx, step.dz)) c.facing = Math.sign(screenX);
+  }
+  if (moved < CHIEF.moveSpeed * dt * def.minProgressRatio) t.stuck += dt;
+  else t.stuck = 0;
+  if (t.stuck >= def.stuckSeconds && !t.follow) arriveMoveTarget(state, t);
+}
+
+function arriveMoveTarget(state, t) {
+  if (t.follow) {
+    t.stuck = 0;
+    return;
+  }
+  state.chiefMoveTarget = null;
+  if (t.act) state.commands.push({ type: t.act.type, id: t.act.id, approached: true });
+}
+
 function startDash(state, c, axis) {
   const req = dashRequest;
   dashRequest = null;
@@ -493,6 +529,7 @@ function startDash(state, c, axis) {
   c.immuneTimer = def.immuneSeconds;
   c.dashCooldown = def.cooldown;
   c.heading = Math.atan2(c.dashDirX, c.dashDirZ);
+  state.chiefMoveTarget = null; // lướt hủy đích đi bằng chuột
   // Quay mặt theo hướng lướt trên màn hình (trục phải của camera = (cos yaw, −sin yaw))
   const yaw = state.camera.yaw;
   const screenX = c.dashDirX * Math.cos(yaw) - c.dashDirZ * Math.sin(yaw);

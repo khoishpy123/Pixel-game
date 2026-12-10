@@ -462,6 +462,8 @@ export function createNewGame() {
     // cameraView { cx, cz, corners: [{ x, z } ×4] } — tâm rig camera + 4 góc màn hình chiếu xuống đất (radar, nắng)
     cameraFocus: null,
     cameraView: null,
+    // Tạm thời (không lưu): đích đi bằng chuột trái của Trưởng làng — xem moveTarget()
+    chiefMoveTarget: null,
     events: [], // logic → ui/fx/audio; main.js xả 1 lần mỗi frame
     commands: [], // ui/input → logic
   };
@@ -528,4 +530,11 @@ export function isFogged(state, x, z) {
 
 export function campCleared(state, campId) {
   return !state.entities.some((e) => e.campId === campId && ENTITIES[e.type].kind === 'monster' && e.status !== 'DEAD');
+}
+
+// Đích đi bằng chuột của Trưởng làng (state.chiefMoveTarget, không lưu). stopAt: dừng khi còn cách đích chừng này;
+// act { type, id }: tới nơi thì đẩy lệnh này (kèm approached) — bấm mỏ / nút bệ, lồng, rương ở xa;
+// follow: đang giữ chuột trái → tới đích thì đứng chờ, không bỏ đích. stuck: giây đi không được (combat.js đếm).
+export function moveTarget(x, z, { stopAt = CHIEF.clickMove.arriveRadius, act = null, follow = false } = {}) {
+  return { x, z, stopAt, act, follow, stuck: 0 };
 }

@@ -114,6 +114,20 @@ export function pushOutOfRock(e, closed = 0) {
   }
 }
 
+// Điểm bấm chuột rơi vào vách đá: kéo theo bán kính về phía của Trưởng làng (inside = trong làng) tới chỗ trống
+// gần nhất, để Trưởng làng đi tới sát vách thay vì đi vòng qua cửa sang phía bên kia. Không phải đá thì giữ nguyên.
+export function freeSpotOnSide(x, z, inside, closed = 0) {
+  if (!isBlocked(x, z, closed)) return { x, z };
+  const r = Math.hypot(x, z) || 1;
+  const sign = inside ? -1 : 1;
+  for (let d = RING.pushOutStep; d <= RING.pushOutMax; d += RING.pushOutStep) {
+    const nx = x + (x / r) * sign * d;
+    const nz = z + (z / r) * sign * d;
+    if (!isBlocked(nx, nz, closed)) return { x: nx, z: nz };
+  }
+  return { x, z };
+}
+
 // ---------- Chỉ đường qua cửa ----------
 
 // 4 cửa: (dx, dz) hướng ra ngoài, (lx, lz) trục ngang (luôn là +x hoặc +z, khớp ô cửa ở isGateCellCenter);
