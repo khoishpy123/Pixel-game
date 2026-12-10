@@ -6,13 +6,14 @@
 import { SAVE, GAME_VERSION, KEY_HELP } from './config.js';
 import { listSlots, startFreshSlot, deleteSlot, restoreSlotBackup } from './storage.js';
 import { getVolumes, setVolume, getAudioMode, cycleAudioMode } from './audio.js';
-import { openSaveAction, closeSavePanel } from './ui.js';
+import { openSaveAction, closeSavePanel, getAlwaysShowNames, toggleAlwaysShowNames } from './ui.js';
 import { getQuality, cycleQuality, getPostFxChoice, cyclePostFx, getTiltShiftChoice, toggleTiltShift } from './quality.js';
 
 const AUDIO_MODE_LABEL = { all: 'Bật nhạc nền và hiệu ứng', sfx: 'Tắt nhạc nền', off: 'Tắt hết' };
 const QUALITY_LABEL = { full: 'Đầy đủ', light: 'Nhẹ (máy yếu)' };
 const POSTFX_LABEL = { off: 'Tắt', smooth: 'Bloom mượt', pixel: 'Bloom pixel' };
 const onOff = (on) => (on ? 'Bật' : 'Tắt');
+const namesLabel = (always) => (always ? 'Luôn hiện' : 'Khi rê chuột');
 const VOLUME_ROWS = [['master', 'Âm lượng tổng'], ['music', 'Nhạc nền'], ['sfx', 'Hiệu ứng']];
 
 const GUIDE_HTML = `
@@ -51,6 +52,7 @@ function settingsHtml() {
     <div class="vol-row"><span>Đồ họa</span><button data-menu="graphics">${QUALITY_LABEL[getQuality()]}</button></div>
     <div class="vol-row"><span>Hậu kỳ</span><button data-menu="postfx">${POSTFX_LABEL[getPostFxChoice()]}</button></div>
     <div class="vol-row"><span>Tilt-shift</span><button data-menu="tiltshift">${onOff(getTiltShiftChoice())}</button></div>
+    <div class="vol-row"><span>Tên dân / lính (phím N)</span><button data-menu="names">${namesLabel(getAlwaysShowNames())}</button></div>
     <p class="muted">Nhẹ: tắt bụi cỏ, sương sát đất, hạt bay, bớt đèn đêm, hậu kỳ, giảm độ phân giải, hợp với máy yếu.</p>`;
 }
 
@@ -222,6 +224,8 @@ export function runMainMenu({ readOnly = false } = {}) {
         b.textContent = POSTFX_LABEL[cyclePostFx()];
       } else if (what === 'tiltshift') {
         b.textContent = onOff(toggleTiltShift());
+      } else if (what === 'names') {
+        b.textContent = namesLabel(toggleAlwaysShowNames());
       }
     };
 
@@ -252,6 +256,7 @@ export function initPauseMenu(state) {
     else if (what === 'graphics') b.textContent = QUALITY_LABEL[cycleQuality()];
     else if (what === 'postfx') b.textContent = POSTFX_LABEL[cyclePostFx()];
     else if (what === 'tiltshift') b.textContent = onOff(toggleTiltShift());
+    else if (what === 'names') b.textContent = namesLabel(toggleAlwaysShowNames());
     else if (what === 'export' || what === 'import' || what === 'backup') openSaveAction(pauseState, what);
     else if (what === 'quit') {
       pauseState.commands.push({ type: 'QUIT_TO_MENU' });

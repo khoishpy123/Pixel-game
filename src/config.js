@@ -2,7 +2,7 @@
 // Các chỉ số dưới đây đã được người dùng chốt (2026-12-08); luật gameplay ở docs/gameplay.md.
 
 export const GAME_VERSION = '1.3.0'; // phiên bản phát hành (CHANGELOG.md), hiện ở màn hình chính; khác SAVE_VERSION
-export const SAVE_VERSION = 11; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor); 8: Cổ Vật Tinh Thạch (state.relics); 9: 5 loại quái mới (trại chưa đánh đổi đội hình); 10: 4 phế tích tái thiết ở Vùng 1; 11: Đền Tinh Thạch (phế tích Vùng 2, sinh vật phẩm)
+export const SAVE_VERSION = 12; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor); 8: Cổ Vật Tinh Thạch (state.relics); 9: 5 loại quái mới (trại chưa đánh đổi đội hình); 10: 4 phế tích tái thiết ở Vùng 1; 11: Đền Tinh Thạch (phế tích Vùng 2, sinh vật phẩm); 12: tên riêng dân / lính (name), vùng đã khám phá (state.discovered)
 
 // Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
 export const DEBUG_TEST_SQUAD = false;
@@ -52,6 +52,7 @@ export const KEYBINDS = {
   audio: ['KeyM'], // đổi chế độ âm thanh: tất cả → tắt nhạc → tắt hết
   cancel: ['Escape'], // hủy chế độ đặt công trình; không đang xây thì mở / đóng menu tạm dừng
   hud: ['KeyU'], // ẩn / hiện toàn bộ HUD (ngắm cảnh)
+  names: ['KeyN'], // luôn hiện tên dân / lính trên đầu ↔ chỉ hiện khi rê chuột
   help: ['Tab'], // giữ để xem bảng phím tắt (như nút [?] góc dưới phải)
 };
 
@@ -66,6 +67,8 @@ export const KEY_HELP = [
   ['Q / E', 'Cổ Vật (rèn ở Lò Rèn): Q lướt né đòn, E cắm Cọc Tiêu hồi máu'],
   ['B', 'Bảng xây dựng'],
   ['Bấm radar', 'Xem xa chỗ đó; đi WASD để quay về'],
+  ['N', 'Luôn hiện tên dân / lính (mặc định: rê chuột mới hiện)'],
+  ['Nút < mép phải', 'Danh sách nhân lực: bấm tên để camera tới người đó'],
   ['Z / C, giữ chuột giữa', 'Xoay camera'],
   ['Lăn chuột', 'Phóng to / thu nhỏ'],
   ['U', 'Ẩn / hiện HUD để ngắm cảnh'],
@@ -645,6 +648,56 @@ export const UI = {
   hudRestoreHintSeconds: 3, // phím U ẩn HUD: dòng nhắc "nhấn U để hiện lại" hiện bấy nhiêu giây
 };
 
+// Tên riêng của dân làng và binh lính (sau 1.3). Gán lúc sinh ra (addEntity / ván mới), lưu trong save (trường `name`);
+// dân thành lính giữ nguyên tên. Chọn tên theo id (băm) rồi dò tới tên chưa ai dùng → mỗi ván đa dạng mà vẫn cố định;
+// dùng hết danh sách thì đánh số ("Rêu 2").
+export const UNIT_NAMES = {
+  kinds: ['villager', 'soldier'], // loại thực thể (ENTITIES.kind) có tên riêng
+  pool: [
+    'Rêu', 'Đá Cuội', 'Sỏi', 'Mầm', 'Nấm', 'Hổ Phách', 'Sương', 'Lá Non', 'Cỏ May', 'Đom Đóm', 'Suối', 'Gió',
+    'Than', 'Thông', 'Sồi', 'Dương Xỉ', 'Hạt Dẻ', 'Bấc', 'Mây', 'Rơm', 'Bèo', 'Củ Mài', 'Lam', 'Đồng',
+  ],
+  // Nhãn tên pixel trên đầu (DOM, font VT323 của HUD): rê chuột vào đơn vị thì hiện; phím N / Cài đặt: luôn hiện
+  label: {
+    height: 2.1, // m — sát trên đầu (sprite người 32 px = 2 m)
+    carryHeight: 2.8, // m — dân đang mang hàng: trên icon nguyên liệu (HAUL.iconHeight)
+    hoverHz: 10, // dò con trỏ (raycast) bấy nhiêu lần mỗi giây
+    storageKey: 'lrtt-unit-names', // localStorage: '1' = luôn hiện
+  },
+};
+
+// Ngăn kéo Danh sách Nhân lực ở mép phải (ui.js): mặc định thu gọn, bấm < / > để mở / đóng.
+// Bấm tên → camera xem xa bám theo người đó + mở thẻ (lệnh FOCUS_UNIT, main.js); đi WASD thì camera về Trưởng Làng.
+export const ROSTER = {
+  refreshSeconds: 0.25, // đang mở: cập nhật trạng thái bấy lâu một lần
+  status: {
+    idle: 'Rảnh rỗi',
+    waiting: 'Chờ chỗ ở',
+    resting: 'Nghỉ ở Đài', // bị quái đánh → chạy về Đài hồi máu
+    garden: 'Vườn Nấm',
+    haul: 'Khuân vác', // + tên nguyên liệu khi đang ở điểm khai thác
+    squad: 'Đội hình',
+    hold: 'Trấn giữ',
+    patrol: 'Tuần tra',
+    down: 'Đã ngã',
+  },
+};
+
+// Dải chữ dẫn chuyện khi Trưởng Làng lần đầu bước vào một vùng / hang Boss (sau 1.3). Đã khám phá lưu ở
+// state.discovered (mảng id). economy.js dò mỗi frame → sự kiện areaDiscovered → ui.js hiện dải dưới khung Áp Lực Sương.
+export const DISCOVERY = {
+  bannerSeconds: 4.5, // hiện rõ bấy lâu rồi mờ dần
+  fadeSeconds: 1.2,
+  areas: [
+    // zone: bước vào vùng (theo ZONES); lair: tới gần hang Boss trong radius m (TẠM). Hang xét trước vùng.
+    { id: 'zone-1', zone: 1, text: 'Tán lá dày nuốt mất nắng, rêu phủ kín những thân cây già. Trong bóng râm có gì đó đang dõi theo.' },
+    { id: 'zone-2', zone: 2, text: 'Vách đá lạnh lấp lánh Lam Thạch, tiếng bước chân vọng mãi giữa những khe nứt sâu hun hút.' },
+    { id: 'zone-3', zone: 3, text: 'Sương tím đặc quánh như hơi thở của khu rừng. Ánh sáng ở đây hiếm hoi và yếu ớt.' },
+    { id: 'lair-golem', lair: 'golem', name: 'Hang Golem Đá', radius: 12, text: 'Mặt đất rung lên theo từng nhịp thở nặng nề. Một khối đá khổng lồ canh giữ nơi này.' },
+    { id: 'lair-ancient-tree', lair: 'ancient-tree', name: 'Gốc Cổ Thụ Hắc Ám', radius: 12, text: 'Rễ đen trườn trên đất như mạch máu. Trái tim của màn sương đang đập ở đây.' },
+  ],
+};
+
 // Radar góc trên phải (minimap.js, canvas 2D — không thêm draw call WebGL). Radar xoay theo camera: lên radar = lên
 // màn hình (khớp WASD). Sương theo đúng isFogged() nên radar không lộ trại quái. Bấm / kéo trên radar = xem xa.
 export const MINIMAP = {
@@ -968,6 +1021,7 @@ export const MONSTER_ARMOR = { byLevel: { 0: 0, 1: 1, 2: 2, 3: 3 } };
 // ---------- Lưu game (storage.js) ----------
 
 export const SAVE = {
+  maxNameLength: 24, // tên riêng dân / lính dài hơn (Save Code sửa tay) thì cắt bớt khi nạp
   dbName: 'lang-reu-tinh-thach', // IndexedDB; thêm ?saveDb=tên vào URL để dùng DB riêng khi kiểm thử
   storeName: 'saves',
   slots: [1, 2, 3], // M5: 3 ô lưu độc lập (khóa IndexedDB); save của bản 1 ô (M3–M4) vốn nằm ở khóa 1 → thành Ô 1
@@ -980,6 +1034,7 @@ export const SAVE = {
     'built', 'towerLit', 'chestOpened', 'cageOpened', 'forged', 'crafted', 'cloakForged', 'recruited', 'starUp', 'revive',
     'raidAlarm', 'raidWon', 'raidLost', 'fenceBroken', 'coreUpgraded', 'bossKilled', 'coreSocketed',
     'challengeStarted', 'challengeWaveWon', 'challengeEnded', 'relicForged', 'produceCollected',
+    'areaDiscovered',
   ],
 };
 

@@ -4,7 +4,7 @@ Phiên bản phát hành ghi ở `GAME_VERSION` (`src/config.js`, hiện ở mà
 
 ## Chưa phát hành
 
-Quái mới và AI chống thả diều, suối & cầu gỗ, phế tích tái thiết, Đền Tinh Thạch. Save lên bản 11; save cũ mở bình thường (trại chưa đụng tới được đổi sang đội hình quái mới, phế tích được thêm vào Vùng 1 và Vùng 2).
+Quái mới và AI chống thả diều, suối & cầu gỗ, phế tích tái thiết, Đền Tinh Thạch, tên riêng cho dân / lính và danh sách nhân lực. Save lên bản 12; save cũ mở bình thường (trại chưa đụng tới được đổi sang đội hình quái mới, phế tích được thêm vào Vùng 1 và Vùng 2, dân / lính cũ được đặt tên).
 
 ### Quái mới (thay một phần Bọ Rêu, số con mỗi trại và mỗi đợt không đổi)
 - **Nhện Phun Tơ** (Vùng 1): đứng xa 4–5 m bắn tơ, trúng thì chậm 35% trong 2,5 giây (cả Trưởng làng và lính). Lúc lướt `Q` không bị chậm.
@@ -38,6 +38,14 @@ Quái mới và AI chống thả diều, suối & cầu gỗ, phế tích tái t
 ### Dễ nhìn hơn
 - Điểm thu hoạch (Gỗ, Đá, Vườn Nấm, mỏ đã thắp trụ) còn hàng hiện viền pixel vàng nhạt khi Trưởng làng đến gần (`5 m`); đứng trong tầm khai thác thì viền đậm hơn và lấp lánh. Ban đêm viền sáng rõ hơn. Điểm đã cạn vẫn xám, không có viền.
 - Radar hiện ô nhỏ cho điểm khai thác, màu theo tài nguyên (gỗ nâu cam, đá trắng, nấm hồng, quặng theo màu quặng); cạn thì xám.
+
+### Dân làng có tên
+- Mỗi dân làng và binh lính có **tên riêng** (Rêu, Đá Cuội, Sỏi, Mầm, Hổ Phách…); dân được chiêu mộ thành lính giữ nguyên tên. Tên hiện trên thẻ thông tin và trong thông báo (vd. *Rêu (Kiếm Sĩ) lên 3★*).
+- **Rê chuột** vào dân / lính hiện nhãn tên pixel trên đầu. Phím `N` (hoặc Cài đặt › *Tên dân / lính*) để **luôn hiện** tên của mọi người.
+- **Danh sách Nhân lực** ở mép phải (nút `<`, mặc định thu gọn, hiện tổng số người): mở ra thấy từng dân làng và lính kèm trạng thái — *Rảnh rỗi*, *Khuân vác · Gỗ Sồi*, *Vườn Nấm*, *Chờ chỗ ở*, *Nghỉ ở Đài*, *Đội hình*, *Trấn giữ*, *Tuần tra*, *Đã ngã*. Bấm tên: camera bám theo người đó và mở thẻ của họ; đi `WASD` thì camera về Trưởng Làng. Đang mở danh sách thì thẻ thông tin lùi sang trái.
+
+### Khám phá
+- Lần đầu Trưởng Làng bước vào **Vùng 1, 2, 3** hoặc tới gần **hang Golem Đá / gốc Cổ Thụ Hắc Ám**, một dải chữ dẫn chuyện hiện ở phía trên màn hình rồi mờ dần sau 4,5 giây. Save cũ: những vùng đã thắp trụ, vùng đang đứng và hang Boss đã hạ coi như đã khám phá.
 
 ### Giao diện
 - Bảng xây dựng (`B`): rê chuột vào một công trình hiện chú thích bên phải — công dụng, hiệu ứng / chỉ số (vd. sức chứa nhà, tầm bắn Chòi Canh, máu Hàng Rào theo cấp raid) và điều kiện (giá kèm phần còn thiếu, số đã xây / tối đa, chỗ được đặt). Dòng xám cũng hiện chú thích để biết vì sao chưa xây được.

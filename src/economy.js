@@ -8,7 +8,7 @@ import {
 import {
   findEntity, campCleared, addEntity, removeEntity, sectorOf, isSectorLit, nodeMaxStock, nodeRegenSeconds,
   populationOf, capacityOf, isNodeWorkable, maxHpOf, newId, rollLoot, isSoldier, squadCap, squadCount, fillSquad, fenceMaxHp,
-  moveTarget,
+  moveTarget, undiscoveredAreaAt,
 } from './state.js';
 import { stepToward, isRingCellAt, GATES, gatePoint } from './terrain.js';
 import { rectHitsStream } from './decor.js';
@@ -751,7 +751,7 @@ function recruit(state, soldierType) {
   payCost(state, TRAINING.recruitCost);
   removeEntity(state, v.id);
   const squad = squadCount(state) < squadCap(state);
-  const s = addEntity(state, { id: newId(state, soldierType), type: soldierType, x: v.x, z: v.z, squad });
+  const s = addEntity(state, { id: newId(state, soldierType), type: soldierType, x: v.x, z: v.z, squad, name: v.name }); // giữ tên dân
   state.events.push({ type: 'recruited', id: s.id, soldierType, squad, x: s.x, z: s.z });
 }
 
@@ -934,4 +934,16 @@ export function updateEconomy(state, dt) {
   updateProducers(state, dt);
   updateVillagers(state, dt);
   updateChannel(state, dt);
+  updateDiscovery(state);
+}
+
+// Trưởng Làng lần đầu bước vào một vùng / tới gần hang Boss → ghi nhớ + sự kiện cho ui.js (dải chữ dẫn chuyện).
+// Mỗi frame tối đa 1 khu; vào thẳng vùng sâu thì các vùng bên trong lần lượt hiện ở các frame sau (ui.js xếp hàng).
+function updateDiscovery(state) {
+  const c = state.chief;
+  if (c.status !== 'ALIVE') return;
+  const area = undiscoveredAreaAt(state, c.x, c.z);
+  if (!area) return;
+  state.discovered.push(area.id);
+  state.events.push({ type: 'areaDiscovered', id: area.id });
 }

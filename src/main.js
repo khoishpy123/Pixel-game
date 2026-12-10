@@ -1,8 +1,8 @@
 // Entry point: renderer, camera rig, game loop, nối các module.
 import * as THREE from 'three';
-import { CAMERA, LOOP, ENTITIES, SQUAD, SAVE, MAP, RING } from './config.js';
+import { CAMERA, LOOP, ENTITIES, SQUAD, SAVE, MAP, RING, UNIT_NAMES } from './config.js';
 import { freeSpotOnSide } from './terrain.js';
-import { createNewGame, findEntity, moveTarget } from './state.js';
+import { createNewGame, findEntity, moveTarget, hasUnitName } from './state.js';
 import {
   initInput, isHeld, wasPressed, getMoveAxis, consumeWheel, consumeDragX, endInputFrame, getPointer,
 } from './input.js';
@@ -27,7 +27,7 @@ import {
 import {
   initUI, toggleDebug, toggleBuildMenu, closeBuildMenu, isBuildMenuOpen, isSavePanelOpen, closeSavePanel, updateUI, updateSafeUI,
   toggleHud, setHelpHeld, isHelpOpen, closeHelp,
-  showRecovery, showOtherTab,
+  showRecovery, showOtherTab, updateNameLabels, getAlwaysShowNames, toggleAlwaysShowNames,
 } from './ui.js';
 import { runMainMenu, initPauseMenu, isPaused, openPause, pauseBack, quitFailed } from './menu.js';
 import { initFx, handleFxEvents, updateFx, getTimeScale, getShakeOffset } from './fx.js';
@@ -294,11 +294,71 @@ function handleRadarFocus(cmd) {
   state.cameraFocus = { x: THREE.MathUtils.clamp(cmd.x, -lim, lim), z: THREE.MathUtils.clamp(cmd.z, -lim, lim) };
 }
 
+// Bấm tên trong ngăn kéo Nhân lực (ui.js): camera xem xa bám theo người đó + mở thẻ; đi WASD thì về Trưởng làng
+function handleFocusUnit(cmd) {
+  const e = findEntity(state, cmd.id);
+  if (!e || !hasUnitName(e)) return;
+  state.cameraFocus = { x: e.x, z: e.z, followId: e.id };
+  state.selectedEntityId = e.id;
+}
+
+// Xem xa đang bám theo một người (FOCUS_UNIT): cập nhật điểm nhìn theo vị trí của họ; mất người đó thì đứng yên tại chỗ
+function updateFocusFollow() {
+  const f = state.cameraFocus;
+  if (!f?.followId) return;
+  const e = findEntity(state, f.followId);
+  if (!e) {
+    f.followId = null;
+    return;
+  }
+  f.x = e.x;
+  f.z = e.z;
+}
+
+// ---------- Nhãn tên trên đầu dân / lính (rê chuột, hoặc luôn hiện — phím N / Cài đặt) ----------
+let hoverTimer = 0;
+let hoverId = null;
+const labelPos = new THREE.Vector3();
+
+// Dò con trỏ UNIT_NAMES.label.hoverHz lần/giây (raycast như khi bấm chọn, bỏ pixel trong suốt)
+function updateHover(rawDt) {
+  hoverTimer -= rawDt;
+  if (hoverTimer > 0) return;
+  hoverTimer = 1 / UNIT_NAMES.label.hoverHz;
+  const ptr = getPointer();
+  if (!ptr.inside || state.buildMode) {
+    hoverId = null;
+    return;
+  }
+  const id = pick(ptr.ndcX, ptr.ndcY)?.entityId;
+  hoverId = hasUnitName(findEntity(state, id)) ? id : null;
+}
+
+// Vị trí màn hình (px) của các nhãn cần hiện → ui.js vẽ (ui.js không giữ camera)
+function nameLabels() {
+  const always = getAlwaysShowNames();
+  const out = [];
+  if (!always && !hoverId) return out;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  for (const e of state.entities) {
+    if (!e.name || e.status === 'DEAD') continue;
+    const hovered = e.id === hoverId;
+    if (!always && !hovered) continue;
+    const above = e.carryAmount > 0 ? UNIT_NAMES.label.carryHeight : UNIT_NAMES.label.height;
+    labelPos.set(e.x, above, e.z).project(camera);
+    if (labelPos.z > 1 || Math.abs(labelPos.x) > 1.05 || Math.abs(labelPos.y) > 1.05) continue; // ngoài khung hình
+    out.push({ id: e.id, name: e.name, x: ((labelPos.x + 1) / 2) * w, y: ((1 - labelPos.y) / 2) * h, hovered });
+  }
+  return out;
+}
+
 function processCommands() {
   for (const cmd of state.commands) {
     if (cmd.type === 'MOVE_PRESS') handleMovePress(cmd);
     else if (cmd.type === 'SELECT') handleSelect(cmd);
     else if (cmd.type === 'RADAR_FOCUS') handleRadarFocus(cmd);
+    else if (cmd.type === 'FOCUS_UNIT') handleFocusUnit(cmd);
     else if (cmd.type === 'TARGET') handleTarget(cmd);
     else if (SAVE_COMMANDS.has(cmd.type)) handleSaveCommand(cmd);
     else {
@@ -324,6 +384,7 @@ function simulate(gameDt, axis) {
 
 function updateCameraRig(dt) {
   const follow = 1 - Math.exp(-CAMERA.followLerp * dt);
+  updateFocusFollow();
   const target = state.cameraFocus ?? state.chief; // đang xem xa bằng radar thì lướt tới chỗ đó
   rig.position.x += (target.x - rig.position.x) * follow;
   rig.position.z += (target.z - rig.position.z) * follow;
@@ -447,6 +508,7 @@ function runFrame(rawDt) {
   if (wasPressed('cancel')) handleEscape();
   if (wasPressed('debug')) toggleDebug();
   if (wasPressed('hud')) toggleHud();
+  if (wasPressed('names')) state.events.push({ type: 'namesMode', always: toggleAlwaysShowNames() }); // ui.js báo
   setHelpHeld(isHeld('help') && !isPaused()); // giữ Tab: bảng phím tắt
   if (wasPressed('audio')) state.events.push({ type: 'audioMode', mode: cycleAudioMode() }); // ui.js báo chế độ mới
   syncQuality();
@@ -483,6 +545,8 @@ function runFrame(rawDt) {
   updateBillboards(state.camera.yaw);
   resetRenderInfo();
   renderFrame(dt);
+  updateHover(rawDt);
+  updateNameLabels(nameLabels());
 
   updateUI(state, rawDt, renderer.info);
   autoSave(state, rawDt); // cột mốc trong state.events → lưu ngay; không thì mỗi 60 giây (giờ thật, không kẹp)
