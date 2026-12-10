@@ -2660,12 +2660,14 @@ const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
-// items: [{ x, z, scale }] — gọi lại mỗi khi cameraYaw đổi để mọi cây quay về phía camera.
+// items: [{ x, z, scale, scaleX? }] — gọi lại mỗi khi cameraYaw đổi để mọi cây quay về phía camera.
+// scaleX (tùy chọn): nhân thêm bề ngang (vd. tường vành đai thu hẹp để hai sườn vòng tròn không chồng mép).
 export function setSpriteInstances(mesh, items, yaw) {
   _q.setFromAxisAngle(_up, yaw);
   items.forEach((it, i) => {
     _p.set(it.x, 0, it.z);
     _s.setScalar(it.scale);
+    if (it.scaleX) _s.x *= it.scaleX;
     mesh.setMatrixAt(i, _m.compose(_p, _q, _s));
   });
   mesh.instanceMatrix.needsUpdate = true;

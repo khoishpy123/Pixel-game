@@ -198,6 +198,7 @@ export const RING = {
     stakeGateClear: 8,
     jitter: 0.4,
     scale: [0.95, 1.08],
+    widthScale: 0.85, // nhân bề ngang mảnh tường (chiều cao giữ nguyên): hai sườn trái / phải vòng tròn không chồng mép bậc thang
   },
   treeClearBand: [21.5, 28.5], // không mọc cây trong dải này
   treeClearGate: 4, // m — không mọc cây quanh trục cửa (theo trục ngang), trong dải bán kính treeClearGateRadial
