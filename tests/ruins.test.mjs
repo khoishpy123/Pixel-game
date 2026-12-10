@@ -12,7 +12,7 @@ beforeEach(() => {
 });
 afterEach(() => restoreRandom());
 
-const rich = (s) => Object.assign(s.storage, { wood: 500, stone: 500 });
+const rich = (s) => Object.assign(s.storage, { wood: 500, stone: 500, bluestone: 500 });
 const ruins = (s) => s.entities.filter((e) => ENTITIES[e.type].kind === 'ruin');
 const litAll = (s) => entitiesOf(s, 'pedestal').forEach((p) => { p.tower = 'LIT'; });
 // Trưởng làng đứng cạnh phế tích (trong tầm tái thiết), trại quái khu đó đã dọn
@@ -24,7 +24,7 @@ function standBy(s, ruin) {
 
 test('ván mới: 4 phế tích ở Vùng 1, mỗi khu 1 cái, dựng lại thành công trình có trong bảng xây', () => {
   const s = newGame();
-  const list = ruins(s);
+  const list = ruins(s).filter((r) => r.type !== 'ruinShrine');
   assert.equal(list.length, 4);
   assert.deepEqual(list.map((r) => r.sectorId).sort(), ['z1-s0', 'z1-s1', 'z1-s2', 'z1-s3']);
   for (const r of list) {
@@ -72,6 +72,24 @@ test('lý do chặn tái thiết: sương → giới hạn → kho → xa', () =
   s.storage.stone = 500;
   Object.assign(s.chief, { x: 0, z: 0 });
   assert.equal(ruinBlockReason(s, forge), 'far');
+});
+
+test('Đền Tinh Thạch Vỡ: 1 cái ở Vùng 2, giá cố định, dựng lại thành Đền (không có trong bảng xây)', () => {
+  const s = newGame();
+  const shrine = ruins(s).find((r) => r.type === 'ruinShrine');
+  assert.equal(shrine.id, 'ruin-z2-s3');
+  assert.equal(BUILD.buildings.crystalShrine.inMenu, false);
+  assert.deepEqual(ruinCost(shrine), { wood: 60, stone: 60, bluestone: 10 });
+  litAll(s);
+  Object.assign(s.storage, { wood: 100, stone: 100, bluestone: 20 });
+  standBy(s, shrine);
+  s.commands.push({ type: 'RESTORE_RUIN', id: shrine.id });
+  const built = step(s).find((e) => e.type === 'built');
+  assert.equal(built?.building, 'crystalShrine');
+  assert.deepEqual([s.storage.wood, s.storage.stone, s.storage.bluestone], [40, 40, 10]);
+  s.commands.push({ type: 'BUILD_MODE', building: 'crystalShrine' });
+  step(s);
+  assert.equal(s.buildMode, null, 'không mở bảng xây cho Đền');
 });
 
 test('chi phí tái thiết = 60% giá xây mới, làm tròn', () => {
@@ -136,9 +154,28 @@ test('migrate save v9 → v10: thêm phế tích, bỏ qua chỗ đã có công 
   d.entities.push({ ...S.createEntity({ id: 'house-1', type: 'house', x: site.x + 1, z: site.z - 1 }) });
   const back = hydrate(d);
   const got = back.entities.filter((e) => ENTITIES[e.type].kind === 'ruin').map((e) => e.type).sort();
-  assert.deepEqual(got, ['ruinForge', 'ruinHouse', 'ruinTower']);
+  assert.deepEqual(got, ['ruinForge', 'ruinHouse', 'ruinShrine', 'ruinTower']);
   // save bản mới đã tái thiết hết thì không thêm lại
   const d2 = JSON.parse(JSON.stringify(serialize(s)));
   d2.entities = d2.entities.filter((e) => ENTITIES[e.type].kind !== 'ruin');
   assert.equal(hydrate(d2).entities.filter((e) => ENTITIES[e.type].kind === 'ruin').length, 0);
+});
+
+test('Đền Tinh Thạch: 8 phút kết tinh 1 Tinh Thạch Hồi Sinh, giữ tối đa 3, nhận từ xa vào túi vật phẩm', () => {
+  const s = newGame();
+  const shrine = S.addEntity(s, { id: 'crystalShrine-1', type: 'crystalShrine', x: 24, z: 58 });
+  const p = ENTITIES.crystalShrine.produces;
+  assert.deepEqual([p.item, p.seconds, p.cap], ['reviveCrystal', 480, 3]);
+  const before = s.items.reviveCrystal;
+  const { events } = run(s, p.seconds + 1, () => false, 0.5);
+  assert.equal(shrine.stored, 1);
+  assert.ok(events.some((e) => e.type === 'produced' && e.stored === 1));
+  run(s, p.seconds * 4, () => false, 0.5);
+  assert.equal(shrine.stored, 3, 'đầy thì dừng');
+  assert.equal(shrine.produceTimer, 0);
+  s.commands.push({ type: 'COLLECT_PRODUCE', id: shrine.id });
+  const ev = step(s);
+  assert.equal(s.items.reviveCrystal, before + 3);
+  assert.equal(shrine.stored, 0);
+  assert.ok(ev.some((e) => e.type === 'produceCollected'));
 });

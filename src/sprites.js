@@ -374,6 +374,22 @@ function breakTop(p, x0, x1, y0, edge) {
   }
 }
 
+// Nền 2 bậc đá của Đền (đỉnh bậc trên ở hàng oy + 32, đáy ở oy + 43)
+function shrineSteps(p, S, oy = 0) {
+  p.block(2, oy + 38, 60, 5, S, { top: true });
+  p.block(6, oy + 33, 52, 5, S, { top: true });
+  for (const x of [12, 24, 36, 48]) p.px(x, oy + 40, S[1]);
+  for (const x of [17, 31, 45]) p.px(x, oy + 35, S[1]);
+}
+
+// Cột đá có đầu cột và chân cột, rộng 7 px, từ hàng y0 tới y1
+function shrineColumn(p, x, y0, y1, S) {
+  p.block(x + 1, y0 + 2, 5, y1 - y0 - 3, S);
+  p.rect(x + 3, y0 + 3, 1, y1 - y0 - 5, S[1]); // rãnh cột
+  p.block(x, y0, 7, 2, S, { top: true });
+  p.block(x, y1 - 1, 7, 2, S);
+}
+
 // Mảnh mái sập nằm nghiêng: hàng y0..y1, mép trái lùi dần lên trên, rộng w; vân ngói mỗi 3 hàng
 function fallenRoof(p, x0, y0, y1, w, [dark, shade, base, light]) {
   for (let y = y0; y <= y1; y++) {
@@ -2145,6 +2161,63 @@ const SPRITES = {
       p.pts([[9, 19], [10, 18], [14, 20], [20, 18], [27, 19], [38, 18], [45, 20], [55, 19], [7, 30], [56, 33], [43, 9], [45, 8]],
         WALL_MOSS[2]);
       p.pts([[10, 17], [21, 17], [39, 17], [44, 8], [56, 32]], WALL_MOSS[3]);
+    },
+  },
+  // Đền Tinh Thạch Vỡ: nền bậc đá, cột gãy / cột đổ, tinh thể lớn nứt tắt trên bệ giữa
+  ruinShrine: {
+    w: 64,
+    h: 44,
+    draw(p) {
+      const S = WALL_STONE;
+      wallShadow(p, 3, 62, 43);
+      shrineSteps(p, S);
+      // cột sau trái còn đứng, cột sau phải gãy cụt
+      shrineColumn(p, 10, 12, 32, S);
+      breakTop(p, 10, 17, 11, (x) => 13 + ((x * 5) % 3));
+      shrineColumn(p, 46, 25, 32, S);
+      breakTop(p, 46, 53, 24, (x) => 26 + ((x * 3) % 4));
+      // cột đổ nằm ngang trước bậc
+      p.block(30, 37, 26, 5, S, { top: true });
+      for (const x of [35, 41, 47, 53]) p.rect(x, 38, 1, 3, S[1]);
+      p.orb(56, 39.5, 3, 2.6, S);
+      // bệ giữa + tinh thể lớn nứt, tắt màu (không phát sáng)
+      p.block(25, 24, 14, 8, S, { top: true });
+      for (let y = 8; y <= 23; y++) {
+        const half = Math.max(1, Math.round(y < 14 ? (y - 7) * 0.8 : 5 - (y - 14) * 0.15));
+        p.rect(32 - half, y, half, 1, RUIN_CRYSTAL[1]);
+        p.rect(32, y, half, 1, RUIN_CRYSTAL[2]);
+        p.px(32 + half - 1, y, RUIN_CRYSTAL[3]);
+      }
+      p.pts([[31, 12], [32, 13], [31, 14], [33, 16], [32, 17], [33, 18], [31, 20]], RUIN_CRYSTAL[0]); // vết nứt
+      p.clear(34, 8, 3, 4); // mẻ đỉnh
+      p.rect(36, 29, 3, 2, RUIN_CRYSTAL[1]); // mảnh vỡ rơi
+      p.px(23, 31, RUIN_CRYSTAL[2]);
+      // rêu phủ bậc, đỉnh cột, chân bệ
+      p.pts([[4, 33], [5, 33], [9, 32], [18, 33], [22, 32], [44, 33], [58, 33], [11, 12], [13, 13], [47, 25], [50, 26],
+        [26, 24], [37, 24], [31, 37], [40, 37]], WALL_MOSS[2]);
+      p.pts([[5, 32], [12, 12], [48, 25], [27, 24], [32, 37]], WALL_MOSS[3]);
+    },
+  },
+  // Đền Tinh Thạch (đã tái thiết): 4 cột đỡ mái đá, tinh thể lam ngọc sáng trên bệ giữa (bắt Bloom)
+  crystalShrine: {
+    w: 64,
+    h: 64,
+    draw(p) {
+      const S = WALL_STONE;
+      wallShadow(p, 3, 62, 63);
+      // bậc đá như đền vỡ nhưng lùi xuống 20 px (sprite cao hơn)
+      shrineSteps(p, S, 20);
+      for (const x of [6, 18, 39, 51]) shrineColumn(p, x, 14, 40, S);
+      // mái đá: dầm ngang + mái dốc phủ rêu
+      p.block(3, 10, 58, 5, S, { top: true });
+      roof(p, 32, 1, 9, (y) => 6 + y * 2.9, RUIN_MOSS);
+      p.rect(30, 0, 4, 2, S[2]);
+      // bệ giữa + tinh thể lớn
+      p.block(25, 44, 14, 8, S, { top: true });
+      crystal(p, 32, 22, 43, (y) => (y < 30 ? (y - 21) * 0.75 : 6 - (y - 30) * 0.15), ['#0e7490', '#22d3ee', '#a5f3fc', '#ecfeff']);
+      p.glow(() => p.pts([[24, 30], [41, 27], [27, 24], [38, 34]], '#a5f3fc')); // đốm sáng lơ lửng
+      // rêu chân cột
+      p.pts([[6, 53], [8, 52], [19, 53], [40, 53], [52, 53], [54, 52], [4, 59], [60, 59]], WALL_MOSS[2]);
     },
   },
   // Dấu "!" vàng trên phế tích (lớp phát sáng, nhấp nháy theo RUINS.mark.pulse — không mờ alpha)

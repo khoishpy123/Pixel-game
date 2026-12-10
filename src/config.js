@@ -2,7 +2,7 @@
 // Các chỉ số dưới đây đã được người dùng chốt (2026-12-08); luật gameplay ở docs/gameplay.md.
 
 export const GAME_VERSION = '1.3.0'; // phiên bản phát hành (CHANGELOG.md), hiện ở màn hình chính; khác SAVE_VERSION
-export const SAVE_VERSION = 10; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor); 8: Cổ Vật Tinh Thạch (state.relics); 9: 5 loại quái mới (trại chưa đánh đổi đội hình); 10: 4 phế tích tái thiết ở Vùng 1
+export const SAVE_VERSION = 11; // 2: thêm state.raid (M4); 3: thêm Tiểu Boss Golem Đá (M4); 4: Boss Cổ Thụ + khảm Lõi (M4); 5: chốt số TẠM (máu quái, nhà Bọ); 6: Thách Thức Sương Đêm (state.challenge); 7: chế độ đội hình Bám sát / Trấn giữ (squadStance, holdAnchor); 8: Cổ Vật Tinh Thạch (state.relics); 9: 5 loại quái mới (trại chưa đánh đổi đội hình); 10: 4 phế tích tái thiết ở Vùng 1; 11: Đền Tinh Thạch (phế tích Vùng 2, sinh vật phẩm)
 
 // Bật để ván mới có sẵn 4 lính (và Áo Choàng Chỉ Huy bậc 2 cho đủ chỗ) — chỉ dùng khi kiểm thử.
 export const DEBUG_TEST_SQUAD = false;
@@ -781,6 +781,8 @@ export const BUILD = {
     // gate: chỉ dựng ở cửa ngõ, bịt trọn 1 cửa (3 ô); cells theo cửa Bắc/Nam, cửa Đông/Tây xoay 90° (xem FENCE)
     fence: { name: 'Hàng Rào Gỗ Đá', cells: [3, 1], cost: { wood: 25, stone: 25 }, inMenu: true, max: 4, gate: true },
     watchtower: { name: 'Chòi Canh Tinh Thể', cells: [1, 1], cost: { wood: 30, stone: 25 }, inMenu: true, max: 4 },
+    // Chỉ có được bằng tái thiết Đền Tinh Thạch Vỡ (giá ở ENTITIES.ruinShrine.restoreCost), không có trong bảng xây
+    crystalShrine: { name: 'Đền Tinh Thạch', cells: [2, 2], cost: { wood: 60, stone: 60, bluestone: 10 }, inMenu: false, max: 1 },
   },
   // Bán kính (m) quanh các vật cố định mà công trình không được đè lên
   blockRadius: { altar: 3, pedestal: 3.5, node: 1.2, cage: 1.2, chest: 1.2 },
@@ -799,6 +801,7 @@ export const RUINS = {
     { type: 'ruinForge', x: -16, z: -42 }, // Tây Bắc
     { type: 'ruinStorehouse', x: -42, z: 16 }, // Tây Nam
     { type: 'ruinHouse', x: 19, z: 41 }, // Đông Nam
+    { type: 'ruinShrine', x: 24, z: 58 }, // Vùng 2 · Đông Nam
   ],
   // Dấu "!" vàng nhấp nháy trên phế tích (lớp phát sáng, chỉ hiện chỗ không bị sương che)
   mark: { glow: 'ruinMark', y: -3, day: 1.3, clearOnly: true, pulse: { period: 1.4, hits: [0], on: 0.9 } },
@@ -976,7 +979,7 @@ export const SAVE = {
   milestoneEvents: [
     'built', 'towerLit', 'chestOpened', 'cageOpened', 'forged', 'crafted', 'cloakForged', 'recruited', 'starUp', 'revive',
     'raidAlarm', 'raidWon', 'raidLost', 'fenceBroken', 'coreUpgraded', 'bossKilled', 'coreSocketed',
-    'challengeStarted', 'challengeWaveWon', 'challengeEnded', 'relicForged',
+    'challengeStarted', 'challengeWaveWon', 'challengeEnded', 'relicForged', 'produceCollected',
   ],
 };
 
@@ -1347,6 +1350,20 @@ export const ENTITIES = {
   ruinHouse: {
     kind: 'ruin', name: 'Nhà Dân Đổ Nát', role: 'Phế tích chờ tái thiết', faction: 'ally',
     sprite: 'ruinHouse', restores: 'house', ringSize: 2.2, noShadow: true, glows: [{ ...RUINS.mark, x: 16 }],
+  },
+  // restoreCost: giá tái thiết cố định (bỏ qua RUINS.costMul) — công trình không xây mới được
+  ruinShrine: {
+    kind: 'ruin', name: 'Đền Tinh Thạch Vỡ', role: 'Phế tích chờ tái thiết', faction: 'ally',
+    sprite: 'ruinShrine', restores: 'crystalShrine', ringSize: 3.6, noShadow: true,
+    restoreCost: { wood: 60, stone: 60, bluestone: 10 }, // TẠM
+    glows: [{ ...RUINS.mark, x: 32 }],
+  },
+  crystalShrine: {
+    kind: 'building', name: 'Đền Tinh Thạch', role: 'Kết tinh Tinh Thạch Hồi Sinh', faction: 'ally',
+    sprite: 'crystalShrine', ringSize: 3.6,
+    light: { color: 0x5eead4, radius: 5 },
+    // produces: tự sinh vật phẩm (ITEMS) mỗi seconds giây, giữ tối đa cap; bấm thẻ công trình để nhận (từ xa được)
+    produces: { item: 'reviveCrystal', seconds: 480, cap: 3 }, // TẠM
   },
   villager: {
     kind: 'villager', name: 'Dân Làng', role: 'Dân hậu phương', faction: 'ally',

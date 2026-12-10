@@ -217,6 +217,7 @@ export function createEntity(spawn) {
       fleeing: false, // bị quái đánh → chạy về Đài nghỉ cho đầy máu rồi mới làm tiếp
     });
   }
+  if (def.produces) Object.assign(e, { stored: 0, produceTimer: 0 }); // vật phẩm đã sinh chưa nhận, giây đã tích
   if (def.kind === 'pedestal') {
     Object.assign(e, {
       sectorId: spawn.sectorId,
