@@ -280,6 +280,7 @@ export function assignMissingNames(entities) {
 // resource: nguyên liệu đang khai thác / mang về (nếu có). Điểm khai thác ra Lương thực = Vườn Nấm.
 export function rosterStatus(state, e) {
   const kind = ENTITIES[e.type].kind;
+  if (state.raidActive && kind === 'villager') return { key: 'sheltering' };
   if (kind === 'soldier') {
     if (e.status === 'DEAD') return { key: 'down' };
     if (!e.squad) return { key: 'patrol' };
@@ -472,8 +473,9 @@ export function harvestHint(state, node) {
 
 export function populationOf(state) {
   return state.entities.filter((e) => {
-    const k = ENTITIES[e.type].kind;
-    return (k === 'villager' && e.job !== 'WAITING') || k === 'soldier';
+    const def = ENTITIES[e.type];
+    if (def.packBeast) return false; // thú thồ không ở nhà, không tính dân số
+    return (def.kind === 'villager' && e.job !== 'WAITING') || def.kind === 'soldier';
   }).length;
 }
 

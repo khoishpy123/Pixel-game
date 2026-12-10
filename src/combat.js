@@ -1739,7 +1739,7 @@ function updateCarryIcon(mesh, e) {
   const res = e.carryAmount > 0 ? e.carryRes : null;
   if (res && !ud.icons[res]) {
     const icon = createSpriteMesh(RESOURCE_ICONS[res], { billboard: false, castShadow: false });
-    icon.position.set(0, HAUL.iconHeight, SPRITE.weaponLayerOffset);
+    icon.position.set(0, ENTITIES[e.type].carryIconHeight ?? HAUL.iconHeight, SPRITE.weaponLayerOffset);
     icon.scale.setScalar(HAUL.iconScale);
     icon.userData.entityId = e.id;
     icon.userData.role = 'icon';

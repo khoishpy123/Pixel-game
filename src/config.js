@@ -666,6 +666,17 @@ export const UNIT_NAMES = {
   },
 };
 
+// Rùa Đá Thồ Hàng (sau 1.3): nuôi ở thẻ Trại Khai Thác & Kho (ENTITIES.storehouse.raises). Tự đi tuyến khai thác xa:
+// điểm đang có dân khuân vác và xa điểm tập kết nhất (ưu tiên tuyến chưa có rùa khác), xét lại sau mỗi chuyến.
+// Không có tuyến nào thì loanh quanh Kho. Số TẠM — docs/balance.md.
+export const PACK_BEAST = {
+  type: 'packTurtle',
+  max: 2, // TẠM: tối đa cả làng
+  cost: { food: 30, wood: 20 }, // TẠM
+  spawnOffset: 2.8, // m — rùa mới đứng cạnh Kho
+  idleRadius: 3.5, // m — rảnh thì loanh quanh Kho trong chừng này
+};
+
 // Ngăn kéo Danh sách Nhân lực ở mép phải (ui.js): mặc định thu gọn, bấm < / > để mở / đóng.
 // Bấm tên → camera xem xa bám theo người đó + mở thẻ (lệnh FOCUS_UNIT, main.js); đi WASD thì camera về Trưởng Làng.
 export const ROSTER = {
@@ -673,6 +684,7 @@ export const ROSTER = {
   status: {
     idle: 'Rảnh rỗi',
     waiting: 'Chờ chỗ ở',
+    sheltering: 'Trú ẩn', // Fog Raid: dân / thú thồ trú quanh Đài
     resting: 'Nghỉ ở Đài', // bị quái đánh → chạy về Đài hồi máu
     garden: 'Vườn Nấm',
     haul: 'Khuân vác', // + tên nguyên liệu khi đang ở điểm khai thác
@@ -1034,7 +1046,7 @@ export const SAVE = {
     'built', 'towerLit', 'chestOpened', 'cageOpened', 'forged', 'crafted', 'cloakForged', 'recruited', 'starUp', 'revive',
     'raidAlarm', 'raidWon', 'raidLost', 'fenceBroken', 'coreUpgraded', 'bossKilled', 'coreSocketed',
     'challengeStarted', 'challengeWaveWon', 'challengeEnded', 'relicForged', 'produceCollected',
-    'areaDiscovered',
+    'areaDiscovered', 'packBeastRaised',
   ],
 };
 
@@ -1388,6 +1400,7 @@ export const ENTITIES = {
     kind: 'building', name: 'Trại Khai Thác & Kho', role: 'Điểm tập kết tài nguyên', faction: 'ally',
     sprite: 'storehouse', ringSize: 3.6,
     light: { color: 0xfbbf24, radius: 4.5, flicker: 0.2 }, glows: [{ sprite: 'lantern', glow: 'lanternGlow', x: 43, y: 39 }],
+    raises: 'packTurtle', // thẻ công trình có nút nuôi thú thồ (PACK_BEAST)
   },
   // Phế tích (sau 1.3): restores = loại công trình dựng lại (BUILD.buildings), x của dấu "!" = giữa sprite
   ruinTower: {
@@ -1419,6 +1432,15 @@ export const ENTITIES = {
     light: { color: 0x5eead4, radius: 5 },
     // produces: tự sinh vật phẩm (ITEMS) mỗi seconds giây, giữ tối đa cap; bấm thẻ công trình để nhận (từ xa được)
     produces: { item: 'reviveCrystal', seconds: 480, cap: 3 }, // TẠM
+  },
+  // Thú thồ (sau 1.3): kind 'villager' để dùng chung luồng khuân vác / bỏ chạy / trú ẩn của dân, trường packBeast khác
+  // dân ở chỗ: không tính dân số, không giao bằng nút +/−, tự chọn tuyến (PACK_BEAST), mỗi chuyến mang gấp carryMul.
+  packTurtle: {
+    kind: 'villager', name: 'Rùa Đá Thồ Hàng', role: 'Thú thồ · mỗi chuyến gấp 3 dân', faction: 'ally',
+    maxHp: 90, // không chết như dân: bị đánh thì chạy về Đài nghỉ
+    sprite: 'packTurtle', ringSize: 1.7, moveSpeed: 2.6, // TẠM: chậm hơn dân (3.5)
+    packBeast: { carryMul: 3 },
+    carryIconHeight: 1.95, // m — icon nguyên liệu trên mai (thấp hơn dân)
   },
   villager: {
     kind: 'villager', name: 'Dân Làng', role: 'Dân hậu phương', faction: 'ally',

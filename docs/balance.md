@@ -51,6 +51,10 @@ Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân b
 - **TẠM:** giá tái thiết `RUINS.costMul = 0.6` giá xây mới (làm tròn). Chưa đo: Lò Rèn Cổ cho Lò Rèn rẻ hơn `32 Gỗ + 32 Đá` nhưng phải thắp trụ Tây Bắc trước; Kho Thợ Mỏ đặt điểm tập kết sát mỏ Đồng Đỏ Tây Nam nên dân khuân vác đi ngắn hơn hẳn — xem lại nếu Đồng Đỏ thừa quá sớm.
 - **TẠM — Đền Tinh Thạch:** tái thiết `60 Gỗ, 60 Đá, 10 Lam Thạch`; kết tinh `1` Tinh Thạch Hồi Sinh / `8 phút`, giữ tối đa `3`. Tham chiếu: rèn 1 viên ở Lò Rèn tốn `10 Đá, 5 Lương thực, 3 Đồng Đỏ`; rương chỉ có `25%` cơ hội rơi. Đền cho ~`7` viên / giờ chơi nếu nhận đều — xem lại nếu hồi sinh lính trở nên quá rẻ.
 
+## Rùa Đá Thồ Hàng (sau 1.3)
+
+- **TẠM:** giá nuôi `30 Lương thực + 20 Gỗ`, tối đa `2`, tốc độ `2.6 m/s` (dân `3.5`), mang `×3` (`9` mỗi chuyến), khai thác `3 s` như dân. Một con ≈ `2.2` dân trên cùng tuyến nhưng không tốn chỗ ở và không giới hạn bởi `HAUL.maxWorkersPerNode` → mỗi điểm thực tế có thể ra `3` dân + `1` rùa; điểm cạn nhanh hơn (tái sinh không đổi). Đo trình duyệt 2026-12-10 (2 dân + 2 rùa, gỗ / đá Vùng 0, 40 s): rùa nộp `9` rồi `6` (điểm gần cạn). Xem lại giá nếu Lương thực thừa, hoặc tốc độ nếu tuyến Vùng 2–3 quá xa.
+
 ## Bọ lang thang Vùng 0 & dân khuân vác
 
 - **Đã chốt 2026-12-08:** nhà 3 bọ dời ra các khoảng trống cách mọi điểm khai thác và đường thẳng Đài → điểm ≥ `9 m`, `wander 5 → 3`. Đo 3 phút, 2 dân ở mỗi điểm, Trưởng làng ở xa: vị trí cũ thì `wood-2`, `wood-3`, `stone-2` nộp `0` chuyến (dân bỏ chạy `43–92` lần); vị trí mới mọi điểm nộp `16–17` chuyến, tổng cộng dân bỏ chạy `2` lần. Chỉ dời nhà mà giữ `wander 5` thì `wood-3` vẫn chỉ nộp `9` chuyến.

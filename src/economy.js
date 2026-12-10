@@ -3,7 +3,7 @@
 // Không chạm DOM — báo ra ngoài bằng state.events.
 import {
   ENTITIES, NODES, TOWER, BUILD, VILLAGE, MAP, HAUL, CAGE, CHEST, LOOT, FORGE, ITEMS, WEAPON_CLASSES, WEAPON_TIERS,
-  TRAINING, COMMANDER_CLOAK, FENCE, WATCHTOWER, RING, RELICS, CHIEF, RUINS,
+  TRAINING, COMMANDER_CLOAK, FENCE, WATCHTOWER, RING, RELICS, CHIEF, RUINS, PACK_BEAST,
 } from './config.js';
 import {
   findEntity, campCleared, addEntity, removeEntity, sectorOf, isSectorLit, nodeMaxStock, nodeRegenSeconds,
@@ -348,9 +348,17 @@ function collectProduce(state, e) {
 
 // ---------- Dân làng: nhàn rỗi, khuân vác, bỏ chạy ----------
 
+// Dân làng và thú thồ (cùng kind 'villager', chung luồng khuân vác / bỏ chạy / trú ẩn)
 function isVillager(e) {
   return ENTITIES[e.type].kind === 'villager';
 }
+
+// Thú thồ (ENTITIES.packBeast): tự chọn tuyến, không giao bằng nút +/−, không chiêu mộ thành lính
+export function isPackBeast(e) {
+  return !!ENTITIES[e.type].packBeast;
+}
+
+const speedOf = (v) => ENTITIES[v.type].moveSpeed;
 
 function getAltar(state) {
   return state.entities.find((e) => e.type === 'altar');
@@ -377,11 +385,11 @@ function walkTo(state, v, tx, tz, speed, dt, reach) {
 }
 
 export function workersAt(state, nodeId) {
-  return state.entities.filter((e) => isVillager(e) && e.job === 'HAUL' && e.nodeId === nodeId);
+  return state.entities.filter((e) => isVillager(e) && !isPackBeast(e) && e.job === 'HAUL' && e.nodeId === nodeId);
 }
 
 function idleVillagers(state) {
-  return state.entities.filter((e) => isVillager(e) && e.job === null && !e.fleeing);
+  return state.entities.filter((e) => isVillager(e) && !isPackBeast(e) && e.job === null && !e.fleeing);
 }
 
 // Lý do không giao thêm dân cho điểm này (null = được). UI dùng để bật/tắt nút "+".
@@ -429,7 +437,7 @@ function nearestDropOff(state, from) {
 }
 
 function updateHaul(state, v, node, dt) {
-  const speed = ENTITIES.villager.moveSpeed;
+  const speed = speedOf(v);
   if (v.phase === 'TO_NODE') {
     if (walkTo(state, v, node.x, node.z, speed, dt, HAUL.nodeReach)) {
       v.phase = 'GATHER';
@@ -441,7 +449,7 @@ function updateHaul(state, v, node, dt) {
     v.moving = false;
     v.timer -= dt;
     if (v.timer > 0) return;
-    const amount = Math.min(HAUL.batchSize, node.stock);
+    const amount = Math.min(HAUL.batchSize * (ENTITIES[v.type].packBeast?.carryMul ?? 1), node.stock);
     if (amount <= 0) {
       v.timer = HAUL.emptyRetrySeconds; // điểm cạn: đứng chờ tái sinh
       return;
@@ -455,6 +463,12 @@ function updateHaul(state, v, node, dt) {
   }
   if (!deliverCarried(state, v, dt)) return;
   v.phase = 'TO_NODE';
+  if (isPackBeast(v)) {
+    // Thú thồ xét lại tuyến sau mỗi chuyến: hết tuyến thì thôi việc (về loanh quanh Kho)
+    const next = pickBeastRoute(state, v);
+    if (next) v.nodeId = next.id;
+    else stopWork(v);
+  }
 }
 
 // Mang mẻ hàng về điểm tập kết gần nhất; true khi đã nộp xong.
@@ -466,7 +480,7 @@ function deliverCarried(state, v, dt) {
     v.dropId = drop?.id ?? null;
     if (!drop) return false;
   }
-  if (!walkTo(state, v, drop.x, drop.z, ENTITIES.villager.moveSpeed, dt, HAUL.dropReach[drop.type])) return false;
+  if (!walkTo(state, v, drop.x, drop.z, speedOf(v), dt, HAUL.dropReach[drop.type])) return false;
   state.storage[v.carryRes] += v.carryAmount;
   state.events.push({ type: 'villagerDeposit', id: v.id, resource: v.carryRes, amount: v.carryAmount, x: v.x, z: v.z });
   v.carryRes = null;
@@ -478,7 +492,7 @@ function deliverCarried(state, v, dt) {
 // Bị quái đánh (combat.js bật fleeing): chạy về Đài, nghỉ hồi đầy máu rồi quay lại việc cũ.
 function updateFlee(state, v, dt) {
   const altar = getAltar(state);
-  const speed = ENTITIES.villager.moveSpeed * VILLAGE.fleeSpeedRatio;
+  const speed = speedOf(v) * VILLAGE.fleeSpeedRatio;
   if (!walkTo(state, v, altar.x, altar.z, speed, dt, VILLAGE.restRadius)) return;
   const maxHp = maxHpOf(v);
   v.hp = Math.min(maxHp, v.hp + maxHp * VILLAGE.restHealPerSecond * dt);
@@ -497,15 +511,19 @@ function updateIdle(state, v, dt) {
     v.moving = false;
     return;
   }
-  const altar = getAltar(state);
+  // Thú thồ rảnh thì loanh quanh Kho gần nhất (không còn Kho thì quanh Đài như dân)
+  const beast = isPackBeast(v);
+  const altar = (beast && nearestOfType(state, v, raiserTypes())) || getAltar(state);
   if (v.targetX === null) {
     const a = Math.random() * Math.PI * 2;
-    const r = VILLAGE.idleMinRadius + Math.random() * (VILLAGE.idleMaxRadius - VILLAGE.idleMinRadius);
+    const r = beast
+      ? PACK_BEAST.idleRadius * (0.6 + Math.random() * 0.4)
+      : VILLAGE.idleMinRadius + Math.random() * (VILLAGE.idleMaxRadius - VILLAGE.idleMinRadius);
     v.targetX = altar.x + Math.cos(a) * r;
     v.targetZ = altar.z + Math.sin(a) * r;
   }
   const far = dist(v, altar) > VILLAGE.farFromAltar;
-  const speed = ENTITIES.villager.moveSpeed * (far ? 1 : VILLAGE.idleWalkRatio);
+  const speed = speedOf(v) * (far ? 1 : VILLAGE.idleWalkRatio);
   if (!walkTo(state, v, v.targetX, v.targetZ, speed, dt, VILLAGE.idleArriveRadius)) return;
   v.targetX = null;
   v.targetZ = null;
@@ -523,7 +541,7 @@ function updateShelter(state, v, dt) {
     if (v.job === 'HAUL' && v.phase === 'GATHER') v.phase = 'TO_NODE'; // đang khai thác dở thì làm lại từ đầu
   }
   if (dist(v, altar) > VILLAGE.restRadius) {
-    walkTo(state, v, altar.x, altar.z, ENTITIES.villager.moveSpeed * VILLAGE.fleeSpeedRatio, dt, VILLAGE.restRadius);
+    walkTo(state, v, altar.x, altar.z, speedOf(v) * VILLAGE.fleeSpeedRatio, dt, VILLAGE.restRadius);
     return;
   }
   const maxHp = maxHpOf(v);
@@ -568,8 +586,72 @@ function updateVillagers(state, dt) {
         continue;
       }
     }
+    if (isPackBeast(v) && v.job === null) {
+      const route = pickBeastRoute(state, v);
+      if (route) {
+        Object.assign(v, { job: 'HAUL', nodeId: route.id, phase: 'TO_NODE', timer: 0, targetX: null, targetZ: null, wanderWait: 0 });
+        continue;
+      }
+    }
     updateIdle(state, v, dt);
   }
+}
+
+// ---------- Thú thồ (PACK_BEAST) ----------
+
+// Loại công trình nuôi được thú thồ (trường raises trong ENTITIES)
+function raiserTypes() {
+  return Object.keys(ENTITIES).filter((t) => ENTITIES[t].raises);
+}
+
+function nearestOfType(state, from, types) {
+  let best = null;
+  for (const e of state.entities) if (types.includes(e.type) && (!best || dist(e, from) < dist(best, from))) best = e;
+  return best;
+}
+
+// Tuyến cho thú thồ: điểm khai thác còn làm được, đang có dân khuân vác, xa điểm tập kết nhất. Ưu tiên tuyến chưa có
+// thú thồ khác (2 con chia 2 tuyến); tuyến đang đi của chính nó không tính là "đã có".
+export function pickBeastRoute(state, beast) {
+  let best = null;
+  let bestScore = -Infinity;
+  for (const node of state.entities) {
+    if (ENTITIES[node.type].kind !== 'node' || !isNodeWorkable(state, node)) continue;
+    if (workersAt(state, node.id).length === 0) continue;
+    const drop = nearestDropOff(state, node);
+    if (!drop) continue;
+    const taken = state.entities.some((o) => o !== beast && isPackBeast(o) && o.job === 'HAUL' && o.nodeId === node.id);
+    const score = dist(node, drop) - (taken ? 1000 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = node;
+    }
+  }
+  return best;
+}
+
+export function packBeastCount(state) {
+  return state.entities.filter(isPackBeast).length;
+}
+
+// Lý do chưa nuôi được (null = được): 'max' | 'resources'
+export function packBeastBlockReason(state) {
+  if (packBeastCount(state) >= PACK_BEAST.max) return 'max';
+  if (!canAfford(state, PACK_BEAST.cost)) return 'resources';
+  return null;
+}
+
+function raisePackBeast(state, home) {
+  const type = ENTITIES[home.type].raises;
+  if (!type) return;
+  const reason = packBeastBlockReason(state);
+  if (reason) {
+    state.events.push({ type: 'packBeastFailed', reason });
+    return;
+  }
+  payCost(state, PACK_BEAST.cost);
+  const e = addEntity(state, { id: newId(state, type), type, x: home.x, z: home.z + PACK_BEAST.spawnOffset });
+  state.events.push({ type: 'packBeastRaised', id: e.id, x: e.x, z: e.z });
 }
 
 // ---------- Lò Rèn ----------
@@ -884,6 +966,9 @@ export function handleEconomyCommand(state, cmd) {
       return;
     }
     restoreRuin(state, ruin);
+  } else if (cmd.type === 'RAISE_PACK_BEAST') {
+    const home = findEntity(state, cmd.id);
+    if (home && ENTITIES[home.type].raises) raisePackBeast(state, home);
   } else if (cmd.type === 'COLLECT_PRODUCE') {
     const e = findEntity(state, cmd.id);
     if (e) collectProduce(state, e);
