@@ -339,7 +339,7 @@ export const TOWER = {
   litGlowIntensity: 0.3,
 };
 
-// Điểm khai thác Gỗ Sồi / Đá Rêu ở Vùng 0
+// Điểm khai thác Gỗ Sồi / Đá Rêu ở Vùng 0 (maxStock / regenSeconds mặc định; loại nào khai báo riêng trong ENTITIES thì theo loại đó)
 export const NODES = {
   harvestRange: 3, // m
   harvestSeconds: 2, // thời gian kênh mỗi lần khai thác
@@ -1329,9 +1329,10 @@ export const ENTITIES = {
     light: { color: 0x22d3ee, radius: 7, requires: { tower: 'LIT' } },
   },
   // noShadow: vật thể nhỏ không đổ bóng (CLAUDE.md §3.5) — điểm khai thác, mỏ, lồng, rương, Hàng Rào
+  // Gỗ hồi nhanh và chứa nhiều hơn Đá (TẠM, 2026-12-11): xây dựng tốn Gỗ gấp ~1,5 lần Đá, còn quái chỉ rơi Đá
   woodNode: {
     kind: 'node', name: 'Gỗ Sồi', role: 'Điểm khai thác', faction: 'ally', resource: 'wood',
-    sprite: 'woodNode', ringSize: 1.8, noShadow: true,
+    sprite: 'woodNode', ringSize: 1.8, maxStock: 30, regenSeconds: 10, noShadow: true,
   },
   stoneNode: {
     kind: 'node', name: 'Đá Rêu', role: 'Điểm khai thác', faction: 'ally', resource: 'stone',
