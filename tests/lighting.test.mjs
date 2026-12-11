@@ -17,9 +17,22 @@ function village() {
 test('ban ngày không có nguồn sáng; ban đêm có Đài và công trình khai báo light', () => {
   const s = village();
   assert.deepEqual(lightSources(s, 0), []);
-  const ids = lightSources(s, 1).map((l) => s.entities.find((e) => e.id === l.id).type);
-  for (const t of ['altar', 'house', 'forge', 'watchtower']) assert.ok(ids.includes(t), t);
+  const ids = lightSources(s, 1).map((l) => (l.id === s.chief.id ? s.chief : s.entities.find((e) => e.id === l.id)).type);
+  for (const t of ['chief', 'altar', 'house', 'forge', 'watchtower']) assert.ok(ids.includes(t), t);
   assert.ok(!ids.includes('pedestal'), 'bệ chưa có trụ thì không sáng');
+});
+
+test('Trưởng làng mang quầng sáng ban đêm: luôn là nguồn gần nhất, đèn dùng chung lệch về phía camera (front)', () => {
+  const s = village();
+  s.chief.x = 40; s.chief.z = 40; // ngoài làng, không đèn nào khác gần
+  const sources = lightSources(s, 1);
+  const mine = sources.find((l) => l.id === s.chief.id);
+  assert.ok(mine, 'Trưởng làng có nguồn sáng');
+  assert.equal(mine.front, ENTITIES.chief.light.front);
+  assert.ok(mine.front > 0);
+  const near = nearestSources(sources, s.chief.x, s.chief.z, NIGHT_LIGHTS.shared.count, { maxDistance: NIGHT_LIGHTS.shared.distance * 2, skipOwn: true });
+  assert.equal(near[0].id, s.chief.id);
+  assert.deepEqual(lightSources(s, 0), [], 'ban ngày tắt');
 });
 
 test('Trụ Ánh Sáng chỉ sáng khi đang LIT (requires), trụ tắt sau Soft-Fail thì không', () => {

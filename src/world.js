@@ -1453,7 +1453,9 @@ function updateNightLights(state, dt) {
       light.intensity = 0;
       return;
     }
-    light.position.set(s.x, sh.height, s.z);
+    // front: đèn lệch về phía camera chừng này m để soi mặt trước sprite (đèn ngay trên đầu chỉ chiếu xiên mép)
+    const f = s.front;
+    light.position.set(s.x + f * Math.sin(state.camera.yaw), sh.height, s.z + f * Math.cos(state.camera.yaw));
     light.color.copy(_poolColor.setHex(s.color));
     light.intensity = sh.intensity * s.strength * slot.level;
   });

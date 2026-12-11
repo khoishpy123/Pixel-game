@@ -1,6 +1,7 @@
 // Ánh sáng ban đêm (M6, đợt 6A) — hàm thuần, chỉ đọc state + config, không mesh, không giữ trạng thái.
 // Nguồn sáng khai báo bằng trường `light` trong ENTITIES (không rẽ nhánh theo tên loại):
-//   { color, radius, intensity?, flicker?, requires?: { field: value }, tierColor?: 'field', ownLight? }
+//   { color, radius, intensity?, flicker?, requires?: { field: value }, tierColor?: 'field', ownLight?, front? }
+// front (m): đèn dùng chung gán cho nguồn này đặt lệch về phía camera (soi mặt trước sprite) — world.js xử lý.
 // world.js đưa kết quả vào shader mặt đất (vũng sáng bậc màu + Bayer) và vài PointLight dùng chung cho sprite.
 import { ENTITIES, NIGHT_LIGHTS, WEAPON_TIERS } from './config.js';
 
@@ -58,7 +59,8 @@ export function lightColor(e, light) {
 export function lightSources(state, lamp, time = state.time) {
   if (!(lamp > 0)) return [];
   const out = [];
-  for (const e of state.entities) {
+  // Trưởng làng không nằm trong state.entities: xét riêng, cùng luật trường `light` như mọi loại khác
+  for (const e of state.chief ? [state.chief, ...state.entities] : state.entities) {
     const light = ENTITIES[e.type]?.light;
     if (!light || e.status === 'DEAD' || !meetsRequires(e, light.requires)) continue;
     out.push(source(e.id, e.x, e.z, lightColor(e, light), light, lamp, time));
@@ -82,6 +84,7 @@ function source(id, x, z, color, light, lamp, time) {
     radius: light.radius,
     strength: lamp * (light.intensity ?? 1) * flicker(id, time, light.flicker ?? 0),
     ownLight: !!light.ownLight,
+    front: light.front ?? 0,
   };
 }
 

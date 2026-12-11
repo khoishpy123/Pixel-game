@@ -38,6 +38,7 @@ Quái mới và AI chống thả diều, suối & cầu gỗ, phế tích tái t
 ### Dễ nhìn hơn
 - Điểm thu hoạch (Gỗ, Đá, Vườn Nấm, mỏ đã thắp trụ) còn hàng hiện viền pixel vàng nhạt khi Trưởng làng đến gần (`5 m`); đứng trong tầm khai thác thì viền đậm hơn và lấp lánh. Ban đêm viền sáng rõ hơn. Điểm đã cạn vẫn xám, không có viền.
 - Radar hiện ô nhỏ cho điểm khai thác, màu theo tài nguyên (gỗ nâu cam, đá trắng, nấm hồng, quặng theo màu quặng); cạn thì xám.
+- **Ban đêm ngoài làng dễ nhìn hơn:** gậy Tinh Thạch của Trưởng làng tỏa một vòng sáng xanh nhạt `6 m` quanh đội (vũng sáng mặt đất + đèn soi mặt trước lính / quái); ánh trăng sáng hơn một chút; lớp chấm sương trắng sát đất ban đêm thưa hơn. Ngoài vòng sáng vẫn tối rõ, hiệu ứng gameplay ban đêm không đổi.
 
 ### Dân làng có tên
 - Mỗi dân làng và binh lính có **tên riêng** (Rêu, Đá Cuội, Sỏi, Mầm, Hổ Phách…); dân được chiêu mộ thành lính giữ nguyên tên. Tên hiện trên thẻ thông tin và trong thông báo (vd. *Rêu (Kiếm Sĩ) lên 3★*).
