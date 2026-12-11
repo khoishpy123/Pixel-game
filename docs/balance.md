@@ -55,6 +55,12 @@ Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân b
 
 - **Đã chốt 2026-12-11:** giá nuôi `30 Lương thực + 20 Gỗ`, tối đa `2`, tốc độ `2.6 m/s` (dân `3.5`), mang `×3` (`9` mỗi chuyến), khai thác `3 s` như dân. Một con ≈ `2.2` dân trên cùng tuyến nhưng không tốn chỗ ở và không giới hạn bởi `HAUL.maxWorkersPerNode` → mỗi điểm thực tế có thể ra `3` dân + `1` rùa; điểm cạn nhanh hơn (tái sinh không đổi). Đo trình duyệt 2026-12-10 (2 dân + 2 rùa, gỗ / đá Vùng 0, 40 s): rùa nộp `9` rồi `6` (điểm gần cạn). Xem lại giá nếu Lương thực thừa, hoặc tốc độ nếu tuyến Vùng 2–3 quá xa.
 
+## Gỗ so với Đá (sau 1.3)
+
+- **TẠM (2026-12-11):** điểm Gỗ Sồi `maxStock 20 → 30`, hồi `1` mỗi `15 s → 10 s` (`ENTITIES.woodNode`); điểm Đá giữ `20` / `15 s`. Lý do: thu nhập khuân vác của 2 loại vốn bằng nhau (mỗi điểm `4` / phút, `1` dân đã vét hết phần hồi), nhưng mọi quái đều rơi Đá (`1–2`, Bọ Chúa `5`, Golem `8`; bọ Vùng 0 hồi sau `30 s`) — dọn hết bản đồ ≈ `140` Đá, mỗi đợt raid ≈ `25–45` — còn không gì rơi Gỗ; xây đủ mọi thứ tốn ≈ `1200` Gỗ so với ≈ `800` Đá.
+- **Mô phỏng** 10 phút, 1 dân mỗi điểm, 3 Gỗ + 3 Đá: trước `177` Gỗ / `177` Đá (mỗi điểm `59`, 3 dân mỗi điểm cũng vậy); sau `264` Gỗ / `177` Đá (≈ `1.5 : 1`, khớp tỉ lệ chi). 1 dân vẫn theo kịp nhịp hồi mới (một chuyến `3` món ≈ `15 s`).
+- Xem lại nếu Gỗ thừa sớm, hoặc nếu sau này thêm nguồn Gỗ khác (rơi đồ, rương).
+
 ## Bọ lang thang Vùng 0 & dân khuân vác
 
 - **Đã chốt 2026-12-08:** nhà 3 bọ dời ra các khoảng trống cách mọi điểm khai thác và đường thẳng Đài → điểm ≥ `9 m`, `wander 5 → 3`. Đo 3 phút, 2 dân ở mỗi điểm, Trưởng làng ở xa: vị trí cũ thì `wood-2`, `wood-3`, `stone-2` nộp `0` chuyến (dân bỏ chạy `43–92` lần); vị trí mới mọi điểm nộp `16–17` chuyến, tổng cộng dân bỏ chạy `2` lần. Chỉ dời nhà mà giữ `wander 5` thì `wood-3` vẫn chỉ nộp `9` chuyến.

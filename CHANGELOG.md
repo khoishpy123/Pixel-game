@@ -23,6 +23,9 @@ Quái mới và AI chống thả diều, suối & cầu gỗ, phế tích tái t
 - **Đi bằng chuột trái**, song song `WASD`: bấm lên đất trống thì Trưởng làng đi tới đó (vòng điểm đến màu ngọc), **giữ chuột** thì đi theo con trỏ. Tự đi vòng qua cửa ngõ khi đích ở bên kia vành đá; bấm trúng vách đá thì đi tới sát vách phía mình đứng. `WASD`, lướt `Q`, ngất hoặc bắt đầu kênh (khai thác, thắp trụ…) đều dừng lại ngay. Bấm thực thể vẫn chỉ chọn; đang ở bảng xây dựng (`B`) thì vẫn đặt công trình.
 - Bấm mỏ / điểm khai thác ở xa: Trưởng làng tự đi tới rồi khai thác (thay cho thông báo "lại gần hơn"). Nút **Thắp Trụ / Phá lồng / Mở rương** trên thẻ bấm được từ xa: đi tới rồi kênh.
 
+### Cân bằng
+- **Điểm Gỗ Sồi hồi nhanh hơn:** chứa tối đa 30 (trước 20), hồi 1 mỗi 10 giây (trước 15). Gỗ trước đây khan hơn Đá nhiều vì xây dựng tốn Gỗ hơn mà quái chỉ rơi Đá.
+
 ### Đồ họa
 - **Suối & cầu gỗ:** dòng suối xanh ngọc nhỏ chảy từ mạch nước góc Đông Bắc làng, vòng qua góc Đông Nam rồi luồn dưới tường ra ngoài; vân nước trôi theo dòng, sát bờ nước nông sáng hơn, bờ đất ướt lốm đốm sỏi. Hai **cầu ván gỗ** bắc qua chỗ suối cắt đường Đông và đường Nam. Chỉ là cảnh: đi qua suối bình thường, nhưng không xây công trình đè lên nước / bờ.
 - **Cột Đèn Lồng Gỗ** ngọn cong dọc 4 đường mòn và ở 2 đầu mỗi cầu, chiều tối tự sáng vàng ấm (vũng sáng + Bloom).
