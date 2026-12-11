@@ -1310,9 +1310,12 @@ export const ENTITIES = {
   chief: {
     kind: 'chief', name: 'Trưởng Làng', role: 'Chỉ huy', faction: 'ally',
     maxHp: CHIEF.maxHp, sprite: 'chief', weapon: 'staff', swing: 'raise', ringSize: 1.4, attackStyle: 'bolt',
+    // Quầng sáng gậy Tinh Thạch ban đêm: vũng sáng quanh đội + luôn giữ 1 đèn dùng chung (nguồn gần Trưởng làng nhất)
+    light: { color: 0xa5d8f5, radius: 6, front: 3 },
   },
 // light: nguồn sáng ban đêm (M6, lighting.js) — color, radius (m, vũng sáng mặt đất), flicker (0–1, nhấp nháy kiểu lửa),
-// requires (chỉ sáng khi trường thực thể khớp), tierColor (màu theo bậc ở trường này), ownLight (đã có PointLight riêng).
+// requires (chỉ sáng khi trường thực thể khớp), tierColor (màu theo bậc ở trường này), ownLight (đã có PointLight riêng),
+// front (m, đèn dùng chung đặt lệch về phía camera để soi mặt trước sprite).
 // glows: đèn lồng / lửa phát sáng ban đêm — sprite (khung, chịu ánh sáng, tùy chọn) + glow (lớp phát sáng), đáy-giữa đặt ở
 // pixel (x, y) của sprite cha; day: độ sáng lớp phát sáng ban ngày (mặc định NIGHT_LIGHTS.glowDay). world.js gộp theo sprite.
   altar: {
@@ -1593,14 +1596,14 @@ export const DAY_NIGHT = {
   ],
   newDayAt: 0.14, // bình minh
   keys: [
-    { at: 0, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.7, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.55, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
-    { at: 0.14, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.7, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.55, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
+    { at: 0, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.9, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.75, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
+    { at: 0.14, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.9, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.75, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
     { at: 0.22, night: 0.3, sunColor: 0xffb48a, sunIntensity: 1.5, hemiSky: 0xf0b8a8, hemiGround: 0x3a3a2c, hemiIntensity: 0.9, sky: 0xc79a8a, fogTint: 0xd8b8c8, glow: 1.4, altarLight: 0.3 },
     { at: 0.28, night: 0, sunColor: 0xfff1d6, sunIntensity: 2.4, hemiSky: 0xcfe8ff, hemiGround: 0x3d5a2a, hemiIntensity: 1.3, sky: 0x9bb89a, fogTint: 0xffffff, glow: 1, altarLight: 0 },
     { at: 0.72, night: 0, sunColor: 0xfff1d6, sunIntensity: 2.4, hemiSky: 0xcfe8ff, hemiGround: 0x3d5a2a, hemiIntensity: 1.3, sky: 0x9bb89a, fogTint: 0xffffff, glow: 1, altarLight: 0 },
     { at: 0.78, night: 0.3, sunColor: 0xff9a5c, sunIntensity: 1.6, hemiSky: 0xe8a07a, hemiGround: 0x3a3022, hemiIntensity: 0.9, sky: 0xb8846a, fogTint: 0xe0a8a8, glow: 1.4, altarLight: 0.3 },
-    { at: 0.86, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.7, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.55, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
-    { at: 1, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.7, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.55, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
+    { at: 0.86, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.9, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.75, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
+    { at: 1, night: 1, sunColor: 0x8fa8ff, sunIntensity: 0.9, hemiSky: 0x3b4a7a, hemiGround: 0x1a2436, hemiIntensity: 0.75, sky: 0x1c2438, fogTint: 0x6f7fb0, glow: 2.5, altarLight: 1 },
   ],
   // Đèn điểm duy nhất của chu kỳ ngày đêm: đặt cố định ở Đài, không đổ bóng, chỉ đổi intensity (CLAUDE.md mục 3.5)
   altarLight: { color: 0x7dd3fc, intensity: 40, distance: 18, decay: 1.5, height: 3 },
@@ -1668,7 +1671,7 @@ export const ZONE_ATMOSPHERE = {
   // Sương sát đất: tam giác theo giờ trong ngày [bắt đầu, dày nhất, hết] quanh bình minh; ban đêm mức night × nightFactor
   // Vệt sương = đường đồng mức của nhiễu (rộng band), kéo dài stretch lần theo hướng gió; ô lốm đốm cellsPerMeter
   groundMist: {
-    dawn: [0.1, 0.2, 0.32], night: 0.45, height: 0.25, size: 90, cellsPerMeter: 8, maxDensity: 0.5,
+    dawn: [0.1, 0.2, 0.32], night: 0.2, height: 0.25, size: 90, cellsPerMeter: 8, maxDensity: 0.5,
     color: 0xe2e8f0, scale: 0.07, stretch: 3, band: 0.11,
   },
   // Độ sáng hạt bay / sương sát đất (shader không chịu ánh sáng): màu đèn trời × hemi + màu nắng × sun
