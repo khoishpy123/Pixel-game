@@ -46,7 +46,7 @@ Quái mới và AI chống thả diều, suối & cầu gỗ, phế tích tái t
 - **Danh sách Nhân lực** ở mép phải (nút `<`, mặc định thu gọn, hiện tổng số người): mở ra thấy từng dân làng và lính kèm trạng thái — *Rảnh rỗi*, *Khuân vác · Gỗ Sồi*, *Vườn Nấm*, *Chờ chỗ ở*, *Nghỉ ở Đài*, *Đội hình*, *Trấn giữ*, *Tuần tra*, *Đã ngã*. Bấm tên: camera bám theo người đó và mở thẻ của họ; đi `WASD` thì camera về Trưởng Làng. Đang mở danh sách thì thẻ thông tin lùi sang trái.
 
 ### Rùa Đá Thồ Hàng
-- Bấm **Trại Khai Thác & Kho** → **Nuôi** Rùa Đá Thồ Hàng (30 Lương thực + 20 Gỗ, tối đa 2 — tạm). Rùa tự đi tuyến khai thác đang có dân làm và xa Kho / Đài nhất, mỗi chuyến thồ gấp 3 dân (9), đi chậm hơn. Không tốn chỗ ở, không chiếm chỗ dân ở điểm khai thác; bị đánh thì chạy về Đài như dân. Mai đá phủ rêu chở thùng gỗ, bao tải và một mẩu Lam Thạch (tỏa sáng khi bật Bloom).
+- Bấm **Trại Khai Thác & Kho** → **Nuôi** Rùa Đá Thồ Hàng (30 Lương thực + 20 Gỗ, tối đa 2). Rùa tự đi tuyến khai thác đang có dân làm và xa Kho / Đài nhất, mỗi chuyến thồ gấp 3 dân (9), đi chậm hơn. Không tốn chỗ ở, không chiếm chỗ dân ở điểm khai thác; bị đánh thì chạy về Đài như dân. Mai đá phủ rêu chở thùng gỗ, bao tải và một mẩu Lam Thạch (tỏa sáng khi bật Bloom).
 
 ### Khám phá
 - Lần đầu Trưởng Làng bước vào **Vùng 1, 2, 3** hoặc tới gần **hang Golem Đá / gốc Cổ Thụ Hắc Ám**, một dải chữ dẫn chuyện hiện ở phía trên màn hình rồi mờ dần sau 4,5 giây. Save cũ: những vùng đã thắp trụ, vùng đang đứng và hang Boss đã hạ coi như đã khám phá.

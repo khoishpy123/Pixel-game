@@ -668,11 +668,11 @@ export const UNIT_NAMES = {
 
 // Rùa Đá Thồ Hàng (sau 1.3): nuôi ở thẻ Trại Khai Thác & Kho (ENTITIES.storehouse.raises). Tự đi tuyến khai thác xa:
 // điểm đang có dân khuân vác và xa điểm tập kết nhất (ưu tiên tuyến chưa có rùa khác), xét lại sau mỗi chuyến.
-// Không có tuyến nào thì loanh quanh Kho. Số TẠM — docs/balance.md.
+// Không có tuyến nào thì loanh quanh Kho. Số đã chốt 2026-12-11 — docs/balance.md.
 export const PACK_BEAST = {
   type: 'packTurtle',
-  max: 2, // TẠM: tối đa cả làng
-  cost: { food: 30, wood: 20 }, // TẠM
+  max: 2, // tối đa cả làng
+  cost: { food: 30, wood: 20 },
   spawnOffset: 2.8, // m — rùa mới đứng cạnh Kho
   idleRadius: 3.5, // m — rảnh thì loanh quanh Kho trong chừng này
 };
@@ -701,7 +701,7 @@ export const DISCOVERY = {
   bannerSeconds: 4.5, // hiện rõ bấy lâu rồi mờ dần
   fadeSeconds: 1.2,
   areas: [
-    // zone: bước vào vùng (theo ZONES); lair: tới gần hang Boss trong radius m (TẠM). Hang xét trước vùng.
+    // zone: bước vào vùng (theo ZONES); lair: tới gần hang Boss trong radius m. Hang xét trước vùng.
     { id: 'zone-1', zone: 1, text: 'Tán lá dày nuốt mất nắng, rêu phủ kín những thân cây già. Trong bóng râm có gì đó đang dõi theo.' },
     { id: 'zone-2', zone: 2, text: 'Vách đá lạnh lấp lánh Lam Thạch, tiếng bước chân vọng mãi giữa những khe nứt sâu hun hút.' },
     { id: 'zone-3', zone: 3, text: 'Sương tím đặc quánh như hơi thở của khu rừng. Ánh sáng ở đây hiếm hoi và yếu ớt.' },
@@ -1441,7 +1441,7 @@ export const ENTITIES = {
   packTurtle: {
     kind: 'villager', name: 'Rùa Đá Thồ Hàng', role: 'Thú thồ · mỗi chuyến gấp 3 dân', faction: 'ally',
     maxHp: 90, // không chết như dân: bị đánh thì chạy về Đài nghỉ
-    sprite: 'packTurtle', ringSize: 1.7, moveSpeed: 2.6, // TẠM: chậm hơn dân (3.5)
+    sprite: 'packTurtle', ringSize: 1.7, moveSpeed: 2.6, // chậm hơn dân (3.5)
     packBeast: { carryMul: 3 },
     carryIconHeight: 1.95, // m — icon nguyên liệu trên mai (thấp hơn dân)
   },

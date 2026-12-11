@@ -127,3 +127,10 @@
 - [x] Ảnh trước / sau (ngày, hoàng hôn, đêm, 3 vùng ngoài) đính kèm PR.
 - [x] `GAME_VERSION` `1.1.0`, `CHANGELOG.md`, `README.md` (ảnh làng ban đêm `docs/anh/lang-dem-1.1.jpg`, nút Đồ họa).
 - **Xong khi:** đêm xuống thấy làng sáng đèn lồng, vũng sáng quanh Đài / trụ / lò rèn hắt lên đất và lên lính; đi từ Thung Lũng ra Lõi Rừng thấy màu trời, mặt đất, sương đổi dần; cây cỏ đung đưa cùng gió; lính bước có khung chân, vung đúng kiểu vũ khí, chết thì ngã rồi tan; dân làng vung rìu / cuốc khi làm việc — và cảnh thử tải vẫn nằm trong ngân sách ở trên.
+
+## Sau 1.3: Dân làng có tên & khám phá — ✅ Hoàn thành (PR #38, #39)
+- [x] **Tên riêng** cho dân làng và binh lính (`UNIT_NAMES`), dân thành lính giữ tên; nhãn tên pixel khi rê chuột, phím `N` / Cài đặt để luôn hiện. Save lên bản `12` (`migrate[11]` đặt tên cho save cũ).
+- [x] **Ngăn kéo Danh sách Nhân lực** ở mép phải, mặc định thu gọn: trạng thái từng người, bấm tên → camera bám theo + mở thẻ.
+- [x] **Dải chữ khám phá** lần đầu vào Vùng 1–3, hang Golem Đá, gốc Cổ Thụ Hắc Ám (`state.discovered`; save cũ suy từ tiến trình).
+- [x] **Rùa Đá Thồ Hàng**: nuôi ở Trại Khai Thác & Kho (tối đa 2), tự đi tuyến khai thác xa nhất, mỗi chuyến gấp 3 dân. Số chốt 2026-12-11.
+- **Xong khi:** rê chuột thấy tên, mở ngăn kéo bấm tên thì camera tới đúng người, qua ranh Vùng 1–2 thấy dải chữ, rùa tự thồ gỗ / đá về Kho, save cũ mở không lỗi.
