@@ -53,7 +53,7 @@ Kết quả đo / mô phỏng và các ghi chú "giữ số hiện tại, cân b
 
 ## Rùa Đá Thồ Hàng (sau 1.3)
 
-- **TẠM:** giá nuôi `30 Lương thực + 20 Gỗ`, tối đa `2`, tốc độ `2.6 m/s` (dân `3.5`), mang `×3` (`9` mỗi chuyến), khai thác `3 s` như dân. Một con ≈ `2.2` dân trên cùng tuyến nhưng không tốn chỗ ở và không giới hạn bởi `HAUL.maxWorkersPerNode` → mỗi điểm thực tế có thể ra `3` dân + `1` rùa; điểm cạn nhanh hơn (tái sinh không đổi). Đo trình duyệt 2026-12-10 (2 dân + 2 rùa, gỗ / đá Vùng 0, 40 s): rùa nộp `9` rồi `6` (điểm gần cạn). Xem lại giá nếu Lương thực thừa, hoặc tốc độ nếu tuyến Vùng 2–3 quá xa.
+- **Đã chốt 2026-12-11:** giá nuôi `30 Lương thực + 20 Gỗ`, tối đa `2`, tốc độ `2.6 m/s` (dân `3.5`), mang `×3` (`9` mỗi chuyến), khai thác `3 s` như dân. Một con ≈ `2.2` dân trên cùng tuyến nhưng không tốn chỗ ở và không giới hạn bởi `HAUL.maxWorkersPerNode` → mỗi điểm thực tế có thể ra `3` dân + `1` rùa; điểm cạn nhanh hơn (tái sinh không đổi). Đo trình duyệt 2026-12-10 (2 dân + 2 rùa, gỗ / đá Vùng 0, 40 s): rùa nộp `9` rồi `6` (điểm gần cạn). Xem lại giá nếu Lương thực thừa, hoặc tốc độ nếu tuyến Vùng 2–3 quá xa.
 
 ## Bọ lang thang Vùng 0 & dân khuân vác
 

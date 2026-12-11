@@ -36,7 +36,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 └── src/
     ├── main.js         # Entry point, WebGLRenderer, Camera rig sa bàn, game loop (dt), nối các module, raycast chọn đối tượng
     ├── config.js       # Toàn bộ hằng số, chỉ số lính/quái, công thức rèn, bảng sao
-    ├── state.js        # Trạng thái runtime (dữ liệu thuần) & hàm khởi tạo ván mới
+    ├── state.js        # Trạng thái runtime (dữ liệu thuần) & hàm khởi tạo ván mới; tên riêng dân / lính, `rosterStatus`, khám phá vùng (hàm thuần)
     ├── input.js        # Bàn phím/chuột → lệnh rời rạc (SELECT…) vào state.commands
     ├── sprites.js      # Vẽ sprite pixel bằng code (canvas → texture), mesh billboard, decal mặt đất
     ├── terrain.js      # Vành đá quanh Vùng 0 + 4 cửa ngõ: va chạm lưới, chỉ đường đi vòng qua cửa (hàm thuần)
@@ -62,7 +62,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
     ├── hudicons.js     # (sau 1.2) Icon pixel 9×9 của HUD (kho, Action Bar) khai báo dạng lưới chữ → data URL (chỉ ui.js gọi)
     ├── minimap.js      # (sau 1.2) Radar góc trên phải: canvas 2D, đổi tọa độ thế giới ↔ radar (hàm thuần), bấm = xem xa
     ├── stress.js       # Cảnh thử tải hiệu năng, chỉ bật bằng `?saveDb=tên&stress=raid|challenge` (main.js gọi)
-    └── ui.js           # Cập nhật DOM HUD, bảng Lò Rèn, Trại Huấn Luyện, thông báo
+    └── ui.js           # Cập nhật DOM HUD, bảng Lò Rèn, Trại Huấn Luyện, thông báo; ngăn kéo Nhân lực, nhãn tên trên đầu, dải khám phá vùng
 ```
 
 **Quy tắc phụ thuộc (Dependency Rules):**
@@ -87,7 +87,7 @@ Pixel-game/             # (tên dự án: lang-reu-tinh-thach)
 - `main.js` là nơi duy nhất nối các module và gọi `update(dt)` theo thứ tự cố định: `combat` → `economy` → `raid` → `world`.
   - `step()` trong `tests/helpers.mjs` chép lại thứ tự này (và cách xử lý `state.commands`): đổi vòng lặp ở `main.js` thì sửa cả `step()`, không test nào tự báo lệch.
 - **Boss:** khai báo chiêu (`slam`, `beam`, `summon`) và hiệu ứng lúc bị hạ (`deathFx`) bằng trường trong `ENTITIES`, **không rẽ nhánh theo tên loại** (`tests/config.test.mjs` canh luật này).
-- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, `daynight.js`, ánh sáng ban đêm (`lighting.js`), không khí theo vùng (`atmosphere.js` / `ambient.js`), đường mòn / cây theo vùng / tiểu cảnh / âm nền theo vùng (`decor.js`), chuyển động môi trường (shader sprite, bụi cỏ, viền / lấp lánh điểm thu hoạch `HARVEST_HINT`), khung hình nhân vật (`anim.js`, `getFrames`), vệt chém / vết chiến trường / bong bóng biểu cảm / lớp phát sáng `pulse` / `stockSprites`, mức đồ họa (`quality.js`), hậu kỳ bloom / tilt-shift (`postfx.js`, đánh dấu tinh thể `p.glow()`), đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), radar / xem xa (`minimap.js`), chế độ đội hình Bám sát / Trấn giữ, Cổ Vật Tinh Thạch (Giày Lướt / Cọc Tiêu, Golem dẫn đầu Thách Thức), quái mới & AI chống thả diều (trường hành vi trong `ENTITIES`, bọc sườn, tự nổ), phế tích tái thiết (`kind: 'ruin'`, `restores`, `restoreCost`, dấu `!` `clearOnly`, công trình tự sinh vật phẩm `produces` — Đền Tinh Thạch), kênh năng lượng.
+- **Đọc `docs/architecture.md` trước khi sửa:** Hàng Rào / Chòi Canh, Boss (trạng thái chiêu, bọ triệu hồi), `raid.js`, `daynight.js`, ánh sáng ban đêm (`lighting.js`), không khí theo vùng (`atmosphere.js` / `ambient.js`), đường mòn / cây theo vùng / tiểu cảnh / âm nền theo vùng (`decor.js`), chuyển động môi trường (shader sprite, bụi cỏ, viền / lấp lánh điểm thu hoạch `HARVEST_HINT`), khung hình nhân vật (`anim.js`, `getFrames`), vệt chém / vết chiến trường / bong bóng biểu cảm / lớp phát sáng `pulse` / `stockSprites`, mức đồ họa (`quality.js`), hậu kỳ bloom / tilt-shift (`postfx.js`, đánh dấu tinh thể `p.glow()`), đạn bay, `input.js`, thêm lệnh mới vào `state.commands` (bảng ai xử lý lệnh nào), radar / xem xa (`minimap.js`), chế độ đội hình Bám sát / Trấn giữ, Cổ Vật Tinh Thạch (Giày Lướt / Cọc Tiêu, Golem dẫn đầu Thách Thức), quái mới & AI chống thả diều (trường hành vi trong `ENTITIES`, bọc sườn, tự nổ), phế tích tái thiết (`kind: 'ruin'`, `restores`, `restoreCost`, dấu `!` `clearOnly`, công trình tự sinh vật phẩm `produces` — Đền Tinh Thạch), tên riêng / nhãn tên / ngăn kéo Nhân lực (`FOCUS_UNIT`), khám phá vùng (`DISCOVERY`), thú thồ (`packBeast`, `raises`), kênh năng lượng.
 
 ---
 
